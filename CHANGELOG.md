@@ -5,6 +5,11 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
 
 ## Unreleased
 
+- **Field frame** in the project settings: the order of the overworld's
+  frame (the engine's field profile, `capsule.field/1`) as a tree to edit
+  with undo: stages, the game's own hooks, choices and their conditions,
+  checked as the build checks it; a game without one starts from the
+  engine's default.
 - **Build** and **Build and Debug** in the Studio: a toolbar and Build menu
   that build the open game for this computer, the GBA, the Dreamcast or
   every target (each button's drop-down picks), save every page first and

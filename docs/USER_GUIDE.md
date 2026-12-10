@@ -297,8 +297,12 @@ into this game: VRAM upload queue sizes, ROM wait states, the screen arena),
 **Build usage** (which engine modules and script ops the game uses, the bytes
 each module takes on the GBA, and the game's exclusion manifest: tick what
 the build says the game can leave out, then **Save**; the next build checks
-it and does not compile what it excludes) and **Code page** (which 8-bit
-code each character of the game's language gets).
+it and does not compile what it excludes), **Code page** (which 8-bit
+code each character of the game's language gets) and **Field frame** (the
+order of the overworld's frame: the engine's stages, the game's own hooks,
+and choices; a game without its own profile sees the engine's default and
+can take a copy with **Give the game its own profile**; the build's check
+of the profile shows under the tree).
 
 ### Audio
 
