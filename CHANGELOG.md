@@ -5,6 +5,16 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
 
 ## Unreleased
 
+- **Fade** and **Warp** pages in the Field frame: the style of the warps'
+  fades and of the script fade op (the runner's own, a linear fade of N
+  frames, or a stepped palette fade with its step, hold and switches), and
+  the warp's phases (how the walker enters and leaves a door, the game's
+  hooks as the screen covers, while it stays covered and once it shows, the
+  covered frames, the game's own load, a slow fade-in and the game's own
+  exit). **Map kinds** and **fade rules** on the World page's Field tab: a
+  map's kind, and which warps fade white by the kinds of the maps they leave
+  and enter (a rename of a kind follows the maps and the rules); the
+  `map-field` command does the same (`map-kind`, `rule`, `map MAP kind`).
 - **Field frame** in the project settings: the order of the overworld's
   frame (the engine's field profile, `capsule.field/1`) as a tree to edit
   with undo: stages, the game's own hooks, choices and their conditions,

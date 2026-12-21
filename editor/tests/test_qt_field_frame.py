@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """!D-36 §3.2 F1: the project settings window's Field frame panel (ui/editors/field_frame.py), offscreen, on
 test_field_profile's sample project: the engine's default shown read only, "Give the game its own profile", adding a
-hook and a stage, a refused profile's check, undo, and saving with the window. A shot of the window goes to
+hook and a stage, a refused profile's check, undo, and saving with the window. F2: the Fade and Warp pages through
+their widgets (a stepped fade, a door choice, hook lists, covered frames with a hook, the game's load, a slow
+fade-in), a refused edit, undo and save. A shot of the window goes to
 $CAPSULE_SHOTS when it is set. Skipped when PySide6 is missing or the engine has no field profile."""
 from __future__ import annotations
 
@@ -11,6 +13,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # test_field_profile, a sibling
@@ -123,6 +126,86 @@ class FieldFramePanelTests(unittest.TestCase):
       w.save()
       saved = json.loads((self.sample.project_file.parent / "field.json").read_text(encoding="utf-8"))
       self.assertEqual(saved["frame"][2], "hook:music")
+      self.assertIsNone(fp.check(saved))
+      w.close()
+
+   @unittest.skipIf(sample.have_fade() is not None, f"{sample.have_fade()}")
+   def test_fade_and_warp_pages(self) -> None:
+      """!D-36 §3.2 F2: the Fade and Warp pages edit the game's profile through their widgets; undo; save.
+      @return None
+      """
+      from capsule_studio.ui.project_shell import ProjectWindow
+      w = ProjectWindow(str(self.sample.project_file))
+      w.resize(*WINDOW_SIZE)
+      w.show()
+      self.settle()
+      panel = {p.panel_id: p for p in w.panels}["field_frame"]
+      w.tabs.setCurrentWidget(panel)
+      self.assertFalse(panel.fade_style.isEnabled())   # the default is read only
+      self.assertTrue(panel.create())
+      panel.pages.setCurrentIndex(1)   # Fade
+      self.settle()
+
+      # the fade: stepped, its step and a switch through the widgets
+      stepped = panel.fade_style.findData("stepped")
+      panel.fade_style.setCurrentIndex(stepped)
+      panel.fade_style.activated.emit(stepped)
+      self.settle()
+      self.assertEqual(fp.fade(panel.profile_doc.data), {"style": "stepped", "delta": fp.NEW_STEP_DELTA})
+      self.assertFalse(panel.fade_frames.isEnabled())   # a linear fade's
+      self.assertTrue(panel.fade_delta.isEnabled())
+      panel.fade_delta.setValue(4)
+      panel.fade_delta.editingFinished.emit()
+      panel.fade_flags["alternate"].click()
+      self.settle()
+      self.assertEqual(fp.fade(panel.profile_doc.data), {"style": "stepped", "delta": 4, "alternate": True})
+      self.assertIn("accepts", panel.check_label.text())
+
+      # the warp: a choice, a hook list, covered frames with a hook, the game's load, a slow fade-in
+      panel.pages.setCurrentIndex(2)   # Warp
+      self.settle()
+      walk_up = panel.warp_choices["door_enter"].findData("walk_up")
+      panel.warp_choices["door_enter"].setCurrentIndex(walk_up)
+      panel.warp_choices["door_enter"].activated.emit(walk_up)
+      panel.warp_lists["leave"].setText("stop_music, save_position")
+      panel.warp_lists["leave"].editingFinished.emit()
+      panel.load_frames.setValue(2)
+      panel.load_frames.editingFinished.emit()
+      self.settle()
+      self.assertEqual(panel.frame_hooks.rowCount(), 2)
+      panel.frame_hooks.item(1, 0).setText("load_music")   # cellChanged: frame 2
+      panel.warp_hooks["arrive_with"].setText("load_destination")
+      panel.warp_hooks["arrive_with"].editingFinished.emit()
+      panel.fade_in_when.setText("in_weather")
+      panel.fade_in_step.setValue(3)
+      panel.fade_in_when.editingFinished.emit()
+      self.settle()
+      self.assertEqual(fp.warp(panel.profile_doc.data), {
+         "door_enter": "walk_up", "leave": ["hook:stop_music", "hook:save_position"], "load_frames": 2,
+         "on_load_frame": {"2": "hook:load_music"}, "arrive_with": "hook:load_destination",
+         "fade_in": {"when": "hook_if:in_weather", "step": 3}})
+      self.assertEqual(panel.warp_lists["leave"].text(), "stop_music, save_position")
+      self.assertIn("accepts", panel.check_label.text())
+
+      # a refused edit (fewer covered frames than the hook's) changes nothing; undo takes the last edit back
+      with mock.patch.object(QtWidgets.QMessageBox, "warning") as warning:   # the window's refusal message
+         panel.load_frames.setValue(1)
+         panel.load_frames.editingFinished.emit()
+         self.settle()
+      self.assertIn("has a hook", str(warning.call_args))
+      self.assertEqual(panel.load_frames.value(), 2)
+      w.undo_action.trigger()
+      self.settle()
+      self.assertNotIn("fade_in", fp.warp(panel.profile_doc.data))
+      self.assertEqual(panel.fade_in_when.text(), "")
+
+      folder = os.environ.get(SHOTS_ENV)
+      if folder:
+         w.grab().save(str(Path(folder) / "field_frame_warp.png"))
+      w.save()
+      saved = json.loads((self.sample.project_file.parent / "field.json").read_text(encoding="utf-8"))
+      self.assertEqual(saved["fade"], {"style": "stepped", "delta": 4, "alternate": True})
+      self.assertEqual(saved["warp"]["on_load_frame"], {"2": "hook:load_music"})
       self.assertIsNone(fp.check(saved))
       w.close()
 

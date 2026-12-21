@@ -347,3 +347,282 @@ def move(data: dict[str, Any], at: Path_, step: int) -> Path_:
       return at
    siblings[i], siblings[j] = siblings[j], siblings[i]
    return at[:-1] + (j,)
+
+
+# -- the fade and the warp (D-36 §3.2 F2) ------------------------------------------------------------------------
+
+## The profile's fade key; its warp key.
+FADE_KEY, WARP_KEY = "fade", "warp"
+## The fade's style key.
+STYLE = "style"
+## A stepped fade's step when the studio sets the style (a handheld palette fade's usual step of two levels).
+NEW_STEP_DELTA = 2
+## The stepped fade's switches.
+FADE_FLAGS = ("alternate", "from_shown", "first_at_once")
+## The fade's numbers: key -> the style it belongs to.
+FADE_NUMBERS = {"frames": "linear", "delta": "stepped", "hold": "stepped"}
+## The warp's hook lists: key -> whether its names are conditions (hook_if:).
+WARP_HOOK_LISTS = {"leave": False, "covered_until": True, "arrive": False}
+## The warp's single hooks: key -> whether its name is a condition.
+WARP_HOOKS = {"arrive_with": False, "exit_hook": True}
+## The warp's frame count and its hooks by frame.
+LOAD_FRAMES, ON_LOAD_FRAME = "load_frames", "on_load_frame"
+## The slow fade-in, its condition and its step.
+FADE_IN, FADE_IN_WHEN, FADE_IN_STEP = "fade_in", "when", "step"
+
+
+def _f2_compiler() -> ModuleType:
+   """!The engine's field compiler, with the fade and the warp.
+   @return tools/field_compiler.py
+   @throws FieldProfileError when the engine in use has none (before D-36 §3.2 F2a)
+   """
+   fc = compiler()
+   if not hasattr(fc, "FADE_STYLES"):
+      raise FieldProfileError("the engine in use has no fade or warp in the field profile (D-36 §3.2 F2a)")
+   return fc
+
+
+def fade_styles() -> tuple[str, ...]:
+   """!The engine's fade styles.
+   @return the names ("linear", "stepped")
+   """
+   return tuple(_f2_compiler().FADE_STYLES)
+
+
+def fade_limits() -> tuple[int, int]:
+   """!The fade's limits.
+   @return (largest step: the full coefficient, largest frame count or hold)
+   """
+   fc = _f2_compiler()
+   return fc.FADE_FULL, fc.U8_LIMIT
+
+
+def warp_choices() -> dict[str, tuple[str, str]]:
+   """!The warp's two-way choices.
+   @return key -> (the default, the other)
+   """
+   return dict(_f2_compiler().WARP_CHOICES)
+
+
+def fade(data: dict[str, Any]) -> dict[str, Any] | None:
+   """!The profile's fade.
+   @param data  the profile
+   @return it, or None (the runner's own linear fade)
+   """
+   raw = data.get(FADE_KEY)
+   return raw if isinstance(raw, dict) else None
+
+
+def set_fade_style(data: dict[str, Any], style: str | None) -> None:
+   """!Sets the fade's style; its numbers start at the engine's defaults (a stepped fade's step at NEW_STEP_DELTA).
+   @param data   the profile
+   @param style  a style of fade_styles(), or None for the runner's own fade
+   @return None
+   @throws FieldProfileError for a style the engine does not know
+   """
+   if style is None:
+      data.pop(FADE_KEY, None)
+      return
+   styles = fade_styles()
+   if style not in styles:
+      raise FieldProfileError(f"a fade's style is one of {', '.join(styles)}")
+   current = fade(data)
+   if current is not None and current.get(STYLE) == style:
+      return
+   data[FADE_KEY] = {STYLE: style} if style == styles[0] else {STYLE: style, "delta": NEW_STEP_DELTA}
+
+
+def set_fade_value(data: dict[str, Any], key: str, value: int | bool) -> None:
+   """!Sets one of the fade's numbers or switches; a default value (0, false) is left out of the file.
+   @param data   the profile
+   @param key    a key of FADE_NUMBERS or FADE_FLAGS
+   @param value  the number or the switch
+   @return None
+   @throws FieldProfileError without a fade, or for a key its style does not take
+   """
+   current = fade(data)
+   if current is None:
+      raise FieldProfileError("choose the fade's style first")
+   style = current.get(STYLE)
+   wanted = FADE_NUMBERS.get(key, fade_styles()[1] if key in FADE_FLAGS else None)
+   if wanted != style:
+      raise FieldProfileError(f"a {style} fade has no {key!r}")
+   if key == "delta" or value:   # delta is required by a stepped fade
+      current[key] = value
+   else:
+      current.pop(key, None)
+
+
+def warp(data: dict[str, Any]) -> dict[str, Any]:
+   """!The profile's warp.
+   @param data  the profile
+   @return it ({} without one: the runner's own warp)
+   """
+   raw = data.get(WARP_KEY)
+   return raw if isinstance(raw, dict) else {}
+
+
+def _warp_live(data: dict[str, Any]) -> dict[str, Any]:
+   """!The profile's warp, made when it has none.
+   @param data  the profile
+   @return it
+   """
+   raw = data.get(WARP_KEY)
+   if not isinstance(raw, dict):
+      raw = data[WARP_KEY] = {}
+   return raw
+
+
+def _tidy_warp(data: dict[str, Any]) -> None:
+   """!Drops an empty warp (the runner's own).
+   @param data  the profile
+   @return None
+   """
+   if data.get(WARP_KEY) == {}:
+      del data[WARP_KEY]
+
+
+def _hook_text(name: str, condition: bool) -> str:
+   """!A hook as the profile names it.
+   @param name       the bare name
+   @param condition  a condition (hook_if:) or a call (hook:)
+   @return the text
+   @throws FieldProfileError for an empty name or one with a prefix or spaces
+   """
+   bare = name.strip()
+   if not bare or ":" in bare or any(c.isspace() for c in bare):
+      raise FieldProfileError(f"{name!r}: a hook is named by a plain function name")
+   return (HOOK_IF_PREFIX if condition else HOOK_PREFIX) + bare
+
+
+def hook_name(text: Any) -> str:
+   """!A hook's bare name.
+   @param text  "hook:NAME" or "hook_if:NAME" (anything else as it is)
+   @return NAME
+   """
+   if not isinstance(text, str):
+      return ""
+   for prefix in (HOOK_IF_PREFIX, HOOK_PREFIX):
+      if text.startswith(prefix):
+         return text[len(prefix):]
+   return text
+
+
+def set_warp_choice(data: dict[str, Any], key: str, value: str) -> None:
+   """!Sets a two-way choice of the warp (the default is left out of the file).
+   @param data   the profile
+   @param key    a key of warp_choices()
+   @param value  one of its two values
+   @return None
+   @throws FieldProfileError otherwise
+   """
+   choices = warp_choices()
+   if key not in choices or value not in choices[key]:
+      raise FieldProfileError(f"{key!r} is one of {', '.join(choices.get(key, ()))}")
+   raw = _warp_live(data)
+   if value == choices[key][0]:
+      raw.pop(key, None)
+   else:
+      raw[key] = value
+   _tidy_warp(data)
+
+
+def set_warp_hooks(data: dict[str, Any], key: str, names: list[str]) -> None:
+   """!Sets one of the warp's hook lists, in order.
+   @param data   the profile
+   @param key    a key of WARP_HOOK_LISTS
+   @param names  the hooks' bare names ([] leaves the list out)
+   @return None
+   @throws FieldProfileError for an unknown list or a bad name
+   """
+   if key not in WARP_HOOK_LISTS:
+      raise FieldProfileError(f"the warp has no hook list {key!r}")
+   texts = [_hook_text(n, WARP_HOOK_LISTS[key]) for n in names]
+   raw = _warp_live(data)
+   if texts:
+      raw[key] = texts
+   else:
+      raw.pop(key, None)
+   _tidy_warp(data)
+
+
+def set_warp_hook(data: dict[str, Any], key: str, name: str | None) -> None:
+   """!Sets the game's load (arrive_with) or the game's exit (exit_hook).
+   @param data  the profile
+   @param key   a key of WARP_HOOKS
+   @param name  the hook's bare name, or None for the runner's own
+   @return None
+   @throws FieldProfileError for an unknown key or a bad name
+   """
+   if key not in WARP_HOOKS:
+      raise FieldProfileError(f"the warp has no hook {key!r}")
+   raw = _warp_live(data)
+   if name:
+      raw[key] = _hook_text(name, WARP_HOOKS[key])
+   else:
+      raw.pop(key, None)
+   _tidy_warp(data)
+
+
+def set_load_frames(data: dict[str, Any], frames: int) -> None:
+   """!Sets the frames the screen stays covered before the destination loads.
+   @param data    the profile
+   @param frames  0 (the frame it is covered) to fade_limits()[1]
+   @return None
+   @throws FieldProfileError out of range, or below a frame a hook is set on
+   """
+   largest = fade_limits()[1]
+   if not 0 <= frames <= largest:
+      raise FieldProfileError(f"load frames: 0 to {largest}")
+   raw = _warp_live(data)
+   used = [int(k) for k in raw.get(ON_LOAD_FRAME, {}) if str(k).isdigit() and int(k) > frames]
+   if used:
+      raise FieldProfileError(f"covered frame {max(used)} has a hook: clear it first")
+   if frames:
+      raw[LOAD_FRAMES] = frames
+   else:
+      raw.pop(LOAD_FRAMES, None)
+   _tidy_warp(data)
+
+
+def set_load_frame_hook(data: dict[str, Any], frame: int, name: str | None) -> None:
+   """!Sets the hook run on one covered frame.
+   @param data   the profile
+   @param frame  1 to the warp's load frames
+   @param name   the hook's bare name, or None to clear it
+   @return None
+   @throws FieldProfileError for a frame out of range or a bad name
+   """
+   raw = _warp_live(data)
+   frames = raw.get(LOAD_FRAMES, 0)
+   if not 1 <= frame <= frames:
+      raise FieldProfileError(f"a covered frame is 1 to the load frames ({frames})")
+   hooks = raw.setdefault(ON_LOAD_FRAME, {})
+   if name:
+      hooks[str(frame)] = _hook_text(name, False)
+   else:
+      hooks.pop(str(frame), None)
+   if not hooks:
+      del raw[ON_LOAD_FRAME]
+   else:   # in frame order, as a reader expects
+      raw[ON_LOAD_FRAME] = dict(sorted(hooks.items(), key=lambda kv: int(kv[0])))
+   _tidy_warp(data)
+
+
+def set_fade_in(data: dict[str, Any], name: str | None, step: int) -> None:
+   """!Sets the slow fade-in: while the game's condition holds, the fade-in steps by @p step a frame.
+   @param data  the profile
+   @param name  the condition's bare name, or None for none
+   @param step  1 to fade_limits()[0]
+   @return None
+   @throws FieldProfileError for a step out of range or a bad name
+   """
+   raw = _warp_live(data)
+   if not name:
+      raw.pop(FADE_IN, None)
+      _tidy_warp(data)
+      return
+   full = fade_limits()[0]
+   if not 1 <= step <= full:
+      raise FieldProfileError(f"the slow fade-in's step: 1 to {full}")
+   raw[FADE_IN] = {FADE_IN_WHEN: _hook_text(name, True), FADE_IN_STEP: step}
