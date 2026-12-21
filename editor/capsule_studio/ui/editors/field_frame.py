@@ -4,8 +4,15 @@
 A game's field profile orders the overworld runner's frame: the engine's stages, the game's own hooks, `end`, and
 choices whose first branch whose condition holds runs. The panel shows the profile the project names as a tree and
 edits it with undo (the profile is its own Document, saved with the project window); a game without one sees the
-engine's default and can take a copy of it ("Give the game its own profile"). Below the tree, the build's check of
+engine's default and can take a copy of it ("Give the game its own profile"). Below the pages, the build's check of
 the profile as edited (the engine's tools/field_compiler.py).
+
+D-36 §3.2 F2: two more pages. Fade: the style of the warps' fades and of the script fade op (the runner's own linear
+fade, a linear one of N frames, or a stepped palette fade: its step, hold and switches). Warp: the phases' choices
+and the game's hooks (how the walker enters a door and leaves one, the hooks as the screen covers and while it is
+covered, the covered frames and a hook on any of them, the game's own load, the hooks once it shows, a slow fade-in
+and the game's own exit). A hook is named bare; the profile writes `hook:` or `hook_if:` before it. The colours of a
+warp's fade by its maps' kinds are the world's (the World page's Field panel).
 """
 from __future__ import annotations
 
@@ -16,7 +23,8 @@ from PySide6 import QtCore, QtWidgets
 from ...core import engine, field_profile
 from ...core.document import DocumentError
 from ..panel import EditorPanel
-from ..widgets import button
+from ..widgets import button, set_enabled
+from .battle_common import set_check
 
 if TYPE_CHECKING:
    from ...core.document import Document
@@ -28,6 +36,27 @@ ERRORS = (field_profile.FieldProfileError, DocumentError, OSError, engine.Engine
 PATH_ROLE = QtCore.Qt.ItemDataRole.UserRole
 ## The check's colours.
 OK_COLOR, ERROR_COLOR = "#307030", "#c03030"
+## The pages, in order.
+PAGE_FRAME, PAGE_FADE, PAGE_WARP = "Frame", "Fade", "Warp"
+## What the fade's style chooser shows for no "fade" (the runner's own linear fade).
+RUNNER_FADE = "the runner's own (linear)"
+## What each fade switch's box says.
+FLAG_TEXT = {"alternate": "Alternate: the background and sprite palettes take turns, two calls a step",
+             "from_shown": "From the shown: a fade-out starts from the coefficient on screen (under a tint)",
+             "first_at_once": "First at once: the first call steps without waiting the delay"}
+## What each warp choice says (key -> value -> text).
+CHOICE_TEXT = {"door_enter": {"toward": "toward the door's cell", "walk_up": "walks up into it"},
+               "exit_door": {"door_data": "the door's exit direction", "walk_down": "walks down out of it"}}
+## The warp's hook list rows: key -> label.
+HOOK_LIST_TEXT = {"leave": "As it covers (hooks)", "covered_until": "Covered until (conditions)",
+                  "arrive": "Once it shows (hooks)"}
+## The warp's single hook rows: key -> (label, the empty text's meaning).
+HOOK_TEXT = {"arrive_with": ("Loads with (hook)", "the runner loads the destination"),
+             "exit_hook": ("Game's exit (condition)", "the runner's fade-in")}
+## How the hook lists are typed and shown.
+HOOK_SEPARATOR = ", "
+## The covered frames table's columns.
+FRAME_COLUMNS = ["Hook (empty: none)"]
 
 
 class FieldFramePanel(EditorPanel):
@@ -103,17 +132,156 @@ class FieldFramePanel(EditorPanel):
       self.check_label = QtWidgets.QLabel()
       self.check_label.setWordWrap(True)
 
+      ## True while the panel fills its own widgets.
+      self._filling = False
       ## The editing widgets (enabled with a profile of the game's; the tree stays enabled, so it scrolls).
       self.editors = [self.stage_choice, self.hook_name, self.condition]
+      frame_page = QtWidgets.QWidget()
+      frame_lay = QtWidgets.QVBoxLayout(frame_page)
+      frame_lay.addWidget(self.tree, 1)
+      frame_lay.addLayout(add_row)
+      frame_lay.addLayout(choice_row)
+      frame_lay.addLayout(move_row)
+      ## The pages: the frame, the fade, the warp.
+      self.pages = QtWidgets.QTabWidget()
+      self.pages.addTab(frame_page, PAGE_FRAME)
+      self.pages.addTab(self._build_fade(), PAGE_FADE)
+      self.pages.addTab(self._build_warp(), PAGE_WARP)
+      ## Whether the engine has the fade and the warp (D-36 §3.2 F2a; before it their pages stay read only).
+      self.has_fade = self.fade_style.count() > 1
       lay = QtWidgets.QVBoxLayout(self)
       lay.addLayout(top)
-      lay.addWidget(self.tree, 1)
+      lay.addWidget(self.pages, 1)
       lay.addWidget(self.check_label)
-      lay.addLayout(add_row)
-      lay.addLayout(choice_row)
-      lay.addLayout(move_row)
       self._fill_vocabulary()
       self.refresh()
+
+   def _build_fade(self) -> QtWidgets.QWidget:
+      """!The Fade page (D-36 §3.2 F2).
+      @return it
+      """
+      try:
+         styles = field_profile.fade_styles()
+         full, largest = field_profile.fade_limits()
+      except ERRORS:
+         styles, (full, largest) = (), (1, 1)
+      page = QtWidgets.QWidget()
+      ## The style: None (the runner's own), or one of the engine's.
+      self.fade_style = QtWidgets.QComboBox()
+      self.fade_style.addItem(RUNNER_FADE, None)
+      for style in styles:
+         self.fade_style.addItem(style, style)
+      self.fade_style.activated.connect(lambda _i: self.set_fade_style(self.fade_style.currentData()))
+      ## A linear fade's frames (0: the engine's).
+      self.fade_frames = QtWidgets.QSpinBox()
+      self.fade_frames.setRange(0, largest)
+      self.fade_frames.setSpecialValueText("the engine's")
+      ## A stepped fade's step.
+      self.fade_delta = QtWidgets.QSpinBox()
+      self.fade_delta.setRange(1, full)
+      ## A stepped fade's hold on its last step, calls.
+      self.fade_hold = QtWidgets.QSpinBox()
+      self.fade_hold.setRange(0, largest)
+      ## The numbers: key -> spin box.
+      self.fade_numbers = {"frames": self.fade_frames, "delta": self.fade_delta, "hold": self.fade_hold}
+      for key, spin in self.fade_numbers.items():
+         spin.editingFinished.connect(lambda k=key, b=spin: self.set_fade_value(k, b.value()))
+      ## The switches: key -> check box.
+      self.fade_flags: dict[str, QtWidgets.QCheckBox] = {}
+      form = QtWidgets.QFormLayout(page)
+      form.addRow("Style", self.fade_style)
+      form.addRow("Frames (linear)", self.fade_frames)
+      form.addRow("Step (stepped, of 16 levels)", self.fade_delta)
+      form.addRow("Hold the last step (calls)", self.fade_hold)
+      for key in field_profile.FADE_FLAGS:
+         box = QtWidgets.QCheckBox(FLAG_TEXT[key])
+         box.clicked.connect(lambda on, k=key: self.set_fade_value(k, bool(on)))
+         self.fade_flags[key] = box
+         form.addRow("", box)
+      note = QtWidgets.QLabel("The style the warps' fade and white transitions use, and the script fade op. A "
+                              "`fade` stage in the frame steps it; without one the warp steps it. Which warps fade "
+                              "white is the world's: its fade rules (the World page's Field tab)."
+                              + ("" if styles else " The engine in use has no fade or warp in the field profile "
+                                 "(D-36 §3.2 F2a): this page and the Warp page stay read only."))
+      note.setWordWrap(True)
+      form.addRow(note)
+      ## The Fade and Warp pages' editing widgets (enabled with a profile of the game's and an engine with F2a).
+      self.section_editors = [self.fade_style, *self.fade_numbers.values(), *self.fade_flags.values()]
+      return page
+
+   def _build_warp(self) -> QtWidgets.QWidget:
+      """!The Warp page (D-36 §3.2 F2).
+      @return it
+      """
+      try:
+         choices = field_profile.warp_choices()
+         full, largest = field_profile.fade_limits()
+      except ERRORS:
+         choices, (full, largest) = {}, (1, 1)
+      page = QtWidgets.QWidget()
+      form = QtWidgets.QFormLayout(page)
+      ## The two-way choices: key -> combo box.
+      self.warp_choices: dict[str, QtWidgets.QComboBox] = {}
+      for key, label in (("door_enter", "Enters a door"), ("exit_door", "Leaves a door")):
+         box = QtWidgets.QComboBox()
+         for value in choices.get(key, ()):
+            box.addItem(f"{value}: {CHOICE_TEXT.get(key, {}).get(value, value)}", value)
+         box.activated.connect(lambda _i, k=key, b=box: self.set_warp_choice(k, b.currentData()))
+         self.warp_choices[key] = box
+         form.addRow(label, box)
+      ## The hook lists: key -> line (names separated by commas).
+      self.warp_lists: dict[str, QtWidgets.QLineEdit] = {}
+      for key, label in HOOK_LIST_TEXT.items():
+         line = QtWidgets.QLineEdit()
+         line.setPlaceholderText("none (names, separated by commas)")
+         line.editingFinished.connect(lambda k=key, w=line: self.set_warp_hooks(k, w.text()))
+         self.warp_lists[key] = line
+      ## The single hooks: key -> line.
+      self.warp_hooks: dict[str, QtWidgets.QLineEdit] = {}
+      for key, (_label, empty) in HOOK_TEXT.items():
+         line = QtWidgets.QLineEdit()
+         line.setPlaceholderText(f"none: {empty}")
+         line.editingFinished.connect(lambda k=key, w=line: self.set_warp_hook(k, w.text()))
+         self.warp_hooks[key] = line
+      ## Frames covered before the destination loads.
+      self.load_frames = QtWidgets.QSpinBox()
+      self.load_frames.setRange(0, largest)
+      self.load_frames.setSpecialValueText("0 (it loads the frame it is covered)")
+      self.load_frames.editingFinished.connect(lambda: self.set_load_frames(self.load_frames.value()))
+      ## A hook on each covered frame (row N - 1: frame N).
+      self.frame_hooks = QtWidgets.QTableWidget(0, len(FRAME_COLUMNS))
+      self.frame_hooks.setHorizontalHeaderLabels(FRAME_COLUMNS)
+      self.frame_hooks.horizontalHeader().setStretchLastSection(True)
+      self.frame_hooks.cellChanged.connect(lambda r, _c: self._frame_hook_edited(r))
+      ## The slow fade-in's condition.
+      self.fade_in_when = QtWidgets.QLineEdit()
+      self.fade_in_when.setPlaceholderText("none: the fade-in's own speed")
+      ## The slow fade-in's step a frame.
+      self.fade_in_step = QtWidgets.QSpinBox()
+      self.fade_in_step.setRange(1, full)
+      self.fade_in_when.editingFinished.connect(lambda: self.set_fade_in(self.fade_in_when.text(),
+                                                                         self.fade_in_step.value()))
+      self.fade_in_step.editingFinished.connect(lambda: self.set_fade_in(self.fade_in_when.text(),
+                                                                         self.fade_in_step.value()))
+      slow = QtWidgets.QHBoxLayout()
+      slow.addWidget(self.fade_in_when, 1)
+      slow.addWidget(QtWidgets.QLabel("step"))
+      slow.addWidget(self.fade_in_step)
+      form.addRow(HOOK_LIST_TEXT["leave"], self.warp_lists["leave"])
+      form.addRow(HOOK_LIST_TEXT["covered_until"], self.warp_lists["covered_until"])
+      form.addRow("Covered frames", self.load_frames)
+      form.addRow("On a covered frame", self.frame_hooks)
+      form.addRow(HOOK_TEXT["arrive_with"][0], self.warp_hooks["arrive_with"])
+      form.addRow(HOOK_LIST_TEXT["arrive"], self.warp_lists["arrive"])
+      form.addRow("Slow fade-in while (condition)", slow)
+      form.addRow(HOOK_TEXT["exit_hook"][0], self.warp_hooks["exit_hook"])
+      note = QtWidgets.QLabel("Hooks are functions of the game's (a link error if it does not define them); a "
+                              "condition answers true or false. Empty fields keep the runner's own warp.")
+      note.setWordWrap(True)
+      form.addRow(note)
+      self.section_editors += [*self.warp_choices.values(), *self.warp_lists.values(), *self.warp_hooks.values(),
+                               self.load_frames, self.frame_hooks, self.fade_in_when, self.fade_in_step]
+      return page
 
    def commit(self) -> None:
       """!Nothing waits to be applied: every edit goes into the profile's Document.
@@ -208,8 +376,14 @@ class FieldFramePanel(EditorPanel):
       else:
          self.header.setText(f"{why}\nShown: the engine's default (read only).")
       for w in self.editors:
-         w.setEnabled(own)
-      self._fill_tree(self.shown())
+         set_enabled(w, own)
+      for w in self.section_editors:
+         set_enabled(w, own and self.has_fade)   # the covered frames table goes read-only, its scroll bars kept
+      data = self.shown()
+      self._fill_tree(data)
+      self._fill_fade(data)
+      self._fill_warp(data)
+      self._fill_check(data)
 
    def _fill_tree(self, data: dict[str, Any] | None) -> None:
       """!The tree and the check of a profile.
@@ -235,10 +409,72 @@ class FieldFramePanel(EditorPanel):
       if selected is not None:
          self.tree.setCurrentItem(selected)
       self.tree.blockSignals(False)
+
+   def _fill_check(self, data: dict[str, Any] | None) -> None:
+      """!The build's check of a profile.
+      @param data  the profile, or None
+      @return None
+      """
       problem = field_profile.check(data) if data is not None else "no profile to check"
       color = OK_COLOR if problem is None else ERROR_COLOR
       self.check_label.setStyleSheet(f"color: {color};")
       self.check_label.setText("The build accepts it." if problem is None else f"The build refuses it: {problem}")
+
+   def _fill_fade(self, data: dict[str, Any] | None) -> None:
+      """!The Fade page of a profile.
+      @param data  the profile, or None
+      @return None
+      """
+      fade = field_profile.fade(data) if data is not None else None
+      style = fade.get(field_profile.STYLE) if fade is not None else None
+      self._filling = True
+      try:
+         index = self.fade_style.findData(style)
+         self.fade_style.setCurrentIndex(max(index, 0))
+         for key, spin in self.fade_numbers.items():
+            value = fade.get(key, spin.minimum()) if fade is not None else spin.minimum()
+            spin.setValue(value if isinstance(value, int) else spin.minimum())
+            spin.setEnabled(spin.isEnabled() and style == field_profile.FADE_NUMBERS[key])
+         for key, box in self.fade_flags.items():
+            set_check(box, bool(fade.get(key)) if fade is not None else False)
+            box.setEnabled(box.isEnabled() and style is not None and style != field_profile.FADE_NUMBERS["frames"])
+      finally:
+         self._filling = False
+
+   def _fill_warp(self, data: dict[str, Any] | None) -> None:
+      """!The Warp page of a profile.
+      @param data  the profile, or None
+      @return None
+      """
+      warp = field_profile.warp(data) if data is not None else {}
+      self._filling = True
+      try:
+         for key, box in self.warp_choices.items():
+            index = box.findData(warp.get(key))
+            box.setCurrentIndex(max(index, 0))   # left out: the default, listed first
+         for key, line in self.warp_lists.items():
+            items = warp.get(key, [])
+            line.setText(HOOK_SEPARATOR.join(field_profile.hook_name(t) for t in items)
+                         if isinstance(items, list) else "")
+         for key, line in self.warp_hooks.items():
+            line.setText(field_profile.hook_name(warp.get(key)) if key in warp else "")
+         frames = warp.get(field_profile.LOAD_FRAMES, 0)
+         frames = frames if isinstance(frames, int) and frames >= 0 else 0
+         self.load_frames.setValue(frames)
+         hooks = warp.get(field_profile.ON_LOAD_FRAME, {})
+         hooks = hooks if isinstance(hooks, dict) else {}
+         self.frame_hooks.setRowCount(frames)
+         self.frame_hooks.setVerticalHeaderLabels([str(n + 1) for n in range(frames)])
+         for row in range(frames):
+            text = field_profile.hook_name(hooks.get(str(row + 1), ""))
+            self.frame_hooks.setItem(row, 0, QtWidgets.QTableWidgetItem(text))
+         fade_in = warp.get(field_profile.FADE_IN)
+         fade_in = fade_in if isinstance(fade_in, dict) else {}
+         self.fade_in_when.setText(field_profile.hook_name(fade_in.get(field_profile.FADE_IN_WHEN, "")))
+         step = fade_in.get(field_profile.FADE_IN_STEP, self.fade_in_step.minimum())
+         self.fade_in_step.setValue(step if isinstance(step, int) else self.fade_in_step.minimum())
+      finally:
+         self._filling = False
 
    def _remember_selection(self) -> None:
       """!Keeps the selected node's path across refills.
@@ -275,6 +511,128 @@ class FieldFramePanel(EditorPanel):
          self._selected = tuple(result[0])
          self.refresh()
       return ok
+
+   def _section_edit(self, label: str, fn: Any) -> bool:
+      """!Runs an edit of the Fade or Warp page with undo, then shows the profile again (a refused edit too).
+      @param label  undo label
+      @param fn     fn(data)
+      @return True when it went through
+      """
+      if self._filling:
+         return False
+      doc = self.profile_doc
+      if doc is None:
+         self.host.show_status(f"{label}: give the game its own profile first")
+         return False
+      ok = self.host.run_edit(label, lambda: fn(doc.data), doc)
+      self.refresh()
+      return ok
+
+   def set_fade_style(self, style: str | None) -> bool:
+      """!Sets the fade's style.
+      @param style  a style of the engine's, or None for the runner's own
+      @return True when it went through
+      """
+      fade = field_profile.fade(self.profile_doc.data) if self.profile_doc is not None else None
+      if (fade.get(field_profile.STYLE) if fade is not None else None) == style:
+         return False
+      return self._section_edit("Fade style", lambda data: field_profile.set_fade_style(data, style))
+
+   def set_fade_value(self, key: str, value: int | bool) -> bool:
+      """!Sets one of the fade's numbers or switches.
+      @param key    a key of field_profile.FADE_NUMBERS or FADE_FLAGS
+      @param value  the value
+      @return True when it went through
+      """
+      fade = field_profile.fade(self.profile_doc.data) if self.profile_doc is not None else None
+      if fade is not None and fade.get(key, type(value)()) == value:
+         return False
+      return self._section_edit(f"Fade {key}", lambda data: field_profile.set_fade_value(data, key, value))
+
+   def set_warp_choice(self, key: str, value: str) -> bool:
+      """!Sets one of the warp's two-way choices.
+      @param key    door_enter or exit_door
+      @param value  one of its values
+      @return True when it went through
+      """
+      if self.profile_doc is not None and field_profile.warp(self.profile_doc.data).get(
+            key, field_profile.warp_choices()[key][0]) == value:
+         return False
+      return self._section_edit(f"Warp {key}", lambda data: field_profile.set_warp_choice(data, key, value))
+
+   def set_warp_hooks(self, key: str, text: str) -> bool:
+      """!Sets one of the warp's hook lists from the names typed.
+      @param key   a key of field_profile.WARP_HOOK_LISTS
+      @param text  the names, separated by commas
+      @return True when it went through
+      """
+      names = [n.strip() for n in text.split(",") if n.strip()]
+      if self.profile_doc is not None and [field_profile.hook_name(t) for t in field_profile.warp(
+            self.profile_doc.data).get(key, [])] == names:
+         return False
+      return self._section_edit(f"Warp {key}", lambda data: field_profile.set_warp_hooks(data, key, names))
+
+   def set_warp_hook(self, key: str, text: str) -> bool:
+      """!Sets the game's load or the game's exit.
+      @param key   a key of field_profile.WARP_HOOKS
+      @param text  the hook's name, or empty for the runner's own
+      @return True when it went through
+      """
+      name = text.strip() or None
+      if self.profile_doc is not None:
+         current = field_profile.warp(self.profile_doc.data).get(key)
+         if (field_profile.hook_name(current) if current is not None else None) == name:
+            return False
+      return self._section_edit(f"Warp {key}", lambda data: field_profile.set_warp_hook(data, key, name))
+
+   def set_load_frames(self, frames: int) -> bool:
+      """!Sets the covered frames before the destination loads.
+      @param frames  the count
+      @return True when it went through
+      """
+      if self.profile_doc is not None and field_profile.warp(self.profile_doc.data).get(
+            field_profile.LOAD_FRAMES, 0) == frames:
+         return False
+      return self._section_edit("Covered frames", lambda data: field_profile.set_load_frames(data, frames))
+
+   def _frame_hook_edited(self, row: int) -> None:
+      """!A covered frame's hook was typed.
+      @param row  its row (frame - 1)
+      @return None
+      """
+      if self._filling:
+         return
+      item = self.frame_hooks.item(row, 0)
+      self.set_load_frame_hook(row + 1, item.text() if item is not None else "")
+
+   def set_load_frame_hook(self, frame: int, text: str) -> bool:
+      """!Sets the hook of one covered frame.
+      @param frame  1 up
+      @param text   the hook's name, or empty to clear it
+      @return True when it went through
+      """
+      name = text.strip() or None
+      if self.profile_doc is not None:
+         current = field_profile.warp(self.profile_doc.data).get(field_profile.ON_LOAD_FRAME, {}).get(str(frame))
+         if (field_profile.hook_name(current) if current is not None else None) == name:
+            return False
+      return self._section_edit("Covered frame hook", lambda data: field_profile.set_load_frame_hook(
+         data, frame, name))
+
+   def set_fade_in(self, text: str, step: int) -> bool:
+      """!Sets the slow fade-in.
+      @param text  the condition's name, or empty for none
+      @param step  its step a frame
+      @return True when it went through
+      """
+      name = text.strip() or None
+      if self.profile_doc is not None:
+         current = field_profile.warp(self.profile_doc.data).get(field_profile.FADE_IN)
+         was = (field_profile.hook_name(current.get(field_profile.FADE_IN_WHEN)),
+                current.get(field_profile.FADE_IN_STEP)) if isinstance(current, dict) else (None, None)
+         if was == ((name, step) if name else (None, None)):
+            return False
+      return self._section_edit("Slow fade-in", lambda data: field_profile.set_fade_in(data, name, step))
 
    def add_item(self, item: Any) -> bool:
       """!Adds a stage or `end` after the selection.

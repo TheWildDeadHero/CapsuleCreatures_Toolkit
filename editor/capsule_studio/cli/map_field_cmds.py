@@ -1,17 +1,23 @@
-"""!`capsule-studio map-field WORLD ...`: the world's object kinds, map tags and flight
-points and the maps' darkness, tags and escape points (core.map_field), everything the World page's Field panel
+"""!`capsule-studio map-field WORLD ...`: the world's object kinds, map tags, map kinds and flight
+points and the maps' darkness, tags, escape points and kinds (core.map_field), everything the World page's Field panel
 does.
 
     map-field WORLD list
     map-field WORLD kind add|remove NAME | kind rename OLD NEW      (the maps' objects follow; and the battle's
                                                                     field actions; a removal is refused while used)
     map-field WORLD tag add|remove NAME | tag rename OLD NEW        (the maps' tags follow, and the field actions)
+    map-field WORLD map-kind add|remove NAME | map-kind rename OLD NEW
+                                                                    (D-36 §3.2 F2: the maps' kinds and the fade
+                                                                    rules follow; a removal is refused while used)
     map-field WORLD darkness list | add LIT BRIGHTNESS | remove | set LEVEL lit|brightness VALUE
                                                                     (the world's darkness levels)
     map-field WORLD flight add NAME MAP X Y [--label L] [--facing F]
     map-field WORLD flight set NAME label|map|x|y|facing VALUE
     map-field WORLD flight remove NAME
-    map-field WORLD map MAP darkness N | tags [A,B] | escape on|off
+    map-field WORLD rule add | set N from|to|out|in [VALUE] | remove N | move N up|down
+                                                                    (D-36 §3.2 F2: the world's fade rules, N from 1;
+                                                                    no VALUE: any kind, or black)
+    map-field WORLD map MAP darkness N | tags [A,B] | escape on|off | kind [NAME]
 
 Changes are compiled with the engine before the world is saved.
 """
@@ -27,6 +33,8 @@ from .main import CommandError
 
 ## `escape` values.
 SWITCH = {"on": True, "off": False}
+## `rule move` directions: the step each takes.
+RULE_STEPS = {"up": -1, "down": 1}
 ## The flight point fields `flight set` writes, and how their values read.
 FLIGHT_VALUES = {"label": str, "map": str, "x": int, "y": int, "facing": str}
 
@@ -36,13 +44,14 @@ def register(sub: argparse._SubParsersAction) -> None:
    @param sub  argparse subparsers
    @return None
    """
-   p = sub.add_parser("map-field", help="a world's object kinds, map tags, flight points; maps' darkness / tags / "
-                                        "escape points")
+   p = sub.add_parser("map-field", help="a world's object kinds, map tags, map kinds, flight points; maps' "
+                                        "darkness / tags / escape points / kinds")
    p.add_argument("world", help="world.json")
    a = p.add_subparsers(dest="map_field_command", metavar="ACTION")
    a.required = True
    a.add_parser("list", help="everything").set_defaults(run=cmd_list)
-   for word, key in (("kind", map_field.KINDS_KEY), ("tag", map_field.TAGS_KEY)):
+   for word, key in (("kind", map_field.KINDS_KEY), ("tag", map_field.TAGS_KEY),
+                     ("map-kind", map_field.MAP_KINDS_KEY)):
       q = a.add_parser(word, help=f"the world's {key}")
       q.add_argument("op", choices=["add", "remove", "rename"])
       q.add_argument("name")
@@ -82,9 +91,25 @@ def register(sub: argparse._SubParsersAction) -> None:
    r.add_argument("key", choices=list(map_field.LEVEL_FIELDS))
    r.add_argument("value", type=int)
    r.set_defaults(run=cmd_darkness_set)
-   q = a.add_parser("map", help="a map's darkness, tags or escape point")
+   q = a.add_parser("rule", help="the world's fade rules (D-36 §3.2 F2)")
+   g = q.add_subparsers(dest="rule_command", metavar="OP")
+   g.required = True
+   g.add_parser("add", help="any kind to any kind, white out and in").set_defaults(run=cmd_rule_add)
+   r = g.add_parser("set")
+   r.add_argument("number", type=int)
+   r.add_argument("key", choices=list(map_field.RULE_SIDES + map_field.RULE_COLORS))
+   r.add_argument("value", nargs="?", default="")
+   r.set_defaults(run=cmd_rule_set)
+   r = g.add_parser("remove")
+   r.add_argument("number", type=int)
+   r.set_defaults(run=cmd_rule_remove)
+   r = g.add_parser("move")
+   r.add_argument("number", type=int)
+   r.add_argument("direction", choices=list(RULE_STEPS))
+   r.set_defaults(run=cmd_rule_move)
+   q = a.add_parser("map", help="a map's darkness, tags, escape point or kind")
    q.add_argument("map")
-   q.add_argument("key", choices=["darkness", "tags", "escape"])
+   q.add_argument("key", choices=["darkness", "tags", "escape", "kind"])
    q.add_argument("value", nargs="?", default="")
    q.set_defaults(run=cmd_map)
 
@@ -143,6 +168,40 @@ def cmd_names(args: argparse.Namespace) -> int:
           "remove": lambda p: map_field.remove_name(p, args.key, args.name),
           "rename": lambda p: map_field.rename_name(p, args.key, args.name, args.new)}
    return _edit(args, f"{args.op} {args.key}", ops[args.op])
+
+
+def cmd_rule_add(args: argparse.Namespace) -> int:
+   """!Adds a fade rule.
+   @param args  parsed arguments
+   @return 0 or 1
+   """
+   return _edit(args, "Add fade rule", lambda p: map_field.add_fade_rule(p.world))
+
+
+def cmd_rule_set(args: argparse.Namespace) -> int:
+   """!Sets a fade rule's side or colour.
+   @param args  parsed arguments
+   @return 0 or 1
+   """
+   return _edit(args, "Set fade rule", lambda p: map_field.set_fade_rule(
+      p.world, args.number - 1, args.key, args.value or None))
+
+
+def cmd_rule_remove(args: argparse.Namespace) -> int:
+   """!Removes a fade rule.
+   @param args  parsed arguments
+   @return 0 or 1
+   """
+   return _edit(args, "Remove fade rule", lambda p: map_field.remove_fade_rule(p.world, args.number - 1))
+
+
+def cmd_rule_move(args: argparse.Namespace) -> int:
+   """!Moves a fade rule up or down.
+   @param args  parsed arguments
+   @return 0 or 1
+   """
+   return _edit(args, "Move fade rule", lambda p: map_field.move_fade_rule(
+      p.world, args.number - 1, RULE_STEPS[args.direction]))
 
 
 def cmd_flight_add(args: argparse.Namespace) -> int:
@@ -214,7 +273,7 @@ def cmd_darkness_set(args: argparse.Namespace) -> int:
 
 
 def cmd_map(args: argparse.Namespace) -> int:
-   """!Sets a map's darkness, tags or escape point.
+   """!Sets a map's darkness, tags, escape point or kind.
    @param args  parsed arguments
    @return 0 or 1
    """
@@ -230,6 +289,8 @@ def cmd_map(args: argparse.Namespace) -> int:
             map_field.set_darkness(doc, p.world, int(args.value))
          elif args.key == "tags":
             map_field.set_tags(doc, p.world, [t for t in args.value.split(",") if t])
+         elif args.key == "kind":   # D-36 §3.2 F2; an empty value clears it
+            map_field.set_map_kind(doc, p.world, args.value or None)
          else:
             if args.value not in SWITCH:
                raise DocumentError(f"escape: on or off (got {args.value!r})")
