@@ -3,7 +3,8 @@
 test_field_profile's sample project: the engine's default shown read only, "Give the game its own profile", adding a
 hook and a stage, a refused profile's check, undo, and saving with the window. F2: the Fade and Warp pages through
 their widgets (a stepped fade, a door choice, hook lists, covered frames with a hook, the game's load, a slow
-fade-in), a refused edit, undo and save. A shot of the window goes to
+fade-in), a refused edit, undo and save. F3: the Steps page (the step events, the no-step kinds, the scripts'
+hooks), F2c's field_runs box. A shot of the window goes to
 $CAPSULE_SHOTS when it is set. Skipped when PySide6 is missing or the engine has no field profile."""
 from __future__ import annotations
 
@@ -206,6 +207,79 @@ class FieldFramePanelTests(unittest.TestCase):
       saved = json.loads((self.sample.project_file.parent / "field.json").read_text(encoding="utf-8"))
       self.assertEqual(saved["fade"], {"style": "stepped", "delta": 4, "alternate": True})
       self.assertEqual(saved["warp"]["on_load_frame"], {"2": "hook:load_music"})
+      self.assertIsNone(fp.check(saved))
+      w.close()
+
+   @unittest.skipIf(sample.have_steps() is not None, f"{sample.have_steps()}")
+   def test_steps_page(self) -> None:
+      """!D-36 §3.2 F3: the Steps page edits the step events and the scripts' hooks through its widgets; F2c's
+      field_runs box on the Warp page; undo; save.
+      @return None
+      """
+      from capsule_studio.ui.project_shell import ProjectWindow
+      w = ProjectWindow(str(self.sample.project_file))
+      w.resize(*WINDOW_SIZE)
+      w.show()
+      self.settle()
+      panel = {p.panel_id: p for p in w.panels}["field_frame"]
+      w.tabs.setCurrentWidget(panel)
+      self.assertTrue(panel.create())
+      panel.pages.setCurrentIndex(3)   # Steps
+      self.settle()
+      self.assertEqual(panel.step_list.count(), 3)   # the default: event, expiry, trigger
+
+      # an on_step item with its hook, the event the game's, a move, the no-step kinds
+      panel.step_choice.setCurrentIndex(panel.step_choice.findData("on_step"))
+      panel.step_hook.setText("took_step")
+      self.assertTrue(panel.add_step())
+      self.assertTrue(panel.add_step("event", "request"))
+      self.assertTrue(panel.add_step("spotter"))
+      self.settle()
+      self.assertEqual(panel.step_list.currentRow(), 4)
+      self.assertTrue(panel.move_step(-1))
+      self.assertTrue(panel.move_step(-1))
+      self.settle()
+      self.assertEqual([panel.step_list.item(i).text() for i in range(panel.step_list.count())],
+                       ["event: request", "expiry", "spotter", "trigger", "on_step: took_step"])
+      panel.no_step_boxes["slide"].click()
+      panel.no_step_boxes["push"].click()
+      self.settle()
+      self.assertEqual(fp.no_step_on(panel.profile_doc.data), ["slide", "push"])
+
+      # the scripts' hooks and the spotters' sight
+      panel.script_hooks["start"].setText("script_start")
+      panel.script_hooks["start"].editingFinished.emit()
+      panel.spotters_stop.click()
+      self.settle()
+      self.assertEqual(fp.scripts(panel.profile_doc.data),
+                       {"start": "script_start", "end": None, "spotters_stop": True})
+      self.assertIn("accepts", panel.check_label.text())
+
+      # the field's event cannot be removed (it is taken once): refused, nothing changes
+      panel.step_list.setCurrentRow(0)
+      with mock.patch.object(QtWidgets.QMessageBox, "warning") as warning:
+         self.assertFalse(panel.remove_step())
+         self.settle()
+      self.assertIn("exactly once", str(warning.call_args))
+
+      # F2c: the field runs under the warp
+      if sample.engine_has_field_runs():
+         panel.pages.setCurrentIndex(2)
+         self.settle()
+         panel.field_runs.click()
+         self.settle()
+         self.assertTrue(fp.warp(panel.profile_doc.data).get("field_runs"))
+         w.undo_action.trigger()
+         self.settle()
+         self.assertNotIn("field_runs", fp.warp(panel.profile_doc.data))
+      folder = os.environ.get(SHOTS_ENV)
+      panel.pages.setCurrentIndex(3)
+      self.settle()
+      if folder:
+         w.grab().save(str(Path(folder) / "field_frame_steps.png"))
+      w.save()
+      saved = json.loads((self.sample.project_file.parent / "field.json").read_text(encoding="utf-8"))
+      self.assertEqual(saved["step_events"]["order"][0], {"event": "hook_event:request"})
       self.assertIsNone(fp.check(saved))
       w.close()
 

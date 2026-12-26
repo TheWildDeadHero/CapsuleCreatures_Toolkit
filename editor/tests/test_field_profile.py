@@ -121,6 +121,13 @@ class FieldProfileTests(unittest.TestCase):
                                 "text_layer", "end the frame"])
 
 
+def engine_has_field_runs() -> bool:
+   """!Whether the engine's warp takes field_runs (D-36 §3.2 F2c).
+   @return True when it does
+   """
+   return "field_runs" in getattr(fp.compiler(), "WARP_KEYS", ())
+
+
 def have_fade() -> str | None:
    """!Why the fade and warp tests cannot run, or None.
    @return the reason
@@ -179,6 +186,8 @@ class FadeWarpTests(unittest.TestCase):
       fp.set_fade_in(data, "slow", 4)
       fp.set_warp_choice(data, "exit_door", "walk_down")
       fp.set_warp_hook(data, "exit_hook", "exiting")
+      if engine_has_field_runs():
+         fp.set_field_runs(data, True)   # F2c
       engine_test = engine.root() / "tests" / "data" / "field_profiles" / "warps.json"
       if engine_test.is_file():
          self.assertEqual(fp.warp(data), json.loads(engine_test.read_text(encoding="utf-8"))[fp.WARP_KEY])
@@ -202,8 +211,74 @@ class FadeWarpTests(unittest.TestCase):
       fp.set_load_frame_hook(data, 2, None)
       fp.set_load_frames(data, 0)
       fp.set_fade_in(data, None, 1)
+      fp.set_field_runs(data, False)
       self.assertNotIn(fp.WARP_KEY, data)   # every field the default: the runner's own warp
       self.assertIsNone(fp.check(data))
+
+
+def have_steps() -> str | None:
+   """!Why the step events tests cannot run, or None.
+   @return the reason
+   """
+   why = have_compiler()
+   if why is not None:
+      return why
+   if not hasattr(fp.compiler(), "STEP_ITEMS"):
+      return "the engine in use has no step events in the field profile (D-36 §3.2 F3)"
+   return None
+
+
+@unittest.skipIf(have_steps() is not None, f"{have_steps()}")
+class StepEventsTests(unittest.TestCase):
+   """!D-36 §3.2 F3: the step events and the field scripts' hooks, edited from the engine's default."""
+
+   def test_order(self) -> None:
+      """!Items added, the event given a hook in its place, moved, removed; the default order leaves the key out."""
+      data = fp.engine_default()
+      self.assertEqual(fp.step_order(data), [("event", None), ("expiry", None), ("trigger", None)])
+      self.assertEqual(fp.add_step_item(data, "spotter"), 3)
+      self.assertEqual(fp.add_step_item(data, "on_step", "took_step"), 4)
+      self.assertEqual(fp.add_step_item(data, "event", "request"), 0)   # the event stays in its place
+      self.assertEqual(fp.move_step_item(data, 3, -1), 2)
+      self.assertEqual(fp.step_order(data), [("event", "request"), ("expiry", None), ("spotter", None),
+                                             ("trigger", None), ("on_step", "took_step")])
+      self.assertEqual(data[fp.STEPS_KEY][fp.ORDER_KEY][0], {"event": "hook_event:request"})
+      self.assertEqual(data[fp.STEPS_KEY][fp.ORDER_KEY][-1], {"on_step": "hook_script:took_step"})
+      self.assertIsNone(fp.check(data))
+      for bad in (lambda: fp.add_step_item(data, "spotter"),   # already there
+                  lambda: fp.add_step_item(data, "walk"),
+                  lambda: fp.add_step_item(data, "check", "two words"),
+                  lambda: fp.remove_step_item(data, 0),    # the event
+                  lambda: fp.set_no_step_on(data, ["ice"])):
+         with self.assertRaises(fp.FieldProfileError):
+            bad()
+      fp.set_no_step_on(data, ["push", "slide"])
+      self.assertEqual(fp.no_step_on(data), ["slide", "push"])
+      self.assertIsNone(fp.check(data))
+      fp.set_no_step_on(data, [])
+      fp.add_step_item(data, "event")   # back to the runner's event
+      for item in ("on_step", "spotter"):
+         fp.remove_step_item(data, [i for i, _ in fp.step_order(data)].index(item))
+      fp.move_step_item(data, 1, -1)
+      fp.move_step_item(data, 0, 1)
+      self.assertNotIn(fp.STEPS_KEY, data)   # the default order: the key goes
+
+   def test_scripts(self) -> None:
+      """!The start and end hooks and the spotters' sight; cleared, the key goes."""
+      data = fp.engine_default()
+      fp.set_script_hook(data, fp.SCRIPT_START, "script_start")
+      fp.set_script_hook(data, fp.SCRIPT_END, "script_ended")
+      fp.set_spotters_stop(data, True)
+      self.assertEqual(data[fp.SCRIPTS_KEY], {"start": "hook_start:script_start", "end": "hook:script_ended",
+                                              "spotters_stop": True})
+      self.assertEqual(fp.scripts(data), {"start": "script_start", "end": "script_ended", "spotters_stop": True})
+      self.assertIsNone(fp.check(data))
+      with self.assertRaises(fp.FieldProfileError):
+         fp.set_script_hook(data, "middle", "x")
+      fp.set_script_hook(data, fp.SCRIPT_START, None)
+      fp.set_script_hook(data, fp.SCRIPT_END, None)
+      fp.set_spotters_stop(data, False)
+      self.assertNotIn(fp.SCRIPTS_KEY, data)
 
 
 if __name__ == "__main__":
