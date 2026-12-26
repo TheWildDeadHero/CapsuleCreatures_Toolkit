@@ -1,0 +1,780 @@
+"""!`capsule-studio bestiary PROJECT ...`: a game's bestiary (capsule.bestiary/1; core.bestiary), everything the
+Bestiary page does. PROJECT is the game's reference/project.json (or its game folder, or a file in the game).
+
+    bestiary PROJECT new [--file data/bestiary.json] [--no-fill]   name a new bestiary in project.json
+    bestiary PROJECT show | check                                   outline and habitats / problems (status 1)
+    bestiary PROJECT entry list | add KEY [--species S] [--at N] | remove KEY | move KEY up|down
+                     | set KEY [--key NEW] [--species S | --species -] | fill
+    bestiary PROJECT dex list | add NAME [--entries all|a,b] | remove NAME | rename OLD NEW | move NAME up|down
+                     | set NAME all|a,b,c
+    bestiary PROJECT param list | add NAME KIND [SETTINGS] | remove NAME | rename OLD NEW | move NAME up|down
+                     | set NAME [--kind KIND] [SETTINGS] [--clear-values]
+        SETTINGS: --bits N --min N --max N --choices a,b --flags a,b --of KIND --length N --storage rom|save
+                  --default VALUE ("-" takes a setting away)
+    bestiary PROJECT value ENTRY PARAM VALUE | ENTRY PARAM --clear | ENTRY PARAM --json JSON
+    bestiary PROJECT area list | add NAME [--maps a,b] | remove NAME | rename OLD NEW | move NAME up|down
+                     | maps NAME [a,b | -] [--add MAP] [--remove MAP]
+    bestiary PROJECT habitat ENTRY [--add AREA] [--remove AREA] [--clear AREA] [--hidden on|off]
+    bestiary PROJECT function list | add NAME [--kind habitat] | remove NAME | rename OLD NEW
+    bestiary PROJECT import --list | ID FILE [OPTION ...]           a plugin's importer (plugin API 3)
+
+A VALUE is typed for its parameter's kind: a number (decimal or 0x), a text, a choice, a species or an area by name,
+flags as "a,b", a list as "1,2" (a list of flags: "a+b,c"). Every change is checked with the engine's compiler
+before the files are saved: a change that makes a compiling bestiary stop compiling is refused with its message.
+The project's plugins load from PROJECT (their bestiary importers and validators).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+from collections.abc import Callable
+from typing import Any
+
+from ..core import bestiary as bs
+from ..core.document import DocumentError
+from .main import CommandError
+
+## `move` directions and their deltas.
+MOVES = {"up": -1, "down": 1}
+## --hidden's words.
+SWITCH = {"on": True, "off": False}
+## The word that takes a setting away (param set) or a species from an entry.
+REMOVE = bs.NONE_TEXT
+## Settings given as whole numbers.
+NUMBER_SETTINGS = ("bits", "min", "max", "length")
+## Settings given as lists of names.
+NAME_SETTINGS = ("choices", "flags")
+## Settings given as one word.
+WORD_SETTINGS = ("of", "storage")
+## Exit status when a check finds errors.
+PROBLEMS_STATUS = 1
+
+## A command's body.
+CommandRun = Callable[[argparse.Namespace], int | None]
+
+
+def register(sub: argparse._SubParsersAction) -> None:
+   """!Adds the `bestiary` group.
+   @param sub  argparse subparsers
+   @return None
+   """
+   p = sub.add_parser("bestiary", help="a game's bestiary: entries, dexes, parameters, areas, the habitat")
+   p.add_argument("project", help="the game's reference/project.json (or its folder)")
+   a = p.add_subparsers(dest="bestiary_command", metavar="ACTION")
+   a.required = True
+   q = a.add_parser("new", help="make a bestiary and name it in project.json")
+   q.add_argument("--file", default=bs.DEFAULT_FILE, help="relative to the game folder")
+   q.add_argument("--no-fill", action="store_true", help="one entry instead of one per species")
+   q.set_defaults(run=cmd_new)
+   a.add_parser("show", help="the outline and every entry's habitat").set_defaults(run=cmd_show)
+   a.add_parser("check", help="the compiler's message and warnings, the plugins' findings").set_defaults(run=cmd_check)
+   _register_entries(a)
+   _register_dexes(a)
+   _register_params(a)
+   q = a.add_parser("value", help="an entry's value of a parameter")
+   q.add_argument("entry")
+   q.add_argument("param")
+   q.add_argument("value", nargs="?", help="typed for the parameter's kind")
+   q.add_argument("--clear", action="store_true", help="the entry leaves it out (its default)")
+   q.add_argument("--json", metavar="JSON", help="the value as JSON")
+   q.set_defaults(run=cmd_value)
+   _register_areas(a)
+   q = a.add_parser("habitat", help="an entry's habitat (computed, override, result); change the override")
+   q.add_argument("entry")
+   q.add_argument("--add", action="append", default=[], metavar="AREA", help="add an area (gifts, events, roaming)")
+   q.add_argument("--remove", action="append", default=[], metavar="AREA", help="take an area out")
+   q.add_argument("--clear", action="append", default=[], metavar="AREA", help="the override no longer names it")
+   q.add_argument("--hidden", choices=list(SWITCH), help="the game shows the habitat as unknown")
+   q.set_defaults(run=cmd_habitat)
+   _register_functions(a)
+   q = a.add_parser("import", help="run an importer a plugin registered")
+   q.add_argument("importer", nargs="?", help="its id")
+   q.add_argument("source", nargs="?", help="the file it reads")
+   q.add_argument("options", nargs="*", help="its own options (key=value)")
+   q.add_argument("--list", action="store_true", help="list the importers")
+   q.set_defaults(run=cmd_import)
+
+
+def _register_entries(a: argparse._SubParsersAction) -> None:
+   """!Adds `entry ...`.
+   @param a  the group's subparsers
+   @return None
+   """
+   e = a.add_parser("entry", help="the entries (numbered 1 to N in their order)").add_subparsers(
+      dest="entry_command", metavar="ACTION")
+   e.required = True
+   e.add_parser("list", help="the entries with their values").set_defaults(run=cmd_entry_list)
+   q = e.add_parser("add", help="add an entry")
+   q.add_argument("key")
+   q.add_argument("--species")
+   q.add_argument("--at", type=int, help="position (1 first; default: the end)")
+   q.set_defaults(run=cmd_entry_add)
+   q = e.add_parser("remove", help="remove an entry (its values and dex places go)")
+   q.add_argument("key")
+   q.set_defaults(run=cmd_entry_remove)
+   q = e.add_parser("move", help="move an entry up or down")
+   q.add_argument("key")
+   q.add_argument("direction", choices=list(MOVES))
+   q.set_defaults(run=cmd_entry_move)
+   q = e.add_parser("set", help="rename an entry (dexes and values follow) or set its species (- none)")
+   q.add_argument("key")
+   q.add_argument("--key", dest="new_key")
+   q.add_argument("--species")
+   q.set_defaults(run=cmd_entry_set)
+   e.add_parser("fill", help="an entry for every battle species no entry has").set_defaults(run=cmd_entry_fill)
+
+
+def _register_dexes(a: argparse._SubParsersAction) -> None:
+   """!Adds `dex ...`.
+   @param a  the group's subparsers
+   @return None
+   """
+   d = a.add_parser("dex", help="the dexes (each its own numbering)").add_subparsers(dest="dex_command",
+                                                                                     metavar="ACTION")
+   d.required = True
+   d.add_parser("list", help="the dexes and their entries").set_defaults(run=cmd_dex_list)
+   q = d.add_parser("add", help="add a dex")
+   q.add_argument("name")
+   q.add_argument("--entries", default=bs.ALL, help="all, or entry keys in its order (a,b)")
+   q.set_defaults(run=cmd_dex_add)
+   q = d.add_parser("remove", help="remove a dex")
+   q.add_argument("name")
+   q.set_defaults(run=cmd_dex_remove)
+   q = d.add_parser("rename", help="rename a dex")
+   q.add_argument("old")
+   q.add_argument("new")
+   q.set_defaults(run=cmd_dex_rename)
+   q = d.add_parser("move", help="move a dex up or down")
+   q.add_argument("name")
+   q.add_argument("direction", choices=list(MOVES))
+   q.set_defaults(run=cmd_dex_move)
+   q = d.add_parser("set", help="the entries a dex numbers, in order (all, or a,b,c)")
+   q.add_argument("name")
+   q.add_argument("entries")
+   q.set_defaults(run=cmd_dex_set)
+
+
+def _settings_args(q: argparse.ArgumentParser) -> None:
+   """!Adds a parameter's settings.
+   @param q  parser
+   @return None
+   """
+   for k in NUMBER_SETTINGS:
+      q.add_argument(f"--{k}", metavar="N")
+   for k in NAME_SETTINGS:
+      q.add_argument(f"--{k}", metavar="a,b")
+   q.add_argument("--of", metavar="KIND", help="a list's item kind")
+   q.add_argument("--storage", metavar="rom|save")
+   q.add_argument("--default", metavar="VALUE", help="typed for the kind")
+
+
+def _register_params(a: argparse._SubParsersAction) -> None:
+   """!Adds `param ...`.
+   @param a  the group's subparsers
+   @return None
+   """
+   p = a.add_parser("param", help="the parameters every entry has").add_subparsers(dest="param_command",
+                                                                                   metavar="ACTION")
+   p.required = True
+   p.add_parser("list", help="the declarations").set_defaults(run=cmd_param_list)
+   q = p.add_parser("add", help="declare a parameter")
+   q.add_argument("name")
+   q.add_argument("kind", help=", ".join(_kinds()))
+   _settings_args(q)
+   q.set_defaults(run=cmd_param_add)
+   q = p.add_parser("remove", help="remove a parameter with its values")
+   q.add_argument("name")
+   q.set_defaults(run=cmd_param_remove)
+   q = p.add_parser("rename", help="rename a parameter (its values follow)")
+   q.add_argument("old")
+   q.add_argument("new")
+   q.set_defaults(run=cmd_param_rename)
+   q = p.add_parser("move", help="move a parameter up or down")
+   q.add_argument("name")
+   q.add_argument("direction", choices=list(MOVES))
+   q.set_defaults(run=cmd_param_move)
+   q = p.add_parser("set", help="change a parameter's kind or settings (- takes one away)")
+   q.add_argument("name")
+   q.add_argument("--kind")
+   _settings_args(q)
+   q.add_argument("--clear-values", action="store_true", help="drop every entry's value of it first")
+   q.set_defaults(run=cmd_param_set)
+
+
+def _register_areas(a: argparse._SubParsersAction) -> None:
+   """!Adds `area ...`.
+   @param a  the group's subparsers
+   @return None
+   """
+   r = a.add_parser("area", help="the areas (groups of the world's maps)").add_subparsers(dest="area_command",
+                                                                                         metavar="ACTION")
+   r.required = True
+   r.add_parser("list", help="the areas, their maps and the maps in none").set_defaults(run=cmd_area_list)
+   q = r.add_parser("add", help="add an area")
+   q.add_argument("name")
+   q.add_argument("--maps", default="", help="map names (a,b)")
+   q.set_defaults(run=cmd_area_add)
+   q = r.add_parser("remove", help="remove an area (overrides drop it)")
+   q.add_argument("name")
+   q.set_defaults(run=cmd_area_remove)
+   q = r.add_parser("rename", help="rename an area (values and overrides follow)")
+   q.add_argument("old")
+   q.add_argument("new")
+   q.set_defaults(run=cmd_area_rename)
+   q = r.add_parser("move", help="move an area up or down")
+   q.add_argument("name")
+   q.add_argument("direction", choices=list(MOVES))
+   q.set_defaults(run=cmd_area_move)
+   q = r.add_parser("maps", help="an area's maps: show, set (a,b or -), add or remove one")
+   q.add_argument("name")
+   q.add_argument("maps", nargs="?")
+   q.add_argument("--add", action="append", default=[], metavar="MAP")
+   q.add_argument("--remove", action="append", default=[], metavar="MAP")
+   q.set_defaults(run=cmd_area_maps)
+
+
+def _register_functions(a: argparse._SubParsersAction) -> None:
+   """!Adds `function ...`.
+   @param a  the group's subparsers
+   @return None
+   """
+   f = a.add_parser("function", help="the functions the engine computes (habitat)").add_subparsers(
+      dest="function_command", metavar="ACTION")
+   f.required = True
+   f.add_parser("list", help="the functions").set_defaults(run=cmd_function_list)
+   q = f.add_parser("add", help="declare a function")
+   q.add_argument("name")
+   q.add_argument("--kind", default=bs.HABITAT_KIND)
+   q.set_defaults(run=cmd_function_add)
+   q = f.add_parser("remove", help="remove a function with its overrides")
+   q.add_argument("name")
+   q.set_defaults(run=cmd_function_remove)
+   q = f.add_parser("rename", help="rename a function (overrides follow)")
+   q.add_argument("old")
+   q.add_argument("new")
+   q.set_defaults(run=cmd_function_rename)
+
+
+def _kinds() -> list[str]:
+   """!The parameter kinds, or a placeholder when the engine is not found yet (help text only).
+   @return names
+   """
+   try:
+      return bs.kinds()
+   except Exception:   # the engine is looked up when a command runs; --help works without it
+      return ["see the engine's docs/DATA_FORMATS.md"]
+
+
+# -- helpers --------------------------------------------------------------------------------------------------------
+
+def _open(args: argparse.Namespace) -> bs.Bestiary:
+   """!The bestiary PROJECT names.
+   @param args  parsed arguments
+   @return Bestiary
+   """
+   return bs.Bestiary.open(args.project)
+
+
+def _names(text: str) -> list[str]:
+   """!"a,b" to names ("-" and "" to none).
+   @param text  text
+   @return names
+   """
+   return bs.split_names(text)
+
+
+def _registry(args: argparse.Namespace) -> Any:
+   """!The studio's extensions with the plugins PROJECT lists.
+   @param args  parsed arguments
+   @return plugins.Registry
+   """
+   from ..core import codepage
+   from .main import plugin_registry
+   found = codepage.find_project(args.project)
+   reg = plugin_registry(found) if found is not None else plugin_registry()
+   for _where, msg in reg.errors:
+      print(f"capsule-studio: plugin not loaded: {msg}")
+   return reg
+
+
+def _change(args: argparse.Namespace, fn: Callable[[bs.Bestiary], object]) -> bs.Bestiary:
+   """!Runs a change and saves.
+   @param args  parsed arguments
+   @param fn    callable(Bestiary)
+   @return the Bestiary
+   """
+   b = _open(args)
+   try:
+      fn(b)
+   except DocumentError as e:
+      raise CommandError(str(e)) from None
+   b.save()
+   return b
+
+
+def _print_habitat(b: bs.Bestiary, key: str, full: bool) -> None:
+   """!Prints an entry's habitat.
+   @param b     Bestiary
+   @param key   the entry
+   @param full  also the computed habitat and the override
+   @return None
+   """
+   view = b.habitat(key)
+   if view is None:
+      print(f"{key}: no habitat ({b.error() or 'the bestiary declares no habitat function'})")
+      return
+
+   def line(records: list[bs.HabitatRecord]) -> str:
+      """!Records as text.
+      @param records  HabitatRecords
+      @return text
+      """
+      parts = []
+      for r in records:
+         how = ", ".join(r.methods) or "added"
+         need = f"; requires {', '.join(r.conditions)}" if r.conditions else ""
+         parts.append(f"{r.area} ({how}{need})")
+      return ", ".join(parts) or "none"
+
+   if not full:
+      print(f"{key}: {'hidden' if view.hidden else line(view.records)}")
+      return
+   print(f"computed: {line(view.computed)}")
+   print(f"override: add {', '.join(view.added) or '-'}; remove {', '.join(view.removed) or '-'}; "
+         f"hidden {'on' if view.hidden else 'off'}")
+   print(f"habitat: {'hidden' if view.hidden else line(view.records)}")
+
+
+def _decl_text(decl: dict[str, Any]) -> str:
+   """!A parameter declaration as one line.
+   @param decl  the declaration
+   @return text
+   """
+   rest = ", ".join(f"{k} {json.dumps(v)}" for k, v in decl.items() if k not in bs.DECLARATION_KEYS)
+   return f"{decl.get('name')}: {decl.get('kind')}" + (f" ({rest})" if rest else "")
+
+
+def _settings(args: argparse.Namespace, kind: str, of: str | None, removable: bool) -> dict[str, Any]:
+   """!The settings given on the command line.
+   @param args       parsed arguments
+   @param kind       the parameter's kind (for --default)
+   @param of         a list's item kind (for --default)
+   @param removable  "-" takes a setting away (None)
+   @return {key: value or None}
+   """
+   out: dict[str, Any] = {}
+   for k in NUMBER_SETTINGS + NAME_SETTINGS + WORD_SETTINGS + ("default",):
+      text = getattr(args, k)
+      if text is None:
+         continue
+      if removable and text == REMOVE:
+         out[k] = None
+      elif k in NUMBER_SETTINGS:
+         try:
+            out[k] = int(text, 0)
+         except ValueError:
+            raise CommandError(f"--{k}: a whole number, got {text!r}") from None
+      elif k in NAME_SETTINGS:
+         out[k] = _names(text)
+      elif k == "default":
+         out[k] = bs.parse_value({"kind": kind, "of": out.get("of", of)}, text)
+      else:
+         out[k] = text
+   return out
+
+
+# -- commands --------------------------------------------------------------------------------------------------------
+
+def cmd_new(args: argparse.Namespace) -> None:
+   """!bestiary new.
+   @param args  parsed arguments
+   @return None
+   """
+   try:
+      b = bs.create(args.project, rel=args.file, fill=not args.no_fill)
+   except DocumentError as e:
+      raise CommandError(str(e)) from None
+   b.save()
+   print(f"{b.path.name}: {len(b.entries())} entries")
+
+
+def cmd_show(args: argparse.Namespace) -> int:
+   """!bestiary show.
+   @param args  parsed arguments
+   @return status (1 when it does not compile)
+   """
+   b = _open(args)
+   print(f"bestiary: {b.path.name} ({len(b.entries())} entries; species from "
+         f"{b.battle_path().name if b.battle_path() else '(none)'})")
+   for d in b.dexes():
+      listed = d.get("entries", bs.ALL)
+      print(f"dex {d.get('name')}: " + ("all" if listed == bs.ALL else f"{len(listed)} entries"))
+   for p in b.params():
+      print(f"param {_decl_text(p)}")
+   for a in b.areas():
+      print(f"area {a.get('name')}: {', '.join(a.get('maps', [])) or '(no maps)'}")
+   for f in b.functions():
+      print(f"function {f.get('name')}: {f.get('kind')}")
+   error = b.error()
+   if error:
+      print(f"error: {error}")
+      return PROBLEMS_STATUS
+   for w in b.warnings():
+      print(w)
+   if b.habitat_name() is not None:
+      for k in b.entry_keys():
+         _print_habitat(b, k, False)
+   return 0
+
+
+def cmd_check(args: argparse.Namespace) -> int:
+   """!bestiary check.
+   @param args  parsed arguments
+   @return status (1 on errors)
+   """
+   b = _open(args)
+   found = b.diagnostics(_registry(args))
+   for d in found:
+      print(f"{d.level}: {d.message}" + (f" [{d.plugin}]" if d.plugin else ""))
+   if not found:
+      print("ok: the bestiary compiles")
+   return PROBLEMS_STATUS if any(d.level == "error" for d in found) else 0
+
+
+def cmd_entry_list(args: argparse.Namespace) -> None:
+   """!bestiary entry list.
+   @param args  parsed arguments
+   @return None
+   """
+   b = _open(args)
+   params = [p.get("name") for p in b.params()]
+   for n, e in enumerate(b.entries(), 1):
+      vals = "; ".join(f"{p} {bs.shown_value(b, e.get('key'), p)}" for p in params
+                       if bs.shown_value(b, e.get("key"), p))
+      print(f"{n:>4} {e.get('key')}: {e.get('species') or '(no species)'}" + (f"  [{vals}]" if vals else ""))
+
+
+def cmd_entry_add(args: argparse.Namespace) -> None:
+   """!bestiary entry add.
+   @param args  parsed arguments
+   @return None
+   """
+   at = None if args.at is None else args.at - 1
+   _change(args, lambda b: print(f"entry {bs.add_entry(b, args.key, args.species, at) + 1}"))
+
+
+def cmd_entry_remove(args: argparse.Namespace) -> None:
+   """!bestiary entry remove.
+   @param args  parsed arguments
+   @return None
+   """
+   _change(args, lambda b: bs.remove_entry(b, args.key))
+
+
+def cmd_entry_move(args: argparse.Namespace) -> None:
+   """!bestiary entry move.
+   @param args  parsed arguments
+   @return None
+   """
+   _change(args, lambda b: print(f"entry {bs.move_entry(b, args.key, MOVES[args.direction]) + 1}"))
+
+
+def cmd_entry_set(args: argparse.Namespace) -> None:
+   """!bestiary entry set.
+   @param args  parsed arguments
+   @return None
+   """
+   if args.new_key is None and args.species is None:
+      raise CommandError("give --key or --species")
+   clear = args.species == REMOVE
+   _change(args, lambda b: bs.set_entry(b, args.key, args.new_key, None if clear else args.species, clear))
+
+
+def cmd_entry_fill(args: argparse.Namespace) -> None:
+   """!bestiary entry fill.
+   @param args  parsed arguments
+   @return None
+   """
+   _change(args, lambda b: print(f"added: {', '.join(bs.fill_entries(b)) or 'nothing (every species has one)'}"))
+
+
+def cmd_dex_list(args: argparse.Namespace) -> None:
+   """!bestiary dex list.
+   @param args  parsed arguments
+   @return None
+   """
+   b = _open(args)
+   for d in b.dexes():
+      name = d.get("name")
+      shown = "all" if d.get("entries", bs.ALL) == bs.ALL else ", ".join(b.dex_entries(name))
+      print(f"{name}: {shown}")
+
+
+def _entries_arg(text: str) -> list[str] | str:
+   """!"all" or entry keys.
+   @param text  text
+   @return "all" or keys
+   """
+   return bs.ALL if text == bs.ALL else _names(text)
+
+
+def cmd_dex_add(args: argparse.Namespace) -> None:
+   """!bestiary dex add.
+   @param args  parsed arguments
+   @return None
+   """
+   _change(args, lambda b: bs.add_dex(b, args.name, _entries_arg(args.entries)))
+
+
+def cmd_dex_remove(args: argparse.Namespace) -> None:
+   """!bestiary dex remove.
+   @param args  parsed arguments
+   @return None
+   """
+   _change(args, lambda b: bs.remove_dex(b, args.name))
+
+
+def cmd_dex_rename(args: argparse.Namespace) -> None:
+   """!bestiary dex rename.
+   @param args  parsed arguments
+   @return None
+   """
+   _change(args, lambda b: bs.rename_dex(b, args.old, args.new))
+
+
+def cmd_dex_move(args: argparse.Namespace) -> None:
+   """!bestiary dex move.
+   @param args  parsed arguments
+   @return None
+   """
+   _change(args, lambda b: bs.move_dex(b, args.name, MOVES[args.direction]))
+
+
+def cmd_dex_set(args: argparse.Namespace) -> None:
+   """!bestiary dex set.
+   @param args  parsed arguments
+   @return None
+   """
+   _change(args, lambda b: bs.set_dex(b, args.name, _entries_arg(args.entries)))
+
+
+def cmd_param_list(args: argparse.Namespace) -> None:
+   """!bestiary param list.
+   @param args  parsed arguments
+   @return None
+   """
+   for p in _open(args).params():
+      print(_decl_text(p))
+
+
+def cmd_param_add(args: argparse.Namespace) -> None:
+   """!bestiary param add.
+   @param args  parsed arguments
+   @return None
+   """
+   settings = _settings(args, args.kind, None, False)
+   _change(args, lambda b: bs.add_param(b, args.name, args.kind, settings))
+
+
+def cmd_param_remove(args: argparse.Namespace) -> None:
+   """!bestiary param remove.
+   @param args  parsed arguments
+   @return None
+   """
+   _change(args, lambda b: print(f"{bs.remove_param(b, args.name)} value(s) removed"))
+
+
+def cmd_param_rename(args: argparse.Namespace) -> None:
+   """!bestiary param rename.
+   @param args  parsed arguments
+   @return None
+   """
+   _change(args, lambda b: print(f"{bs.rename_param(b, args.old, args.new)} value(s) followed"))
+
+
+def cmd_param_move(args: argparse.Namespace) -> None:
+   """!bestiary param move.
+   @param args  parsed arguments
+   @return None
+   """
+   _change(args, lambda b: bs.move_param(b, args.name, MOVES[args.direction]))
+
+
+def cmd_param_set(args: argparse.Namespace) -> None:
+   """!bestiary param set.
+   @param args  parsed arguments
+   @return None
+   """
+   def run(b: bs.Bestiary) -> None:
+      """!The change.
+      @param b  Bestiary
+      @return None
+      """
+      decl = b.param(args.name)
+      settings = _settings(args, args.kind or decl.get("kind"), decl.get("of"), True)
+      dropped = bs.set_param(b, args.name, args.kind, settings, args.clear_values)
+      if dropped:
+         print(f"{dropped} value(s) removed")
+
+   _change(args, run)
+
+
+def cmd_value(args: argparse.Namespace) -> None:
+   """!bestiary value.
+   @param args  parsed arguments
+   @return None
+   """
+   def run(b: bs.Bestiary) -> None:
+      """!The change.
+      @param b  Bestiary
+      @return None
+      """
+      if args.clear:
+         value = None
+      elif args.json is not None:
+         try:
+            value = json.loads(args.json)
+         except json.JSONDecodeError as e:
+            raise CommandError(f"--json: {e}") from None
+      elif args.value is None:
+         print(f"{args.entry} {args.param}: {bs.shown_value(b, args.entry, args.param) or '(default)'}")
+         return
+      else:
+         value = bs.parse_value(b.param(args.param), args.value)
+      bs.set_value(b, args.entry, args.param, value)
+
+   _change(args, run)
+
+
+def cmd_area_list(args: argparse.Namespace) -> None:
+   """!bestiary area list.
+   @param args  parsed arguments
+   @return None
+   """
+   b = _open(args)
+   for a in b.areas():
+      print(f"{a.get('name')}: {', '.join(a.get('maps', [])) or '(no maps)'}")
+   unplaced = b.unplaced_maps()
+   if unplaced:
+      print(f"maps with encounter tables in no area: {', '.join(unplaced)}")
+
+
+def cmd_area_add(args: argparse.Namespace) -> None:
+   """!bestiary area add.
+   @param args  parsed arguments
+   @return None
+   """
+   _change(args, lambda b: bs.add_area(b, args.name, _names(args.maps)))
+
+
+def cmd_area_remove(args: argparse.Namespace) -> None:
+   """!bestiary area remove.
+   @param args  parsed arguments
+   @return None
+   """
+   _change(args, lambda b: bs.remove_area(b, args.name))
+
+
+def cmd_area_rename(args: argparse.Namespace) -> None:
+   """!bestiary area rename.
+   @param args  parsed arguments
+   @return None
+   """
+   _change(args, lambda b: print(f"{bs.rename_area(b, args.old, args.new)} place(s) followed"))
+
+
+def cmd_area_move(args: argparse.Namespace) -> None:
+   """!bestiary area move.
+   @param args  parsed arguments
+   @return None
+   """
+   _change(args, lambda b: bs.move_area(b, args.name, MOVES[args.direction]))
+
+
+def cmd_area_maps(args: argparse.Namespace) -> None:
+   """!bestiary area maps.
+   @param args  parsed arguments
+   @return None
+   """
+   def run(b: bs.Bestiary) -> None:
+      """!The change (or the listing).
+      @param b  Bestiary
+      @return None
+      """
+      maps = list(b.area(args.name).get("maps", []))
+      if args.maps is None and not args.add and not args.remove:
+         print(f"{args.name}: {', '.join(maps) or '(no maps)'}")
+         return
+      if args.maps is not None:
+         maps = _names(args.maps)
+      maps += [m for m in args.add if m not in maps]
+      maps = [m for m in maps if m not in args.remove]
+      bs.set_area_maps(b, args.name, maps)
+
+   _change(args, run)
+
+
+def cmd_habitat(args: argparse.Namespace) -> None:
+   """!bestiary habitat.
+   @param args  parsed arguments
+   @return None
+   """
+   hidden = None if args.hidden is None else SWITCH[args.hidden]
+   if args.add or args.remove or args.clear or hidden is not None:
+      b = _change(args, lambda b: bs.set_override(b, args.entry, args.add, args.remove, args.clear, hidden))
+   else:
+      b = _open(args)
+      b.entry(args.entry)
+   _print_habitat(b, args.entry, True)
+
+
+def cmd_function_list(args: argparse.Namespace) -> None:
+   """!bestiary function list.
+   @param args  parsed arguments
+   @return None
+   """
+   for f in _open(args).functions():
+      print(f"{f.get('name')}: {f.get('kind')}")
+
+
+def cmd_function_add(args: argparse.Namespace) -> None:
+   """!bestiary function add.
+   @param args  parsed arguments
+   @return None
+   """
+   _change(args, lambda b: bs.add_function(b, args.name, args.kind))
+
+
+def cmd_function_remove(args: argparse.Namespace) -> None:
+   """!bestiary function remove.
+   @param args  parsed arguments
+   @return None
+   """
+   _change(args, lambda b: print(f"{bs.remove_function(b, args.name)} override(s) removed"))
+
+
+def cmd_function_rename(args: argparse.Namespace) -> None:
+   """!bestiary function rename.
+   @param args  parsed arguments
+   @return None
+   """
+   _change(args, lambda b: bs.rename_function(b, args.old, args.new))
+
+
+def cmd_import(args: argparse.Namespace) -> None:
+   """!bestiary import.
+   @param args  parsed arguments
+   @return None
+   """
+   reg = _registry(args)
+   if args.list or args.importer is None:
+      found = reg.bestiary_importers()
+      for imp in found:
+         print(f"{imp.id}: {imp.title}" + (f" ({imp.description})" if imp.description else ""))
+      if not found:
+         print("no bestiary importer is registered (a plugin the project lists adds them)")
+      return
+   if args.source is None:
+      raise CommandError("give the importer's FILE")
+   _change(args, lambda b: [print(line) for line in bs.run_importer(b, reg, args.importer, args.source,
+                                                                     args.options)])

@@ -1,0 +1,718 @@
+#!/usr/bin/env python3
+"""!The bestiary (core.bestiary, `capsule-studio bestiary`, the plugin points of plugin API 3) on copies of the
+engine's bestiary sandbox (apps/sandbox_bestiary: every parameter kind, two dexes, the habitat with overrides) and
+the map sample (apps/sandbox_map: the Starter's bestiary); no Qt. Also the reference rules' workspace locator
+(core.templates.reference_candidates(): a second work copy finds its own PocketProject copy first).
+"""
+from __future__ import annotations
+
+import io
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from capsule_studio.cli.main import main as cli  # noqa: E402
+from capsule_studio.core import bestiary as bs  # noqa: E402
+from capsule_studio.core import project as project_core  # noqa: E402
+from capsule_studio.core import templates  # noqa: E402
+from capsule_studio.core.battle import BattleProject, references, remove_entry, rename_entry  # noqa: E402
+from capsule_studio.core.document import DocumentError  # noqa: E402
+from capsule_studio.core.world import Project  # noqa: E402
+from capsule_studio.plugins import loader, registry  # noqa: E402
+from sample_data import copy_engine_apps, make_field_game  # noqa: E402
+
+## The toolkit's example plugins.
+EXAMPLES = Path(__file__).resolve().parents[2] / "examples" / "plugins"
+## The sample plugin of the Bestiary page's points.
+SAMPLE_PLUGIN = EXAMPLES / "bestiary_sample"
+
+
+class BestiaryGame(unittest.TestCase):
+   """!Base: a copy of the bestiary sandbox (and the map sample) with the Starter they name, per test.
+
+   @var root
+   The temporary apps folder.
+   @var game
+   The bestiary sandbox's game folder.
+   @var project
+   Its reference/project.json.
+   """
+
+   def setUp(self) -> None:
+      """!Copies the sandboxes.
+      @return None
+      """
+      self.root = copy_engine_apps(Path(tempfile.mkdtemp(prefix="capsule_bestiary_")),
+                                   ["sandbox_bestiary", "sandbox_map"], ("data", "reference"))
+      self.game = self.root / "sandbox_bestiary"
+      self.project = self.game / "reference" / "project.json"
+
+   def tearDown(self) -> None:
+      """!Removes the copy.
+      @return None
+      """
+      shutil.rmtree(self.root.parent, ignore_errors=True)
+
+   def open(self) -> bs.Bestiary:
+      """!Opens the sandbox's bestiary.
+      @return Bestiary
+      """
+      return bs.Bestiary.open(self.project)
+
+   def saved(self) -> dict:
+      """!The bestiary file as saved.
+      @return its JSON
+      """
+      return json.loads((self.game / "data" / "bestiary.json").read_text(encoding="utf-8"))
+
+   def run_cli(self, *args: object) -> tuple[int, str]:
+      """!Runs capsule-studio.
+      @param args  arguments
+      @return (status, stdout and stderr)
+      """
+      out, err = io.StringIO(), io.StringIO()
+      with redirect_stdout(out), redirect_stderr(err):
+         status = cli([str(a) for a in args])
+      return status, out.getvalue() + err.getvalue()
+
+
+class CoreTests(BestiaryGame):
+   """!core.bestiary on the sandbox."""
+
+   def test_opens_and_computes_the_habitat(self) -> None:
+      """!The sandbox compiles; the habitat comes from the compiler (computed, override, result, names).
+      @return None
+      """
+      b = self.open()
+      self.assertIsNone(b.error())
+      self.assertEqual(b.warnings(), [])
+      self.assertEqual(b.entry_keys()[:3], ["sproutle", "sproutle_bloom", "duskowl"])
+      self.assertEqual(b.area_names(), ["meadow", "pond", "cave", "ridge"])
+      self.assertEqual(b.habitat_name(), "habitat")
+      self.assertIn("Sproutle", b.species_names())
+      dusk = b.habitat("duskowl")
+      self.assertEqual([(r.area, r.methods, r.conditions) for r in dusk.computed],
+                       [("meadow", ["walk"], ["night"]), ("cave", ["walk"], ["night"])])
+      volt = b.habitat("voltmink")
+      self.assertEqual([r.area for r in volt.computed], ["meadow", "pond"])
+      self.assertEqual([r.area for r in volt.records], ["meadow"])
+      self.assertEqual(volt.removed, ["pond"])
+      glim = b.habitat("glimmet")
+      self.assertEqual(([r.area for r in glim.records], glim.added, glim.records[0].methods),
+                       (["ridge"], ["ridge"], []))
+      self.assertTrue(b.habitat("starmote").hidden)
+      self.assertEqual(b.habitat("starmote").records, [])
+      self.assertEqual(b.encounter_maps(), ["meadow_east", "meadow_west", "pond", "cave"])
+      self.assertEqual(b.unplaced_maps(), [])
+
+   def test_a_change_that_stops_compiling_is_refused(self) -> None:
+      """!A value out of range is refused with the compiler's message; nothing changes, no undo step.
+      @return None
+      """
+      b = self.open()
+      before = json.dumps(b.data)
+      with self.assertRaisesRegex(DocumentError, "entry 'duskowl' height: expected an integer 0 to 1023"):
+         bs.set_value(b, "duskowl", "height", 5000)
+      self.assertEqual(json.dumps(b.data), before)
+      self.assertIsNone(b.doc.undo_label())
+      self.assertFalse(b.doc.dirty)
+      bs.set_value(b, "duskowl", "height", 1000)
+      self.assertEqual(b.value("duskowl", "height"), 1000)
+      self.assertEqual(b.doc.undo_label(), "duskowl height")
+      b.doc.undo()
+      self.assertEqual(b.value("duskowl", "height"), 9)
+
+   def test_entries(self) -> None:
+      """!Add, move, rename (dexes and values follow), species, remove (values and dex places go), fill.
+      @return None
+      """
+      b = self.open()
+      self.assertEqual(bs.add_entry(b, "mossle", "Sproutle", 1), 1)
+      self.assertEqual(b.entry_keys()[1], "mossle")
+      with self.assertRaisesRegex(DocumentError, "already"):
+         bs.add_entry(b, "mossle")
+      self.assertEqual(bs.move_entry(b, "mossle", -1), 0)
+      self.assertEqual(bs.move_entry(b, "mossle", -1), 0)   # at the top already
+      bs.set_entry(b, "duskowl", "nightowl")
+      self.assertIn("nightowl", b.dex_entries("valley"))
+      self.assertEqual(b.value("nightowl", "category"), "Dusk Owl")
+      self.assertEqual(list(b.data["values"])[2], "nightowl")   # in the old key's place
+      bs.set_entry(b, "nightowl", clear_species=True)
+      self.assertNotIn("species", b.entry("nightowl"))
+      self.assertEqual(b.habitat("nightowl").computed, [])
+      bs.remove_entry(b, "nightowl")
+      self.assertNotIn("nightowl", b.dex_entries("valley"))
+      self.assertNotIn("nightowl", b.data["values"])
+      added = bs.fill_entries(b)
+      self.assertIn("duskowl", added)   # its species has no entry any more
+      species = b.species_names()
+      self.assertEqual([b.entry(k)["species"] for k in added],
+                       [x for x in species if x not in {"Sproutle", "Tidepup", "Voltmink", "Clodbun", "Glimmet",
+                                                         "Starmote"}])   # the battle data's order
+      self.assertEqual(bs.fill_entries(b), [])
+      self.assertEqual(bs.key_for("Mr. Mime", []), "mr_mime")
+      self.assertEqual(bs.key_for("Mr. Mime", ["mr_mime"]), "mr_mime_2")
+      self.assertEqual(bs.key_for("123", []), "entry_123")
+
+   def test_last_entry_is_kept(self) -> None:
+      """!Removing every entry is refused by the compiler (a bestiary has 1 to N entries).
+      @return None
+      """
+      b = self.open()
+      bs.remove_dex(b, "valley")   # a dex with its own list keeps at least one entry
+      for key in b.entry_keys()[:-1]:
+         bs.remove_entry(b, key)
+      with self.assertRaisesRegex(DocumentError, "entries lists 1 to"):
+         bs.remove_entry(b, b.entry_keys()[0])
+
+   def test_dexes(self) -> None:
+      """!Add, rename, set, the entries' order in a dex, all, remove (one is kept).
+      @return None
+      """
+      b = self.open()
+      bs.add_dex(b, "ridge", ["glimmet", "starmote"])
+      self.assertEqual(b.dex_entries("ridge"), ["glimmet", "starmote"])
+      bs.dex_move_entry(b, "ridge", "starmote", -1)
+      self.assertEqual(b.dex_entries("ridge"), ["starmote", "glimmet"])
+      bs.dex_add_entry(b, "ridge", "duskowl", 1)
+      self.assertEqual(b.dex_entries("ridge"), ["starmote", "duskowl", "glimmet"])
+      with self.assertRaisesRegex(DocumentError, "already"):
+         bs.dex_add_entry(b, "ridge", "duskowl")
+      bs.dex_remove_entry(b, "ridge", "starmote")
+      bs.rename_dex(b, "ridge", "heights")
+      self.assertEqual(b.dex("heights")["entries"], ["duskowl", "glimmet"])
+      bs.dex_move_entry(b, "national", "duskowl", 1)   # a dex of every entry gets its own list
+      self.assertEqual(b.dex_entries("national")[2:4], ["tidepup", "duskowl"])
+      bs.set_dex(b, "national", bs.ALL)
+      self.assertEqual(b.dex("national")["entries"], bs.ALL)
+      self.assertEqual(bs.move_dex(b, "heights", -1), 1)
+      for name in ("heights", "valley"):
+         bs.remove_dex(b, name)
+      with self.assertRaisesRegex(DocumentError, "dexes lists 1 to"):
+         bs.remove_dex(b, "national")
+      with self.assertRaisesRegex(DocumentError, "listed twice"):
+         bs.set_dex(b, "national", ["duskowl", "duskowl"])
+
+   def test_parameters(self) -> None:
+      """!Add, rename (values follow), a kind change that values do not fit (refused, or with their values
+      dropped), settings taken away, move, remove (values go).
+      @return None
+      """
+      b = self.open()
+      bs.add_param(b, "weight", "number", {"bits": 12}, 1)
+      self.assertEqual([p["name"] for p in b.params()][:2], ["category", "weight"])
+      with self.assertRaisesRegex(DocumentError, "has no choices"):
+         bs.add_param(b, "bad", "number", {"choices": ["a"]})
+      with self.assertRaisesRegex(DocumentError, "unknown parameter kind"):
+         bs.add_param(b, "bad", "colour")
+      self.assertEqual(bs.rename_param(b, "height", "size"), 8)
+      self.assertEqual(b.value("duskowl", "size"), 9)
+      self.assertIsNone(b.value("duskowl", "height"))
+      with self.assertRaisesRegex(DocumentError, "unknown choice 4"):
+         bs.set_param(b, "size", "choice", {"choices": ["small", "large"]})
+      self.assertEqual(b.param("size")["kind"], "number")
+      self.assertEqual(bs.set_param(b, "size", "choice", {"choices": ["small", "large"]}, clear_values=True), 8)
+      self.assertEqual(b.param("size"), {"name": "size", "kind": "choice", "choices": ["small", "large"]})
+      bs.set_value(b, "duskowl", "size", "large")
+      bs.set_param(b, "weight", settings={"bits": None, "max": 500})
+      self.assertEqual(b.param("weight"), {"name": "weight", "kind": "number", "max": 500})
+      self.assertEqual(bs.move_param(b, "weight", 1), 2)
+      self.assertEqual(bs.remove_param(b, "size"), 1)
+      self.assertNotIn("size", b.values("duskowl"))
+      with self.assertRaisesRegex(DocumentError, "save parameter"):
+         bs.set_value(b, "duskowl", "met", 3)
+
+   def test_values_as_text(self) -> None:
+      """!parse_value() and format_value() for every kind; shown_value() marks a default.
+      @return None
+      """
+      b = self.open()
+      cases = {"height": ("0x10", 16), "category": ("Seed, Big", "Seed, Big"), "color": ("blue", "blue"),
+               "marks": ("glows, flies", ["glows", "flies"]), "rival": ("Glimmet", "Glimmet"),
+               "home": ("pond", "pond"), "sizes": ("1, 2, 3", [1, 2, 3])}
+      for name, (text, want) in cases.items():
+         self.assertEqual(bs.parse_value(b.param(name), text), want, name)
+         self.assertEqual(bs.parse_value(b.param(name), bs.format_value(b.param(name), want)), want, name)
+      self.assertEqual(bs.parse_value({"kind": "list", "of": "flags"}, "a+b, c"), [["a", "b"], ["c"]])
+      self.assertEqual(bs.parse_value(b.param("marks"), "-"), [])
+      with self.assertRaisesRegex(DocumentError, "a number"):
+         bs.parse_value(b.param("height"), "tall")
+      bs.set_param(b, "height", settings={"default": 2})
+      bs.set_value(b, "duskowl", "height", None)
+      self.assertEqual(bs.shown_value(b, "duskowl", "height"), "(2)")
+      self.assertEqual(bs.shown_value(b, "sproutle", "height"), "4")
+
+   def test_areas(self) -> None:
+      """!Add, maps, rename (values, defaults and overrides follow), remove (refused while a value names it;
+      overrides drop it), maps with encounter tables in no area.
+      @return None
+      """
+      b = self.open()
+      bs.add_area(b, "lake", ["pond"])
+      self.assertEqual(b.area_of_maps()["pond"], ["pond", "lake"])
+      with self.assertRaisesRegex(DocumentError, "unknown map 'nowhere'"):
+         bs.set_area_maps(b, "lake", ["nowhere"])
+      bs.set_area_map(b, "lake", "house", True)
+      self.assertEqual(b.area("lake")["maps"], ["pond", "house"])
+      bs.set_area_map(b, "lake", "pond", False)
+      self.assertEqual(b.area("lake")["maps"], ["house"])
+      bs.set_override(b, "glimmet", add=["lake"])
+      self.assertEqual(bs.rename_area(b, "meadow", "fields"), 2)   # sproutle's and sproutle_bloom's home
+      self.assertEqual(b.value("sproutle", "home"), "fields")
+      bs.rename_area(b, "lake", "loch")
+      self.assertEqual(bs.override(b, "glimmet")["add"], ["ridge", "loch"])
+      with self.assertRaisesRegex(DocumentError, "still used by: tidepup home"):
+         bs.remove_area(b, "pond")
+      bs.remove_area(b, "loch")
+      self.assertEqual(bs.override(b, "glimmet")["add"], ["ridge"])
+      bs.set_area_maps(b, "pond", [])
+      self.assertEqual(b.unplaced_maps(), ["pond"])
+      self.assertIn("map 'pond' has encounter tables but is in no area", b.warnings()[0])
+      self.assertEqual([d.level for d in b.diagnostics()], ["warning"])
+      self.assertTrue(b.diagnostics()[0].message.startswith("bestiary.json: map 'pond'"))
+      self.assertEqual(bs.move_area(b, "ridge", -1), 2)
+
+   def test_habitat_overrides(self) -> None:
+      """!Add, take out, clear, hidden; an empty override leaves the manifest.
+      @return None
+      """
+      b = self.open()
+      o = bs.set_override(b, "duskowl", add=["pond"], remove=["cave"])
+      self.assertEqual(o, {"add": ["pond"], "remove": ["cave"], "hidden": False})
+      self.assertEqual([r.area for r in b.habitat("duskowl").records], ["meadow", "pond"])
+      bs.set_override(b, "duskowl", remove=["pond"])   # leaves the add list
+      self.assertEqual(bs.override(b, "duskowl"), {"add": [], "remove": ["cave", "pond"], "hidden": False})
+      bs.set_override(b, "duskowl", clear=["cave", "pond"], hidden=True)
+      self.assertEqual(b.value("duskowl", "habitat"), {"hidden": True})
+      bs.set_override(b, "duskowl", hidden=False)
+      self.assertNotIn("habitat", b.values("duskowl"))
+      with self.assertRaisesRegex(DocumentError, "no area 'moon'"):
+         bs.set_override(b, "duskowl", add=["moon"])
+
+   def test_functions(self) -> None:
+      """!Rename (overrides follow), remove (overrides go), add again; one habitat function at most.
+      @return None
+      """
+      b = self.open()
+      self.assertEqual(bs.rename_function(b, "habitat", "range"), 3)
+      self.assertEqual(b.value("starmote", "range"), {"hidden": True})
+      with self.assertRaisesRegex(DocumentError, "at most one habitat"):
+         bs.add_function(b, "habitat")
+      self.assertEqual(bs.remove_function(b, "range"), 3)
+      self.assertIsNone(b.habitat_name())
+      self.assertIsNone(b.habitat("duskowl"))
+      bs.add_function(b, "habitat")
+      self.assertEqual(b.habitat("glimmet").records, [])
+
+   def test_saved_with_the_world(self) -> None:
+      """!The bestiary is a Document of the world Project: saved by its save_all(), counted unsaved.
+      @return None
+      """
+      world = Project.open(self.game / "data" / "world.json")
+      b = bs.Bestiary.for_world(world)
+      self.assertIn(b.doc, world.documents())
+      bs.set_value(b, "duskowl", "height", 10)
+      self.assertTrue(world.dirty)
+      world.save_all()
+      self.assertEqual(self.saved()["values"]["duskowl"]["height"], 10)
+      self.assertIs(bs.Bestiary.for_world(world).doc, b.doc)   # opened once
+      self.assertIsNone(bs.Bestiary.for_world(Project.open(self.root / "sandbox_map" / "data" / "world.json"))
+                        .error())
+
+   def test_new_bestiary(self) -> None:
+      """!create(): project.json names it, an entry per species, one dex, the habitat function; one undo step of
+      both files; refused when the project names one already or the file exists.
+      @return None
+      """
+      game = self.root / "sandbox_map"
+      pj = game / "reference" / "project.json"
+      data = json.loads(pj.read_text(encoding="utf-8"))
+      del data["bestiary"]
+      pj.write_text(json.dumps(data), encoding="utf-8")
+      with self.assertRaisesRegex(DocumentError, "exists already"):
+         bs.create(pj)
+      (game / "data" / "bestiary.json").unlink()
+      world = Project.open(game / "data" / "world.json")
+      b = bs.create(pj, world)
+      self.assertIsNone(b.error())
+      self.assertEqual(len(b.entries()), len(b.species_names()))
+      self.assertEqual(b.dexes(), [{"name": bs.DEFAULT_DEX_NAME, "entries": bs.ALL}])
+      self.assertEqual(b.habitat_name(), bs.DEFAULT_HABITAT_NAME)
+      self.assertEqual(len(b.warnings()), len(b.encounter_maps()))   # no area yet
+      self.assertIn(b.doc, world.documents())
+      b.project_doc.undo()
+      self.assertNotIn("bestiary", b.project_doc.data)
+      self.assertNotIn(b.doc, world.documents())
+      b.project_doc.redo()
+      self.assertIn(b.doc, world.documents())
+      world.save_all()
+      self.assertEqual(json.loads(pj.read_text(encoding="utf-8"))["bestiary"], "data/bestiary.json")
+      self.assertTrue((game / "data" / "bestiary.json").is_file())
+      with self.assertRaisesRegex(DocumentError, "names a bestiary already"):
+         bs.create(pj)
+
+   def test_game_files(self) -> None:
+      """!The project manifest's data files include the bestiary.
+      @return None
+      """
+      self.assertIn("bestiary", dict(project_core.GAME_FILES))
+      files = project_core.game_files(project_core.open_project(self.project))
+      self.assertEqual(files["bestiary"], (self.game / "data" / "bestiary.json").resolve())
+
+
+class SpeciesRenameTests(unittest.TestCase):
+   """!A species rename in the battle data follows into the game's bestiary (the map sample as one game)."""
+
+   def setUp(self) -> None:
+      """!The map sample with the Starter inside one game folder.
+      @return None
+      """
+      ## The game folder.
+      self.game = Path(tempfile.mkdtemp(prefix="capsule_bestiary_field_"))
+      ## The battle data's file.
+      self.battle = make_field_game(self.game)
+
+   def tearDown(self) -> None:
+      """!Removes the copy.
+      @return None
+      """
+      shutil.rmtree(self.game, ignore_errors=True)
+
+   def test_rename_follows_and_removal_is_refused(self) -> None:
+      """!The entry's species follows in the rename's undo step and is saved with the battle data; removing a
+      species the bestiary names is refused.
+      @return None
+      """
+      p = BattleProject.open(self.battle)
+      self.assertIn("bestiary.json: entry duskowl", references(p.battle, "species", "Duskowl"))
+      with p.battle.edit("Rename species"):
+         rename_entry(p.battle, "species", "Duskowl", "Nightowl")
+      follower = p.follower(self.game / "data" / "bestiary.json", bs.SCHEMA)
+      self.assertEqual(next(e for e in follower.data["entries"] if e["key"] == "duskowl")["species"], "Nightowl")
+      self.assertTrue(p.dirty)
+      p.battle.undo()
+      self.assertEqual(next(e for e in follower.data["entries"] if e["key"] == "duskowl")["species"], "Duskowl")
+      p.battle.redo()
+      p.save_all()
+      saved = json.loads((self.game / "data" / "bestiary.json").read_text(encoding="utf-8"))
+      self.assertEqual(next(e for e in saved["entries"] if e["key"] == "duskowl")["species"], "Nightowl")
+      # (the world's encounter tables do not follow species renames: the habitat's compile reports them)
+      self.assertEqual(bs.species_uses(saved, "bestiary.json", "Duskowl"), [])
+      with self.assertRaisesRegex(DocumentError, "still used by"):
+         with p.battle.edit("Remove species"):
+            remove_entry(p.battle, "species", "Nightowl")
+
+
+class CommandTests(BestiaryGame):
+   """!`capsule-studio bestiary PROJECT ...`."""
+
+   def test_show_and_check(self) -> None:
+      """!show prints the outline and every habitat; check says the bestiary compiles.
+      @return None
+      """
+      status, out = self.run_cli("bestiary", self.project, "show")
+      self.assertEqual(status, 0, out)
+      self.assertIn("dex valley: 5 entries", out)
+      self.assertIn("param sizes: list", out)
+      self.assertIn("duskowl: meadow (walk; requires night), cave (walk; requires night)", out)
+      self.assertIn("glimmet: ridge (added)", out)
+      self.assertIn("starmote: hidden", out)
+      status, out = self.run_cli("bestiary", self.game, "check")   # the game folder works too
+      self.assertEqual((status, out.strip()), (0, "ok: the bestiary compiles"))
+
+   def test_every_action(self) -> None:
+      """!entry / dex / param / value / area / habitat / function, saved after each; a refused change exits 1.
+      @return None
+      """
+      steps = [("entry", "add", "mossle", "--species", "Sproutle", "--at", "2"),
+               ("entry", "move", "mossle", "up"),
+               ("entry", "set", "mossle", "--key", "moss"),
+               ("entry", "set", "moss", "--species", "-"),
+               ("dex", "add", "moss", "--entries", "moss,duskowl"),
+               ("dex", "set", "moss", "duskowl,moss"),
+               ("dex", "rename", "moss", "mossy"),
+               ("dex", "move", "mossy", "up"),
+               ("param", "add", "weight", "number", "--bits", "12", "--default", "5"),
+               ("param", "rename", "weight", "mass"),
+               ("param", "set", "mass", "--bits", "-", "--max", "900"),
+               ("param", "move", "mass", "up"),
+               ("value", "duskowl", "mass", "800"),
+               ("value", "duskowl", "marks", "glows,flies"),
+               ("value", "duskowl", "sizes", "--json", "[1, 2]"),
+               ("area", "add", "lake", "--maps", "pond"),
+               ("area", "maps", "lake", "--add", "house", "--remove", "pond"),
+               ("area", "rename", "lake", "loch"),
+               ("habitat", "duskowl", "--add", "loch", "--remove", "cave"),
+               ("habitat", "starmote", "--hidden", "off"),
+               ("function", "rename", "habitat", "range"),
+               ("entry", "remove", "moss"),
+               ("dex", "remove", "mossy"),
+               ("area", "remove", "loch")]
+      for step in steps:
+         status, out = self.run_cli("bestiary", self.project, *step)
+         self.assertEqual(status, 0, f"{step}: {out}")
+      d = self.saved()
+      self.assertEqual(d["values"]["duskowl"]["mass"], 800)
+      self.assertEqual(d["values"]["duskowl"]["marks"], ["glows", "flies"])
+      self.assertEqual(d["values"]["duskowl"]["sizes"], [1, 2])
+      self.assertEqual(d["values"]["duskowl"]["range"], {"remove": ["cave"]})   # the removed area left the override
+      self.assertNotIn("range", d["values"].get("starmote", {}))
+      self.assertEqual(next(p for p in d["parameters"] if p["name"] == "mass"),
+                       {"name": "mass", "kind": "number", "default": 5, "max": 900})
+      self.assertEqual([x["name"] for x in d["dexes"]], ["national", "valley"])
+      self.assertNotIn("moss", [e["key"] for e in d["entries"]])
+      status, out = self.run_cli("bestiary", self.project, "value", "duskowl", "mass")
+      self.assertEqual(out.strip(), "duskowl mass: 800")
+      status, out = self.run_cli("bestiary", self.project, "value", "duskowl", "mass", "5000")
+      self.assertEqual(status, 1)
+      self.assertIn("expected an integer 0 to 900", out)
+      self.assertEqual(self.saved()["values"]["duskowl"]["mass"], 800)
+      status, out = self.run_cli("bestiary", self.project, "habitat", "duskowl")
+      self.assertIn("override: add -; remove cave; hidden off", out)
+      self.assertIn("habitat: meadow (walk; requires night)", out)
+      status, out = self.run_cli("bestiary", self.project, "param", "set", "mass", "--kind", "text")
+      self.assertEqual(status, 1, out)
+      status, out = self.run_cli("bestiary", self.project, "param", "set", "mass", "--kind", "text",
+                                 "--clear-values")
+      self.assertEqual(status, 0, out)
+      self.assertIn("value(s) removed", out)
+
+   def test_lists(self) -> None:
+      """!The list actions print what the page shows.
+      @return None
+      """
+      _s, out = self.run_cli("bestiary", self.project, "entry", "list")
+      self.assertIn("   3 duskowl: Duskowl  [category Dusk Owl; height 9;", out)
+      _s, out = self.run_cli("bestiary", self.project, "dex", "list")
+      self.assertIn("valley: tidepup, sproutle, duskowl, clodbun, glimmet", out)
+      _s, out = self.run_cli("bestiary", self.project, "param", "list")
+      self.assertIn('color: choice (choices ["green", "brown", "blue", "yellow", "white"])', out)
+      self.assertIn('met: number (bits 16, storage "save")', out)
+      _s, out = self.run_cli("bestiary", self.project, "area", "list")
+      self.assertIn("meadow: meadow_east, meadow_west", out)
+      _s, out = self.run_cli("bestiary", self.project, "function", "list")
+      self.assertEqual(out.strip(), "habitat: habitat")
+      _s, out = self.run_cli("bestiary", self.project, "area", "maps", "meadow")
+      self.assertEqual(out.strip(), "meadow: meadow_east, meadow_west")
+
+   def test_new_and_fill(self) -> None:
+      """!new names a bestiary in project.json; fill adds what the battle data adds later.
+      @return None
+      """
+      game = self.root / "sandbox_map"
+      pj = game / "reference" / "project.json"
+      data = json.loads(pj.read_text(encoding="utf-8"))
+      del data["bestiary"]
+      pj.write_text(json.dumps(data), encoding="utf-8")
+      (game / "data" / "bestiary.json").unlink()
+      status, out = self.run_cli("bestiary", pj, "new", "--file", "data/dex.json", "--no-fill")
+      self.assertEqual(status, 0, out)
+      self.assertEqual(json.loads(pj.read_text(encoding="utf-8"))["bestiary"], "data/dex.json")
+      status, out = self.run_cli("bestiary", pj, "entry", "fill")
+      self.assertTrue(out.startswith("added: glimmet, clodbun, tidepup, breezle"), out)   # the battle data's order
+      status, out = self.run_cli("bestiary", pj, "new")
+      self.assertEqual(status, 1)
+      self.assertIn("names a bestiary already", out)
+
+   def test_no_bestiary(self) -> None:
+      """!A project without one says how to make one.
+      @return None
+      """
+      pj = self.root / "sandbox_map" / "reference" / "project.json"
+      data = json.loads(pj.read_text(encoding="utf-8"))
+      del data["bestiary"]
+      pj.write_text(json.dumps(data), encoding="utf-8")
+      status, out = self.run_cli("bestiary", pj, "show")
+      self.assertEqual(status, 1)
+      self.assertIn("names no bestiary", out)
+      status, out = self.run_cli("project", "files", pj)
+      self.assertIn("bestiary: (none)", out)
+
+
+class PluginTests(BestiaryGame):
+   """!Plugin API 3: the Bestiary page's tabs, importers and validators; the sample plugin."""
+
+   def sample_registry(self) -> registry.Registry:
+      """!A registry with the sample plugin.
+      @return Registry
+      """
+      reg = registry.Registry()
+      self.assertEqual(loader.load_folders(reg, [SAMPLE_PLUGIN]), ["example.bestiary_sample"], reg.errors)
+      return reg
+
+   def test_api(self) -> None:
+      """!The plugin API is 3 (and still loads 1).
+      @return None
+      """
+      self.assertEqual((registry.MIN_API, registry.API), (1, 3))
+
+   def test_sample_registers(self) -> None:
+      """!The sample's importer, validator, tab and command.
+      @return None
+      """
+      reg = self.sample_registry()
+      self.assertEqual([i.id for i in reg.bestiary_importers()], ["example.bestiary_sample/csv_values"])
+      self.assertIs(reg.bestiary_importer("csv_values"), reg.bestiary_importers()[0])
+      self.assertIsNone(reg.bestiary_importer("nothing"))
+      self.assertEqual([(t.tab_id, t.title) for t in reg.bestiary_tabs()], [("summary", "Summary")])
+      self.assertEqual([c.name for c in reg.commands()], ["summary"])
+      b = self.open()
+      bs.set_entry(b, "duskowl", clear_species=True)
+      found = b.diagnostics(reg)
+      self.assertEqual([(d.level, d.plugin) for d in found], [("info", "example.bestiary_sample")])
+      self.assertIn("duskowl has no species", found[0].message)
+
+   def test_importer_is_one_refusable_step(self) -> None:
+      """!run_importer(): one undo step; a result that stops compiling is refused and rolled back.
+      @return None
+      """
+      reg = self.sample_registry()
+      good = self.game / "values.csv"
+      good.write_text("key,species,height,marks\nduskowl,,11,glows+flies\nmossle,Sproutle,3,\n", encoding="utf-8")
+      b = self.open()
+      self.assertEqual(bs.run_importer(b, reg, "csv_values", good), ["values.csv: 1 entries added, 3 values set"])
+      self.assertEqual((b.value("duskowl", "height"), b.value("mossle", "height")), (11, 3))
+      self.assertEqual(b.doc.undo_label(), "Entry values from CSV...")
+      b.doc.undo()
+      self.assertNotIn("mossle", b.entry_keys())
+      bad = self.game / "bad.csv"
+      bad.write_text("key,height\nduskowl,4000\n", encoding="utf-8")
+      with self.assertRaisesRegex(DocumentError, "expected an integer 0 to 1023"):
+         bs.run_importer(b, reg, "csv_values", bad)
+      self.assertEqual(b.value("duskowl", "height"), 9)
+      with self.assertRaisesRegex(DocumentError, "no bestiary importer 'other'"):
+         bs.run_importer(b, reg, "other", good)
+
+   def test_commands_load_the_projects_plugins(self) -> None:
+      """!`bestiary PROJECT import` and `check` load the plugins the project lists; the sample's own command.
+      @return None
+      """
+      shutil.copytree(SAMPLE_PLUGIN, self.game / "plugins" / "bestiary_sample")
+      data = json.loads(self.project.read_text(encoding="utf-8"))
+      data["plugins"] = ["plugins/bestiary_sample"]
+      self.project.write_text(json.dumps(data), encoding="utf-8")
+      csv = self.game / "values.csv"
+      csv.write_text("key,species,category\nmossle,,Moss\n", encoding="utf-8")
+      status, out = self.run_cli("bestiary", self.project, "import", "--list")
+      self.assertIn("example.bestiary_sample/csv_values: Entry values from CSV...", out)
+      status, out = self.run_cli("bestiary", self.project, "import", "csv_values", csv)
+      self.assertEqual(status, 0, out)
+      self.assertEqual(self.saved()["values"]["mossle"], {"category": "Moss"})
+      status, out = self.run_cli("bestiary", self.project, "check")
+      self.assertEqual(status, 0, out)
+      self.assertIn("info: entry mossle has no species (it is in no habitat) [example.bestiary_sample]", out)
+      status, out = self.run_cli("--project", self.project, "example.bestiary_sample", "summary", self.project)
+      self.assertEqual(status, 0, out)
+      self.assertIn("meadow: 4 entries", out)
+      self.assertIn("hidden: 1 entries", out)
+
+   def test_registration_errors(self) -> None:
+      """!A tab id twice, an importer that is no BestiaryImporter, an importer id twice: the plugin is refused.
+      @return None
+      """
+      root = Path(tempfile.mkdtemp(prefix="capsule_bestiary_plugins_"))
+      self.addCleanup(shutil.rmtree, root, True)
+
+      def plugin(pid: str, body: str) -> Path:
+         """!Writes a plugin.
+         @param pid   its id
+         @param body  register()'s body
+         @return its folder
+         """
+         folder = root / pid
+         (folder / "ext").mkdir(parents=True)
+         (folder / "plugin.json").write_text(json.dumps({
+            "schema": "capsule.plugin/1", "id": pid, "version": "2026.12.26.0600", "api": registry.API,
+            "extension": {"module": "ext.extension"}}), encoding="utf-8")
+         (folder / "ext" / "__init__.py").write_text("", encoding="utf-8")
+         (folder / "ext" / "extension.py").write_text(
+            "from capsule_studio.plugins.registry import BestiaryImporter\n"
+            "class Imp(BestiaryImporter):\n   id = 'imp'\n"
+            "def register(ctx):\n" + "".join(f"   {line}\n" for line in body.splitlines()), encoding="utf-8")
+         return folder
+
+      reg = registry.Registry()
+      loaded = loader.load_folders(reg, [
+         plugin("acme.tabs", "ctx.add_bestiary_tab('t', 'T', lambda page: None)\n"
+                             "ctx.add_bestiary_tab('t', 'T', lambda page: None)"),
+         plugin("acme.notimp", "ctx.add_bestiary_importer(object())"),
+         plugin("acme.twice", "ctx.add_bestiary_importer(Imp())\nctx.add_bestiary_importer(Imp())"),
+         plugin("acme.good", "ctx.add_bestiary_importer(Imp())\nctx.add_bestiary_validator(lambda b: 1 / 0)")])
+      self.assertEqual(loaded, ["acme.good"])
+      messages = " ".join(msg for _w, msg in reg.errors)
+      for needle in ("bestiary tab id 't' is taken", "subclass registry.BestiaryImporter",
+                     "'acme.twice/imp' is registered already"):
+         self.assertIn(needle, messages)
+      found = reg.validate_bestiary(self.open())
+      self.assertEqual([(d.level, d.plugin) for d in found], [("error", "acme.good")])
+      self.assertIn("bestiary validator failed", found[0].message)
+
+
+class ReferenceLocatorTests(unittest.TestCase):
+   """!core.templates.reference_candidates(): CAPSULE_REFERENCE, then the PocketProject copy matching the work copy
+   the toolkit is in, then the editable copy, then the read-only one."""
+
+   def setUp(self) -> None:
+      """!A made-up workspace folder.
+      @return None
+      """
+      ## The workspace folder.
+      self.ws = Path(tempfile.mkdtemp(prefix="capsule_workspace_"))
+
+   def tearDown(self) -> None:
+      """!Removes it.
+      @return None
+      """
+      shutil.rmtree(self.ws, ignore_errors=True)
+
+   def rules(self, copy: str) -> Path:
+      """!A PocketProject copy with a rules/templates folder.
+      @param copy  the copy's folder name
+      @return its rules folder
+      """
+      folder = self.ws / copy / templates.REFERENCE_RULES
+      (folder / templates.REFERENCE_TEMPLATES).mkdir(parents=True)
+      return folder
+
+   def test_matching_copy_first(self) -> None:
+      """!A toolkit in CapsuleCreatures-work2 finds CapsuleCreatures_PocketProject-work2 first, then the usual order.
+      @return None
+      """
+      work2 = self.ws / "CapsuleCreatures-work2" / "toolkit"
+      work = self.ws / "CapsuleCreatures-work" / "toolkit"
+      reference = self.ws / "CapsuleCreatures" / "toolkit"
+      clone = self.ws / "CapsuleCreatures_Toolkit-work2"
+      self.assertEqual(templates.workspace_copy(work2), (self.ws, "-work2"))
+      self.assertEqual(templates.workspace_copy(clone), (self.ws, "-work2"))
+      self.assertEqual(templates.workspace_copy(reference), (self.ws, ""))
+      ref = self.rules("CapsuleCreatures_PocketProject")
+      edit = self.rules("CapsuleCreatures_PocketProject-work")
+      env = {k: v for k, v in os.environ.items() if k != templates.REFERENCE_ENV}
+      with mock.patch.dict(os.environ, env, clear=True):
+         self.assertEqual([p.name for p in templates.reference_candidates(work2)], ["rules"] * 3)
+         self.assertEqual([p.parent.name for p in templates.reference_candidates(work2)],
+                          ["CapsuleCreatures_PocketProject-work2", "CapsuleCreatures_PocketProject-work",
+                           "CapsuleCreatures_PocketProject"])
+         self.assertEqual(templates.reference_root(work2), edit.resolve())   # no -work2 copy yet
+         second = self.rules("CapsuleCreatures_PocketProject-work2")
+         self.assertEqual(templates.reference_root(work2), second.resolve())
+         self.assertEqual(templates.reference_root(work), edit.resolve())
+         self.assertEqual(templates.reference_root(reference), edit.resolve())   # the usual order
+         shutil.rmtree(edit.parent)
+         self.assertEqual(templates.reference_root(reference), ref.resolve())
+      own = self.ws / "elsewhere"
+      (own / templates.REFERENCE_TEMPLATES).mkdir(parents=True)
+      with mock.patch.dict(os.environ, {templates.REFERENCE_ENV: str(own)}):
+         self.assertEqual(templates.reference_root(work2), own.resolve())   # the variable comes first
+
+
+if __name__ == "__main__":
+   unittest.main()

@@ -5,6 +5,27 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
 
 ## Unreleased
 
+- **Bestiary** (the engine's bestiary module): a World page tab and the
+  `bestiary-editor` tool for a game's bestiary (`capsule.bestiary/1`, named
+  by `reference/project.json` `"bestiary"`): **Entries** (one column per
+  parameter, each edited with its kind's field), **Dexes** (any number, each
+  its own order), **Parameters** (the fields the game declares, with their
+  storage and defaults), **Areas** (groups of the world's maps; maps with
+  encounter tables in no area are marked) and **Habitat** (what the world's
+  encounter tables give per area, the entry's overrides, the result).
+  **New bestiary...** makes one for a game. Every change is checked with the
+  engine's bestiary compiler and refused when it would stop compiling; a
+  species renamed in the battle data follows. `capsule-studio bestiary GAME
+  ...` does everything the page does.
+- **Plugin API 3**: plugins can add tabs, importers and validators to the
+  Bestiary page (`ctx.add_bestiary_tab()`, `ctx.add_bestiary_importer()`,
+  `ctx.add_bestiary_validator()`); `examples/plugins/bestiary_sample` shows
+  all three. Plugins written for API 1 and 2 load as before.
+- The reference rules are found in the workspace folder without
+  `CAPSULE_REFERENCE`: a toolkit in a second work copy (`CapsuleCreatures-work2`)
+  uses `CapsuleCreatures_PocketProject-work2/rules` first, then
+  `CapsuleCreatures_PocketProject-work/rules`, then
+  `CapsuleCreatures_PocketProject/rules`.
 - **Fade** and **Warp** pages in the Field frame: the style of the warps'
   fades and of the script fade op (the runner's own, a linear fade of N
   frames, or a stepped palette fade with its step, hold and switches), and

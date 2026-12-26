@@ -375,7 +375,8 @@ class ScrollingTests(unittest.TestCase):
       self.settle()
 
    def editor_windows(self, open_files: bool) -> dict[str, Callable[[], QtWidgets.QMainWindow]]:
-      """!The standalone editors: map, object, event, location, encounter, battle, project, assets, scripts, audio.
+      """!The standalone editors: map, object, event, location, encounter, bestiary, battle, project, assets, scripts,
+      audio.
       @param open_files  True: each on the map sandbox's file (the audio editor on the audio game's); False: each
                          with no document open
       @return {label: callable returning the window}
@@ -396,6 +397,7 @@ class ScrollingTests(unittest.TestCase):
          "event editor": lambda: WorldWindow([], world, "event-editor", "Event Editor"),
          "location editor": lambda: WorldWindow([], world, "location-editor", "Location Editor"),
          "encounter editor": lambda: WorldWindow([], world, "encounter-editor", "Encounter Editor"),
+         "bestiary editor": lambda: WorldWindow([], world, "bestiary-editor", "Bestiary Editor"),
          "battle editor": lambda: BattleWindow(None, f.get("battle")),
          "project editor": lambda: ProjectWindow(manifest),
          "asset editor": lambda: EditorWindow(None, f.get("assets")),
