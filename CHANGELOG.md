@@ -26,6 +26,18 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
   uses `CapsuleCreatures_PocketProject-work2/rules` first, then
   `CapsuleCreatures_PocketProject-work/rules`, then
   `CapsuleCreatures_PocketProject/rules`.
+- The Field frame edits a profile's **parts**: lists of items the frame runs
+  with a part item, and which the game's screens can run on their own (the
+  Edit chooser, New part, Remove part, Run part). It also names the
+  **intent hook** (the walker's input the field takes), and the Steps page
+  names the scripts' **stop** condition (a game native ending a script).
+  Needs an engine with D-36 §3.2 F4a; with an older one these stay read only.
+- A **Steps** page in the Field frame: the step events in order (a spotter,
+  an on-frame trigger, a finished step's hook, a check such as an encounter
+  check, the field's event or the game's own, the expiry messages and the
+  triggers), the behaviour kinds a step does not count on, and the field
+  scripts' start and end hooks and the spotters' sight. The Warp page gains
+  **The field runs in every phase**.
 - **Fade** and **Warp** pages in the Field frame: the style of the warps'
   fades and of the script fade op (the runner's own, a linear fade of N
   frames, or a stepped palette fade with its step, hold and switches), and
