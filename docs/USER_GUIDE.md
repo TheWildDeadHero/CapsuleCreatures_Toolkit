@@ -200,6 +200,7 @@ The map editor and the world tools, on the game's world:
 | Behaviors | the terrain classes cells use: solid, passable, slide, ledge, push, walls |
 | Doors and draw order | door animations bound to metatiles, and which objects draw in front |
 | Interactions | what pressing A while facing a cell does when no object or sign answers: rules that start a script |
+| Bestiary | the game's bestiary: entries with one column per parameter, dexes (each its own numbering), the parameters the game declares, areas (groups of the world's maps) and each entry's habitat, computed from the encounter tables, with its overrides (**New bestiary...** for a game without one) |
 | Encounters | encounter tables per map and slot, methods, conditions, the world's battle data (**Battle data...**) |
 | Events | warps, triggers, signs and step hooks, and warp transitions |
 | Locations | locations, their name banners and previews |
@@ -332,7 +333,7 @@ Each page is also a window of its own, opened on one file:
 | Launcher | Opens | Same as |
 |---|---|---|
 | `map-editor` | `world.json` | the World page's Map and Tileset tabs |
-| `encounter-editor`, `event-editor`, `object-editor`, `location-editor` | `world.json` | one World tab each |
+| `encounter-editor`, `event-editor`, `object-editor`, `location-editor`, `bestiary-editor` | `world.json` (the bestiary editor also a game's `reference/project.json`) | one World tab each |
 | `scene-editor` | `assets.json` | the Assets page |
 | `script-editor` | `scripts.json` | the Scripts page |
 | `battle-editor` | `battle.json` | the Battle page (`battle-structure` and `battle-logic` open it on those groups) |
@@ -448,11 +449,11 @@ standalone toolkit clone. A prebuilt download uses its own copy unless
 A game can extend the Studio without changing the toolkit. An extension
 (a plugin) is a folder with a `plugin.json` and a pure-Python package whose
 `register(ctx)` adds panels (tabs on the World page or a world tool), map
-tools, map overlays, hover text, command-line commands, validators or
-battle templates. A game lists its plugins in `reference/project.json`
+tools, map overlays, hover text, command-line commands, validators,
+battle templates, or tabs, importers and validators of the Bestiary page. A game lists its plugins in `reference/project.json`
 (`"plugins": ["plugins/day_cycle"]`), and opening the game loads them. The
-Studio's own world tools (encounters, events, objects, locations, override
-sets) are extensions too, loaded the same way. Plugins with native code are refused.
+Studio's own world tools (bestiary, encounters, events, objects, locations,
+override sets) are extensions too, loaded the same way. Plugins with native code are refused.
 [`editor/README.md`](../editor/README.md#extensions) has the plugin format.
 
 ## Known limits

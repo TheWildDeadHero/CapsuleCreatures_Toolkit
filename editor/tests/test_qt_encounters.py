@@ -76,8 +76,8 @@ class QtEncounterTests(unittest.TestCase):
       titles = [w.tabs.tabText(i) for i in range(w.tabs.count())]
       # F2: the Field panel; I2 / I3: Behaviors; S3 (D-30): Doors and draw order, Override sets; S6b: Interactions
       self.assertEqual(titles, ["Map", "Tileset", "Levels", "Movement modes", "Field", "Behaviors",
-                                "Doors and draw order", "Interactions", "Encounters", "Events", "Locations",
-                                "Objects", "Override sets"])
+                                "Doors and draw order", "Interactions", "Bestiary", "Encounters", "Events",
+                                "Locations", "Objects", "Override sets"])
       mp = next(p for p in w.panels if isinstance(p, MapPanel))
       ep = next(p for p in w.panels if p.panel_id == "encounters")
       mp.select_map("showcase")

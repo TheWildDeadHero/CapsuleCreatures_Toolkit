@@ -1,0 +1,12 @@
+{
+  "schema": "capsule.plugin/1",
+  "id": "studio.bestiary",
+  "title": "Bestiary editor",
+  "version": "2026.12.26.1200",
+  "api": 3,
+  "requires": {"capsule_studio": ">=2026.10.17.0000"},
+  "extension": {"module": "bestiary_editor.extension"},
+  "editor": {
+    "notes": "The studio's bestiary editor (the engine's bestiary module): the Bestiary panel (the bestiary-editor app, and a tab of the Studio's World page) with its Entries, Dexes, Parameters, Areas and Habitat tabs and the tabs, importers and validators plugins register for it (plugin API 3). Its commands are the studio's own `capsule-studio bestiary PROJECT ...` group (cli/bestiary_cmds.py). A built-in extension, loaded through the same plugin host as project plugins (capsule_studio.plugins)."
+  }
+}

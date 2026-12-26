@@ -11,7 +11,12 @@ Templates are found, in this order (an id found twice keeps the first):
   2. the engine's samples, `samples/*/template.json` of the engine checkout
      in use (core.engine.root(); the Starter sample, E9);
   3. the reference repo's `templates/*/template.json` (the rules folder of a
-     private reference-ruleset repository, D-37), named by CAPSULE_REFERENCE;
+     private reference-ruleset repository, D-37): CAPSULE_REFERENCE, else the
+     PocketProject copy in the workspace folder (reference_candidates(): the
+     copy whose suffix matches the umbrella copy this toolkit is in, such as
+     CapsuleCreatures_PocketProject-work2/rules for CapsuleCreatures-work2,
+     then CapsuleCreatures_PocketProject-work/rules, then
+     CapsuleCreatures_PocketProject/rules);
   4. plugins: `ctx.add_battle_template(path)` (plugin API 2,
      plugins.registry.Registry.battle_templates()).
 
@@ -82,6 +87,16 @@ ENGINE_SAMPLES = "samples"
 REFERENCE_TEMPLATES = "templates"
 ## Environment variable naming the reference repo checkout.
 REFERENCE_ENV = "CAPSULE_REFERENCE"
+## The reference repository's folder name in the workspace folder (its copies add a suffix, WORK_COPY).
+REFERENCE_REPO = "CapsuleCreatures_PocketProject"
+## The reference rules' folder inside the repository.
+REFERENCE_RULES = "rules"
+## The umbrella repository's folder name (its copies add the same suffixes): the toolkit is its toolkit/ submodule.
+UMBRELLA_REPO = "CapsuleCreatures"
+## The suffix of a work copy's folder: "-work" (the editable copy), "-work2", ... (more editable copies).
+WORK_COPY = re.compile(r"-work\d*$")
+## The editable copy's suffix (searched after the matching copy, before the read-only reference copy).
+WORK_SUFFIX = "-work"
 
 ## A manifest's studio-only object (the compilers strip it).
 EDITOR_KEY = "editor"
@@ -241,21 +256,45 @@ def _folder_templates(folder: Path, origin: str) -> tuple[list[Template], list[s
    return found, problems
 
 
-def reference_candidates() -> list[Path]:
-   """!Folders that may hold the reference repo, in search order (core.engine.candidates()'s pattern).
-   @return Paths
+def workspace_copy(root: Path | None = None) -> tuple[Path, str]:
+   """!The workspace folder and the suffix of the copy this toolkit is in: the umbrella copy holding it as its
+   toolkit/ submodule (CapsuleCreatures-work2/toolkit: the workspace above it, "-work2"), else the toolkit's own
+   folder (a standalone clone or a download: the folder above it, its own suffix, if any).
+   @param root  the toolkit's folder, or None for this one (core.engine.STUDIO_ROOT)
+   @return (workspace folder, suffix: "", "-work", "-work2", ...)
+   """
+   root = engine.STUDIO_ROOT if root is None else root
+   copy = root.parent if root.parent.name.startswith(UMBRELLA_REPO) else root
+   found = WORK_COPY.search(copy.name)
+   return copy.parent, found.group(0) if found else ""
+
+
+def reference_candidates(root: Path | None = None) -> list[Path]:
+   """!Folders that may hold the reference rules, in search order (core.engine.candidates()'s pattern): the folder
+   CAPSULE_REFERENCE names, then in the workspace folder (relative to this toolkit) the PocketProject copy whose
+   suffix matches the work copy this toolkit is in (CapsuleCreatures-work2 -> CapsuleCreatures_PocketProject-work2),
+   then the usual order: its editable copy (-work), its read-only reference copy; each one's rules/ folder.
+   @param root  the toolkit's folder, or None for this one (tests pass a made-up layout)
+   @return Paths (each once)
    """
    out = []
    if os.environ.get(REFERENCE_ENV):
       out.append(Path(os.environ[REFERENCE_ENV]).expanduser())
+   workspace, suffix = workspace_copy(root)
+   # a work copy's own match first (none for the read-only reference copy, which keeps the usual order)
+   for s in ([suffix] if suffix else []) + [WORK_SUFFIX, ""]:
+      candidate = workspace / f"{REFERENCE_REPO}{s}" / REFERENCE_RULES
+      if candidate not in out:
+         out.append(candidate)
    return out
 
 
-def reference_root() -> Path | None:
+def reference_root(root: Path | None = None) -> Path | None:
    """!The reference repo checkout: the first candidate with a templates/ folder.
+   @param root  the toolkit's folder, or None for this one (reference_candidates())
    @return Path, or None when there is none (the reference repo is optional)
    """
-   return next((c.resolve() for c in reference_candidates() if (c / REFERENCE_TEMPLATES).is_dir()), None)
+   return next((c.resolve() for c in reference_candidates(root) if (c / REFERENCE_TEMPLATES).is_dir()), None)
 
 
 def plugin_templates(registry: Registry | None) -> tuple[list[Template], list[str]]:

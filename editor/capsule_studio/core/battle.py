@@ -590,6 +590,9 @@ class BattleProject:
       ## The bench scenarios opened as Documents (core.bench; the Bench page, renames that follow them) by file:
       ## unsaved ones count in dirty and save_all() writes them [S14].
       self.scenarios: dict[Path, Document] = {}
+      ## Documents of the game's other files a rename of this data follows into (the bestiary: core.bestiary.
+      ## follow_species()), by file: edited in the rename's undo step, counted in dirty and written by save_all().
+      self.followers: dict[Path, Document] = {}
       ## Last compile per platform: {platform or None: (revisions, compiled or None, error or None)}.
       self._cache = {}
       # Renames on these Documents follow the effect sources; source edits join the manifest's undo step.
@@ -692,11 +695,25 @@ class BattleProject:
          opened[key] = bench.open_scenario(key)
       return opened[key]
 
+   def follower(self, path: str | Path, schema: str) -> Document:
+      """!A file of the game a rename follows into, as a Document opened once and kept (its unsaved changes are
+      saved with the battle data).
+      @param path    the file
+      @param schema  its schema
+      @return Document
+      """
+      key = Path(path).resolve()
+      opened = self.followers   # local name for "in": Doxygen 1.12 misreads "in self.x"
+      if key not in opened:
+         opened[key] = Document.open(key, schema)
+      return opened[key]
+
    def edited_documents(self) -> list[Document]:
-      """!Every Document with unsaved changes the user may have made: documents() and the open bench scenarios.
+      """!Every Document with unsaved changes the user may have made: documents(), the open bench scenarios and the
+      followers (the game's bestiary a species rename changed).
       @return list of Documents
       """
-      return self.documents() + list(self.scenarios.values())
+      return self.documents() + list(self.scenarios.values()) + list(self.followers.values())
 
    @property
    def dirty(self) -> bool:
@@ -1263,6 +1280,9 @@ def references(doc: Document, kind: str, name: str, new: str | None = None) -> l
    elif kind == "species":
       for label, m in members():
          fix(m, "species", label)
+      # the game's bestiary: its entries and species values (core.bestiary.follow_species())
+      from . import bestiary   # local: core.bestiary imports core modules this one imports
+      found += bestiary.follow_species(logic.project_of(doc), name, new, f"Rename species {name}")
       # G4: the species' transformation rules name species (into / also)
       from . import species_growth   # local: core.species_growth imports this module
       species_growth.follow_species_rename(d, name, new, found)
