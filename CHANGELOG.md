@@ -5,6 +5,12 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
 
 ## Unreleased
 
+- The Field frame edits a profile's **parts**: lists of items the frame runs
+  with a part item, and which the game's screens can run on their own (the
+  Edit chooser, New part, Remove part, Run part). It also names the
+  **intent hook** (the walker's input the field takes), and the Steps page
+  names the scripts' **stop** condition (a game native ending a script).
+  Needs an engine with D-36 §3.2 F4a; with an older one these stay read only.
 - A **Steps** page in the Field frame: the step events in order (a spotter,
   an on-frame trigger, a finished step's hook, a check such as an encounter
   check, the field's event or the game's own, the expiry messages and the

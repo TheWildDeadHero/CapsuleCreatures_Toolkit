@@ -271,13 +271,79 @@ class StepEventsTests(unittest.TestCase):
       fp.set_spotters_stop(data, True)
       self.assertEqual(data[fp.SCRIPTS_KEY], {"start": "hook_start:script_start", "end": "hook:script_ended",
                                               "spotters_stop": True})
-      self.assertEqual(fp.scripts(data), {"start": "script_start", "end": "script_ended", "spotters_stop": True})
+      self.assertEqual(fp.scripts(data), {"start": "script_start", "end": "script_ended", "stop": None,
+                                          "spotters_stop": True})
       self.assertIsNone(fp.check(data))
       with self.assertRaises(fp.FieldProfileError):
          fp.set_script_hook(data, "middle", "x")
       fp.set_script_hook(data, fp.SCRIPT_START, None)
       fp.set_script_hook(data, fp.SCRIPT_END, None)
       fp.set_spotters_stop(data, False)
+      self.assertNotIn(fp.SCRIPTS_KEY, data)
+
+
+
+def have_parts() -> str | None:
+   """!Why the parts tests cannot run, or None.
+   @return the reason
+   """
+   why = have_steps()
+   if why is not None:
+      return why
+   if not fp.has_parts():
+      return "the engine in use has no parts or intent hook in the field profile (D-36 §3.2 F4a)"
+   return None
+
+
+@unittest.skipIf(have_parts() is not None, f"{have_parts()}")
+class PartsTests(unittest.TestCase):
+   """!D-36 §3.2 F4a: the parts, the intent hook and the scripts' stop condition."""
+
+   def test_parts(self) -> None:
+      """!A part is added, edited by path as the frame is, run from the frame, refused removal while run, and
+      removed (the key goes with the last)."""
+      data = fp.engine_default()
+      fp.add_part(data, "walk")
+      self.assertEqual(fp.part_names(data), ["walk"])
+      at = fp.insert_item(data, (), "field", part="walk")
+      fp.insert_item(data, at, "take_event", part="walk")
+      choice = fp.insert_item(data, (), fp.new_choice("hook_if:paused"), part="walk")
+      fp.add_branch(data, choice, None, part="walk")
+      fp.set_condition(data, choice + (0,), "!script_running", part="walk")
+      fp.move(data, choice, fp.UP, part="walk")
+      self.assertEqual(data["parts"]["walk"][2], "take_event")
+      self.assertEqual([r.label for r in fp.rows(data, "walk")][:2], ["field", "first of"])
+      fp.remove(data, (1,), part="walk")
+      self.assertEqual(data["parts"]["walk"], ["field", "take_event"])
+      call = fp.insert_item(data, (), fp.PART_PREFIX + "walk")
+      self.assertEqual([r.kind for r in fp.rows(data) if r.path == call], [fp.KIND_PART])
+      self.assertIsNone(fp.check(data))
+      for name in ("Walk", "walk"):
+         with self.subTest(name=name), self.assertRaises(fp.FieldProfileError):
+            fp.add_part(data, name)
+      with self.assertRaises(fp.FieldProfileError):
+         fp.remove_part(data, "walk")   # the frame runs it
+      with self.assertRaises(fp.FieldProfileError):
+         fp.insert_item(data, (), "field", part="none")
+      fp.remove(data, call)
+      fp.remove_part(data, "walk")
+      self.assertNotIn(fp.PARTS_KEY, data)
+
+   def test_intent_and_stop(self) -> None:
+      """!The intent hook and the stop condition are written with their prefixes; cleared, they go."""
+      data = fp.engine_default()
+      fp.set_intent(data, "read_keys")
+      fp.set_script_hook(data, fp.SCRIPT_STOP, "native_stop")
+      self.assertEqual(data[fp.INTENT_KEY], "hook_intent:read_keys")
+      self.assertEqual(data[fp.SCRIPTS_KEY], {"stop": "hook_if:native_stop"})
+      self.assertEqual(fp.intent(data), "read_keys")
+      self.assertEqual(fp.scripts(data)[fp.SCRIPT_STOP], "native_stop")
+      self.assertIsNone(fp.check(data))
+      with self.assertRaises(fp.FieldProfileError):
+         fp.set_intent(data, "two words")
+      fp.set_intent(data, None)
+      fp.set_script_hook(data, fp.SCRIPT_STOP, None)
+      self.assertNotIn(fp.INTENT_KEY, data)
       self.assertNotIn(fp.SCRIPTS_KEY, data)
 
 

@@ -15,6 +15,9 @@ and the game's own exit). A hook is named bare; the profile writes `hook:` or `h
 warp's fade by its maps' kinds are the world's (the World page's Field panel). D-36 §3.2 F3: a Steps page: the step
 events in order (Add, Remove, Up, Down; an on_step or check item, or an event of the game's, with its hook), the
 behaviour kinds a step is not one on, and the field scripts' start and end hooks and the spotters' sight stop.
+D-36 §3.2 F4a: the Frame page edits the frame or one of the profile's parts (Edit: chooser; New part, Remove part;
+Run part adds a "part:NAME" item), and names the intent hook (the walker's input); the Steps page names the scripts'
+stop condition.
 """
 from __future__ import annotations
 
@@ -103,6 +106,32 @@ class FieldFramePanel(EditorPanel):
       top.addWidget(self.header, 1)
       top.addWidget(self.own_button)
 
+      ## D-36 §3.2 F4a: the list the tree edits: the frame (None) or a part (its name).
+      self.list_choice = QtWidgets.QComboBox()
+      self.list_choice.currentIndexChanged.connect(lambda _i: self._list_chosen())
+      ## A new part's name.
+      self.part_name = QtWidgets.QLineEdit()
+      self.part_name.setPlaceholderText("new part's name")
+      ## The parts a "part:NAME" item may run.
+      self.part_choice = QtWidgets.QComboBox()
+      ## The intent hook.
+      self.intent_line = QtWidgets.QLineEdit()
+      self.intent_line.setPlaceholderText("none: update()'s input")
+      self.intent_line.editingFinished.connect(lambda: self.set_intent(self.intent_line.text()))
+      ## Whether the engine has the parts and the intent hook (before F4a their widgets stay read only).
+      self.has_parts = field_profile.has_parts()
+      list_row = QtWidgets.QHBoxLayout()
+      list_row.addWidget(QtWidgets.QLabel("Edit:"))
+      list_row.addWidget(self.list_choice, 1)
+      list_row.addWidget(self.part_name)
+      list_row.addWidget(button("New part", lambda: self.add_part(), "A list of items the frame runs with a part "
+                                                                     "item, and the game's host may run on its own"))
+      list_row.addWidget(button("Remove part", lambda: self.remove_part(), "The part edited (the frame must not "
+                                                                           "run it)"))
+      intent_row = QtWidgets.QHBoxLayout()
+      intent_row.addWidget(QtWidgets.QLabel("Walker's input (intent hook)"))
+      intent_row.addWidget(self.intent_line, 1)
+
       ## The profile.
       self.tree = QtWidgets.QTreeWidget()
       self.tree.setHeaderLabels(["Frame"])
@@ -127,6 +156,8 @@ class FieldFramePanel(EditorPanel):
       add_row.addWidget(button("Add hook", lambda: self.add_hook(), "A function of the game's (a link error if it "
                                                                      "does not define it)"))
       add_row.addWidget(button("Add end", lambda: self.add_item(field_profile.END), "The frame ends here"))
+      add_row.addWidget(self.part_choice)
+      add_row.addWidget(button("Run part", lambda: self.add_part_item(), "An item running the chosen part"))
       add_row.addStretch(1)
       choice_row = QtWidgets.QHBoxLayout()
       choice_row.addWidget(QtWidgets.QLabel("Condition"))
@@ -149,12 +180,16 @@ class FieldFramePanel(EditorPanel):
       self._filling = False
       ## The editing widgets (enabled with a profile of the game's; the tree stays enabled, so it scrolls).
       self.editors = [self.stage_choice, self.hook_name, self.condition]
+      ## F4a's (enabled with a profile of the game's and an engine with F4a).
+      self.part_editors = [self.part_name, self.part_choice, self.intent_line]
       frame_page = QtWidgets.QWidget()
       frame_lay = QtWidgets.QVBoxLayout(frame_page)
+      frame_lay.addLayout(list_row)
       frame_lay.addWidget(self.tree, 1)
       frame_lay.addLayout(add_row)
       frame_lay.addLayout(choice_row)
       frame_lay.addLayout(move_row)
+      frame_lay.addLayout(intent_row)
       ## The pages: the frame, the fade, the warp.
       self.pages = QtWidgets.QTabWidget()
       self.pages.addTab(frame_page, PAGE_FRAME)
@@ -210,8 +245,11 @@ class FieldFramePanel(EditorPanel):
       ## The field scripts' hooks: key -> line.
       self.script_hooks: dict[str, QtWidgets.QLineEdit] = {}
       form = QtWidgets.QFormLayout()
-      for key, label in ((field_profile.SCRIPT_START, "Before a script starts (hook)"),
-                         (field_profile.SCRIPT_END, "Once a script ended (hook)")):
+      script_rows = [(field_profile.SCRIPT_START, "Before a script starts (hook)"),
+                     (field_profile.SCRIPT_END, "Once a script ended (hook)")]
+      if field_profile.has_parts():   # D-36 §3.2 F4a
+         script_rows.append((field_profile.SCRIPT_STOP, "Stops a running script (condition)"))
+      for key, label in script_rows:
          line = QtWidgets.QLineEdit()
          line.setPlaceholderText("none")
          line.editingFinished.connect(lambda k=key, w=line: self.set_script_hook(k, w.text()))
@@ -321,7 +359,7 @@ class FieldFramePanel(EditorPanel):
 
    def set_script_hook(self, key: str, text: str) -> bool:
       """!Sets a field scripts' hook from the name typed.
-      @param key   field_profile.SCRIPT_START or SCRIPT_END
+      @param key   field_profile.SCRIPT_START, SCRIPT_END or SCRIPT_STOP
       @param text  the name, or empty for none
       @return True when it went through
       """
@@ -568,7 +606,10 @@ class FieldFramePanel(EditorPanel):
          set_enabled(w, own and self.has_fade)   # the covered frames table goes read-only, its scroll bars kept
       for w in self.step_editors:
          set_enabled(w, own and self.has_steps)   # the list too: read only, its scroll bars kept
+      for w in self.part_editors:
+         set_enabled(w, own and self.has_parts)
       data = self.shown()
+      self._fill_parts(data)
       self._fill_tree(data)
       self._fill_fade(data)
       self._fill_warp(data)
@@ -582,9 +623,11 @@ class FieldFramePanel(EditorPanel):
       """
       self.tree.blockSignals(True)
       self.tree.clear()
+      part = self.editing_part()
+      self.tree.setHeaderLabels(["Frame" if part is None else f"Part {part}"])
       parents: list[QtWidgets.QTreeWidgetItem] = []
       selected = None
-      for row in field_profile.rows(data) if data is not None else []:
+      for row in field_profile.rows(data, part) if data is not None else []:
          del parents[row.depth:]
          item = QtWidgets.QTreeWidgetItem([row.label])
          item.setData(0, PATH_ROLE, list(row.path))
@@ -599,6 +642,42 @@ class FieldFramePanel(EditorPanel):
       if selected is not None:
          self.tree.setCurrentItem(selected)
       self.tree.blockSignals(False)
+
+   def _fill_parts(self, data: dict[str, Any] | None) -> None:
+      """!The list chooser, the parts a part item may run and the intent hook (D-36 §3.2 F4a).
+      @param data  the profile, or None
+      @return None
+      """
+      names = field_profile.part_names(data) if data is not None else []
+      editing = self.editing_part()
+      self._filling = True
+      try:
+         self.list_choice.blockSignals(True)
+         self.list_choice.clear()
+         self.list_choice.addItem("the frame", None)
+         for name in names:
+            self.list_choice.addItem(f"part {name}", name)
+         index = self.list_choice.findData(editing) if editing in names else 0
+         self.list_choice.setCurrentIndex(max(index, 0))
+         self.list_choice.blockSignals(False)
+         self.part_choice.clear()
+         self.part_choice.addItems(names)
+         self.intent_line.setText((field_profile.intent(data) or "") if data is not None else "")
+      finally:
+         self._filling = False
+
+   def editing_part(self) -> str | None:
+      """!The list the tree edits.
+      @return a part's name, or None for the frame
+      """
+      return self.list_choice.currentData() if self.list_choice.count() else None
+
+   def _list_chosen(self) -> None:
+      """!Another list was chosen: the tree shows it, nothing selected.
+      @return None
+      """
+      self._selected = ()
+      self._fill_tree(self.shown())
 
    def _fill_check(self, data: dict[str, Any] | None) -> None:
       """!The build's check of a profile.
@@ -832,8 +911,8 @@ class FieldFramePanel(EditorPanel):
       """
       if not item:
          return False
-      at = self.selected_path()
-      return self._edit(f"Add {item}", lambda data: field_profile.insert_item(data, at, item))
+      at, part = self.selected_path(), self.editing_part()
+      return self._edit(f"Add {item}", lambda data: field_profile.insert_item(data, at, item, part))
 
    def add_hook(self) -> bool:
       """!Adds the named hook after the selection.
@@ -850,9 +929,9 @@ class FieldFramePanel(EditorPanel):
       @return True when added
       """
       condition = self.condition.currentText().strip()
-      at = self.selected_path()
+      at, part = self.selected_path(), self.editing_part()
       return self._edit("Add choice", lambda data: field_profile.insert_item(
-         data, at, field_profile.new_choice(condition)))
+         data, at, field_profile.new_choice(condition), part))
 
    def add_branch(self, otherwise: bool) -> bool:
       """!Adds a branch to the selected choice.
@@ -860,22 +939,22 @@ class FieldFramePanel(EditorPanel):
       @return True when added
       """
       condition = None if otherwise else self.condition.currentText().strip()
-      at = self.selected_path()
-      return self._edit("Add branch", lambda data: field_profile.add_branch(data, at, condition))
+      at, part = self.selected_path(), self.editing_part()
+      return self._edit("Add branch", lambda data: field_profile.add_branch(data, at, condition, part))
 
    def set_condition(self) -> bool:
       """!Sets the selected branch's condition.
       @return True when set
       """
       condition = self.condition.currentText().strip()
-      at = self.selected_path()
+      at, part = self.selected_path(), self.editing_part()
 
       def change(data: dict[str, Any]) -> tuple[int, ...]:
          """!The change.
          @param data  the profile
          @return the branch's path
          """
-         field_profile.set_condition(data, at, condition)
+         field_profile.set_condition(data, at, condition, part)
          return at
       return self._edit("Set condition", change)
 
@@ -884,23 +963,64 @@ class FieldFramePanel(EditorPanel):
       @param step  field_profile.UP or DOWN
       @return True when it went through
       """
-      at = self.selected_path()
-      return self._edit("Move", lambda data: field_profile.move(data, at, step))
+      at, part = self.selected_path(), self.editing_part()
+      return self._edit("Move", lambda data: field_profile.move(data, at, step, part))
 
    def remove(self) -> bool:
       """!Removes the selection.
       @return True when it went through
       """
-      at = self.selected_path()
+      at, part = self.selected_path(), self.editing_part()
 
       def drop(data: dict[str, Any]) -> tuple[int, ...]:
          """!The removal.
          @param data  the profile
          @return the path to select next (the parent)
          """
-         field_profile.remove(data, at)
+         field_profile.remove(data, at, part)
          return at[:-1]
       return self._edit("Remove", drop)
+
+   def add_part_item(self) -> bool:
+      """!Adds an item running the chosen part after the selection (D-36 §3.2 F4a).
+      @return True when added
+      """
+      name = self.part_choice.currentText()
+      if not name:
+         self.host.show_status("Run part: add a part first")
+         return False
+      return self.add_item(field_profile.PART_PREFIX + name)
+
+   def add_part(self) -> bool:
+      """!Adds an empty part named as typed and edits it.
+      @return True when added
+      """
+      name = self.part_name.text().strip()
+      ok = self._section_edit("New part", lambda data: field_profile.add_part(data, name))
+      if ok:
+         self.part_name.clear()
+         self.list_choice.setCurrentIndex(max(self.list_choice.findData(name), 0))
+      return ok
+
+   def remove_part(self) -> bool:
+      """!Removes the part edited (the tree then shows the frame).
+      @return True when removed
+      """
+      part = self.editing_part()
+      if part is None:
+         self.host.show_status("Remove part: choose a part to edit first")
+         return False
+      return self._section_edit(f"Remove part {part}", lambda data: field_profile.remove_part(data, part))
+
+   def set_intent(self, text: str) -> bool:
+      """!Sets the intent hook from the name typed.
+      @param text  the name, or empty for update()'s input
+      @return True when it went through
+      """
+      name = text.strip() or None
+      if self.profile_doc is not None and field_profile.intent(self.profile_doc.data) == name:
+         return False
+      return self._section_edit("Intent hook", lambda data: field_profile.set_intent(data, name))
 
    def create(self) -> bool:
       """!Gives the game its own profile (the engine's default) and opens it.
