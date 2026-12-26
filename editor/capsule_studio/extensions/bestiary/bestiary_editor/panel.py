@@ -298,8 +298,8 @@ class EntriesTab(QtWidgets.QWidget):
       super().__init__()
       ## The Bestiary panel.
       self.page = page
-      ## The parameters by column (after FIXED_COLUMNS).
-      self._params: list[CellParam] = []
+      ## The parameters by column (after FIXED_COLUMNS), as CellParam pairs.
+      self._params = []
       ## The table.
       self.table = QtWidgets.QTableWidget(0, len(FIXED_COLUMNS))
       self.table.setHorizontalHeaderLabels(FIXED_COLUMNS)
@@ -1239,11 +1239,11 @@ class BestiaryPanel(EditorPanel):
       """
       super().__init__(host, parent)
       ## The bestiary shown, or None.
-      self._b: bs.Bestiary | None = None
+      self._b = None
       ## Why there is none (the game names none, its project does not read, ...), or None.
-      self._why: str | None = None
-      ## The Document the last change made a step in (Undo goes there first).
-      self._last_doc: Document | None = None
+      self._why = None
+      ## The Document the last change made a step in (core.document.Document; Undo goes there first), or None.
+      self._last_doc = None
       ## Changes came while the panel was hidden: refresh() runs when it shows.
       self._stale = True
       ## The bestiary file and what it reads.
@@ -1313,7 +1313,9 @@ class BestiaryPanel(EditorPanel):
       """!The host's plugin registry (the studio's extensions and the game's plugins).
       @return plugins.Registry, or None
       """
-      return getattr(self.host, "extensions", None)
+      # through a local name: Doxygen 1.9.8 takes getattr(self.host, ...) here for a new, undocumented member
+      host = self.host
+      return getattr(host, "extensions", None)
 
    def run_change(self, label: str, fn: Callable[[bs.Bestiary], object]) -> bool:
       """!Runs fn(bestiary) as one undo step of the bestiary (the host reports a refusal).

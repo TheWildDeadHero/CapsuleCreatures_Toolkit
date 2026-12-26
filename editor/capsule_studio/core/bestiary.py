@@ -187,8 +187,8 @@ class Bestiary:
       self.doc = doc
       ## The project's world (core.world.Project), or None.
       self.world = world
-      ## Last compile: (key, (result or None, error or None)).
-      self._cache: tuple[Any, tuple[Compiled | None, str | None]] | None = None
+      ## Last compile: (key, (compile_bestiary() result or None, error or None)), or None before the first.
+      self._cache = None
 
    # -- opening ---------------------------------------------------------------------------------------------------
 
