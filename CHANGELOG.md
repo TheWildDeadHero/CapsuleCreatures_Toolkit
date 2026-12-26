@@ -5,6 +5,9 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
 
 ## Unreleased
 
+- The Field frame's Warp page names the hook told each warp a script or a
+  warp slot starts (where a game plays its warp music and sounds). Needs an
+  engine with D-36 §3.2 F4b; with an older one it stays read only.
 - **Bestiary** (the engine's bestiary module): a World page tab and the
   `bestiary-editor` tool for a game's bestiary (`capsule.bestiary/1`, named
   by `reference/project.json` `"bestiary"`): **Entries** (one column per

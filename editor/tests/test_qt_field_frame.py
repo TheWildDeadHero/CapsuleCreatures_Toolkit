@@ -357,5 +357,42 @@ class FieldFramePanelTests(unittest.TestCase):
       w.close()
 
 
+   @unittest.skipIf(sample.have_warp_starting() is not None, f"{sample.have_warp_starting()}")
+   def test_warp_starting(self) -> None:
+      """!D-36 §3.2 F4b: the Warp page's starting hook line; undo; save.
+      @return None
+      """
+      from capsule_studio.ui.project_shell import ProjectWindow
+      w = ProjectWindow(str(self.sample.project_file))
+      w.resize(*WINDOW_SIZE)
+      w.show()
+      self.settle()
+      panel = {p.panel_id: p for p in w.panels}["field_frame"]
+      w.tabs.setCurrentWidget(panel)
+      self.assertFalse(panel.warp_starting.isEnabled())   # the engine's default: read only
+      self.assertTrue(panel.create())
+      panel.pages.setCurrentIndex(2)   # Warp
+      self.settle()
+      self.assertTrue(panel.warp_starting.isEnabled())
+      panel.warp_starting.setText("warp_starting")
+      panel.warp_starting.editingFinished.emit()
+      self.settle()
+      self.assertEqual(fp.warp_starting(panel.profile_doc.data), "warp_starting")
+      self.assertIn("accepts", panel.check_label.text())
+      w.undo_action.trigger()
+      self.settle()
+      self.assertIsNone(fp.warp_starting(panel.profile_doc.data))
+      self.assertEqual(panel.warp_starting.text(), "")
+      w.redo_action.trigger()
+      self.settle()
+      folder = os.environ.get(SHOTS_ENV)
+      if folder:
+         w.grab().save(str(Path(folder) / "field_frame_warp_starting.png"))
+      w.save()
+      saved = json.loads((self.sample.project_file.parent / "field.json").read_text(encoding="utf-8"))
+      self.assertEqual(saved["warp"], {"starting": "hook_warp:warp_starting"})
+      w.close()
+
+
 if __name__ == "__main__":
    unittest.main()
