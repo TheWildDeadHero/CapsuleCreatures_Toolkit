@@ -309,8 +309,12 @@ step, and its switches), and its **Warp** page the warp's phases: how the
 walker enters and leaves a door, the game's hooks as the screen covers,
 while it stays covered and once it shows (named bare, separated by commas),
 the covered frames and a hook on any of them, the game's own load, a slow
-fade-in while a condition holds, and the game's own exit. Empty fields keep
-the runner's own warp.
+fade-in while a condition holds, the game's own exit, and whether the field
+runs in every phase. Empty fields keep the runner's own warp. Its **Steps**
+page lists the checks the runner makes after the field moved, in order (the
+first that takes the frame wins; the field's event is handled where `event`
+stands), the behaviour kinds a step does not count on, and the hooks around
+the field's scripts.
 
 ### Audio
 

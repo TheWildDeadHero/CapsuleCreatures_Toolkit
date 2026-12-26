@@ -367,6 +367,8 @@ WARP_HOOK_LISTS = {"leave": False, "covered_until": True, "arrive": False}
 WARP_HOOKS = {"arrive_with": False, "exit_hook": True}
 ## The warp's frame count and its hooks by frame.
 LOAD_FRAMES, ON_LOAD_FRAME = "load_frames", "on_load_frame"
+## D-36 §3.2 F2c: the field runs under the warp.
+FIELD_RUNS = "field_runs"
 ## The slow fade-in, its condition and its step.
 FADE_IN, FADE_IN_WHEN, FADE_IN_STEP = "fade_in", "when", "step"
 
@@ -609,6 +611,20 @@ def set_load_frame_hook(data: dict[str, Any], frame: int, name: str | None) -> N
    _tidy_warp(data)
 
 
+def set_field_runs(data: dict[str, Any], on: bool) -> None:
+   """!D-36 §3.2 F2c: whether the field runs (idle) in every phase of the warp, not only at its doors.
+   @param data  the profile
+   @param on    it does
+   @return None
+   """
+   raw = _warp_live(data)
+   if on:
+      raw[FIELD_RUNS] = True
+   else:
+      raw.pop(FIELD_RUNS, None)
+   _tidy_warp(data)
+
+
 def set_fade_in(data: dict[str, Any], name: str | None, step: int) -> None:
    """!Sets the slow fade-in: while the game's condition holds, the fade-in steps by @p step a frame.
    @param data  the profile
@@ -626,3 +642,218 @@ def set_fade_in(data: dict[str, Any], name: str | None, step: int) -> None:
    if not 1 <= step <= full:
       raise FieldProfileError(f"the slow fade-in's step: 1 to {full}")
    raw[FADE_IN] = {FADE_IN_WHEN: _hook_text(name, True), FADE_IN_STEP: step}
+
+
+# -- the step events and the field scripts (D-36 §3.2 F3) -------------------------------------------------------
+
+## The profile's step events key, its order and no-step keys; the scripts key.
+STEPS_KEY, ORDER_KEY, NO_STEP_KEY, SCRIPTS_KEY = "step_events", "order", "no_step_on", "scripts"
+## The scripts' keys: the start hook, the end hook, the spotters' sight.
+SCRIPT_START, SCRIPT_END, SPOTTERS_STOP = "start", "end", "spotters_stop"
+## The step item an event hook replaces (it stays one item: the field's event, the game's).
+EVENT_ITEM = "event"
+
+## A step events item as the studio shows it: (item, hook name or None).
+StepItem = tuple[str, str | None]
+
+
+def _f3_compiler() -> ModuleType:
+   """!The engine's field compiler, with the step events.
+   @return tools/field_compiler.py
+   @throws FieldProfileError when the engine in use has none (before D-36 §3.2 F3)
+   """
+   fc = compiler()
+   if not hasattr(fc, "STEP_ITEMS"):
+      raise FieldProfileError("the engine in use has no step events in the field profile (D-36 §3.2 F3)")
+   return fc
+
+
+def typed_hook_name(text: Any) -> str:
+   """!A typed hook's bare name (D-36 §3.2 F3: "hook_script:NAME", "hook_event:NAME", "hook_start:NAME", ...).
+   @param text  as the profile names it
+   @return NAME (text without a prefix as it is)
+   """
+   return text.split(":", 1)[-1] if isinstance(text, str) else ""
+
+
+def step_vocabulary() -> tuple[tuple[str, ...], dict[str, str], tuple[str, ...]]:
+   """!The step events' vocabulary.
+   @return (the plain items, the hooked items: key -> hook prefix, the behaviour kinds no_step_on may name)
+   """
+   fc = _f3_compiler()
+   hooked = {key: fc.TYPED_HOOKS[kind][0] for key, kind in fc.STEP_HOOK_ITEMS.items()}
+   return tuple(fc.STEP_ITEMS), hooked, tuple(fc.BEHAVIOR_KINDS[1:])
+
+
+def step_order(data: dict[str, Any]) -> list[StepItem]:
+   """!The step events' order.
+   @param data  the profile
+   @return its items (the engine's default order without the key)
+   """
+   raw = data.get(STEPS_KEY)
+   order = raw.get(ORDER_KEY) if isinstance(raw, dict) else list(_f3_compiler().STEP_DEFAULT)
+   items: list[StepItem] = []
+   for item in order if isinstance(order, list) else []:
+      if isinstance(item, str):
+         items.append((item, None))
+      elif isinstance(item, dict) and len(item) == 1:
+         key, text = next(iter(item.items()))
+         items.append((key, typed_hook_name(text)))
+   return items
+
+
+def no_step_on(data: dict[str, Any]) -> list[str]:
+   """!The behaviour kinds a step is not one on.
+   @param data  the profile
+   @return their names
+   """
+   raw = data.get(STEPS_KEY)
+   kinds = raw.get(NO_STEP_KEY, []) if isinstance(raw, dict) else []
+   return [k for k in kinds if isinstance(k, str)] if isinstance(kinds, list) else []
+
+
+def _write_steps(data: dict[str, Any], order: list[StepItem], kinds: list[str]) -> None:
+   """!Writes the step events (the engine's default order with no kinds leaves the key out).
+   @param data   the profile
+   @param order  the items
+   @param kinds  the no-step kinds
+   @return None
+   @throws FieldProfileError for an item or a hook name the engine does not take
+   """
+   plain, hooked, behaviours = step_vocabulary()
+   written: list[Any] = []
+   for item, hook in order:
+      if hook is None and item in plain:
+         written.append(item)
+      elif hook is not None and item in hooked:
+         bare = hook.strip()
+         if not bare or ":" in bare or any(c.isspace() for c in bare):
+            raise FieldProfileError(f"{hook!r}: a hook is named by a plain function name")
+         written.append({item: hooked[item] + bare})
+      else:
+         raise FieldProfileError(f"{item!r}: one of {', '.join(plain)}, or {', '.join(hooked)} with a hook")
+   bad = [k for k in kinds if k not in behaviours]
+   if bad:
+      raise FieldProfileError(f"no_step_on: one of {', '.join(behaviours)}")
+   if written == list(_f3_compiler().STEP_DEFAULT) and not kinds:
+      data.pop(STEPS_KEY, None)
+      return
+   steps: dict[str, Any] = {ORDER_KEY: written}
+   if kinds:
+      steps[NO_STEP_KEY] = sorted(set(kinds), key=behaviours.index)
+   data[STEPS_KEY] = steps
+
+
+def add_step_item(data: dict[str, Any], item: str, hook: str | None = None) -> int:
+   """!Adds a step events item at the end. The field's event is taken exactly once, so an "event" (with a hook,
+   or without) replaces the one there, in its place.
+   @param data  the profile
+   @param item  a plain item, or a hooked item's key
+   @param hook  the hook's bare name for a hooked item
+   @return its place
+   @throws FieldProfileError for an item the engine does not take, or one already there
+   """
+   order = step_order(data)
+   events = [i for i, o in enumerate(order) if o[0] == EVENT_ITEM]
+   if item == EVENT_ITEM and events:
+      order[events[0]] = (item, hook)
+      _write_steps(data, order, no_step_on(data))
+      return events[0]
+   if hook is None and any(o[0] == item for o in order):
+      raise FieldProfileError(f"{item!r} is already in the step events")
+   order.append((item, hook))
+   _write_steps(data, order, no_step_on(data))
+   return len(order) - 1
+
+
+def remove_step_item(data: dict[str, Any], index: int) -> None:
+   """!Removes a step events item (the field's event stays: it is taken exactly once).
+   @param data   the profile
+   @param index  its place
+   @return None
+   @throws FieldProfileError for the event or a place out of range
+   """
+   order = step_order(data)
+   if not 0 <= index < len(order):
+      raise FieldProfileError(f"no step item {index + 1}")
+   if order[index][0] == EVENT_ITEM:
+      raise FieldProfileError("the field's event is taken exactly once: move it, or give it a hook")
+   del order[index]
+   _write_steps(data, order, no_step_on(data))
+
+
+def move_step_item(data: dict[str, Any], index: int, step: int) -> int:
+   """!Moves a step events item one place up or down.
+   @param data   the profile
+   @param index  its place
+   @param step   -1 up, 1 down
+   @return its new place (the same at either end)
+   """
+   order = step_order(data)
+   other = index + step
+   if not 0 <= index < len(order) or not 0 <= other < len(order):
+      return index
+   order[index], order[other] = order[other], order[index]
+   _write_steps(data, order, no_step_on(data))
+   return other
+
+
+def set_no_step_on(data: dict[str, Any], kinds: list[str]) -> None:
+   """!Sets the behaviour kinds a step is not one on.
+   @param data   the profile
+   @param kinds  their names
+   @return None
+   """
+   _write_steps(data, step_order(data), kinds)
+
+
+def scripts(data: dict[str, Any]) -> dict[str, Any]:
+   """!The field scripts' hooks.
+   @param data  the profile
+   @return start and end (bare names or None), spotters_stop
+   """
+   raw = data.get(SCRIPTS_KEY)
+   raw = raw if isinstance(raw, dict) else {}
+   return {SCRIPT_START: typed_hook_name(raw[SCRIPT_START]) if SCRIPT_START in raw else None,
+           SCRIPT_END: typed_hook_name(raw[SCRIPT_END]) if SCRIPT_END in raw else None,
+           SPOTTERS_STOP: bool(raw.get(SPOTTERS_STOP, False))}
+
+
+def set_script_hook(data: dict[str, Any], key: str, name: str | None) -> None:
+   """!Sets the field scripts' start or end hook.
+   @param data  the profile
+   @param key   SCRIPT_START or SCRIPT_END
+   @param name  the hook's bare name, or None for none
+   @return None
+   @throws FieldProfileError for an unknown key or a bad name
+   """
+   fc = _f3_compiler()
+   kinds = {SCRIPT_START: "script_start", SCRIPT_END: "script_end"}
+   if key not in kinds:
+      raise FieldProfileError(f"the scripts have no hook {key!r}")
+   raw = data.setdefault(SCRIPTS_KEY, {})
+   if name:
+      bare = name.strip()
+      if not bare or ":" in bare or any(c.isspace() for c in bare):
+         raise FieldProfileError(f"{name!r}: a hook is named by a plain function name")
+      raw[key] = fc.TYPED_HOOKS[kinds[key]][0] + bare
+   else:
+      raw.pop(key, None)
+   if not raw:
+      del data[SCRIPTS_KEY]
+
+
+def set_spotters_stop(data: dict[str, Any], on: bool) -> None:
+   """!Sets whether a spotter's script ending stops its group's sight.
+   @param data  the profile
+   @param on    it does
+   @return None
+   """
+   _f3_compiler()
+   raw = data.setdefault(SCRIPTS_KEY, {})
+   if on:
+      raw[SPOTTERS_STOP] = True
+   else:
+      raw.pop(SPOTTERS_STOP, None)
+   if not raw:
+      del data[SCRIPTS_KEY]

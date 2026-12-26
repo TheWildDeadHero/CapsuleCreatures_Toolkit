@@ -12,7 +12,9 @@ fade, a linear one of N frames, or a stepped palette fade: its step, hold and sw
 and the game's hooks (how the walker enters a door and leaves one, the hooks as the screen covers and while it is
 covered, the covered frames and a hook on any of them, the game's own load, the hooks once it shows, a slow fade-in
 and the game's own exit). A hook is named bare; the profile writes `hook:` or `hook_if:` before it. The colours of a
-warp's fade by its maps' kinds are the world's (the World page's Field panel).
+warp's fade by its maps' kinds are the world's (the World page's Field panel). D-36 §3.2 F3: a Steps page: the step
+events in order (Add, Remove, Up, Down; an on_step or check item, or an event of the game's, with its hook), the
+behaviour kinds a step is not one on, and the field scripts' start and end hooks and the spotters' sight stop.
 """
 from __future__ import annotations
 
@@ -37,7 +39,18 @@ PATH_ROLE = QtCore.Qt.ItemDataRole.UserRole
 ## The check's colours.
 OK_COLOR, ERROR_COLOR = "#307030", "#c03030"
 ## The pages, in order.
-PAGE_FRAME, PAGE_FADE, PAGE_WARP = "Frame", "Fade", "Warp"
+PAGE_FRAME, PAGE_FADE, PAGE_WARP, PAGE_STEPS = "Frame", "Fade", "Warp", "Steps"
+## D-36 §3.2 F3: what each step events item does (the list's tooltips and the add chooser's labels).
+STEP_TEXT = {"spotter": "a spotter's approach takes the frame",
+             "on_frame": "an on-frame trigger takes it (its script starts at the event's turn)",
+             "on_step": "a finished step: the game's hook may name a script (hook)",
+             "check": "a game check when nothing took the frame: an encounter check (hook)",
+             "event": "the field's event: a warp, a script (with a hook: the game's)",
+             "expiry": "a timed field effect's expiry message",
+             "trigger": "an on-frame trigger when nothing took the frame and the field is free",
+             "frame_trigger": "an on-frame trigger whenever no script runs and no event waits"}
+## The step events list's moves.
+STEP_UP, STEP_DOWN = -1, 1
 ## What the fade's style chooser shows for no "fade" (the runner's own linear fade).
 RUNNER_FADE = "the runner's own (linear)"
 ## What each fade switch's box says.
@@ -149,12 +162,180 @@ class FieldFramePanel(EditorPanel):
       self.pages.addTab(self._build_warp(), PAGE_WARP)
       ## Whether the engine has the fade and the warp (D-36 §3.2 F2a; before it their pages stay read only).
       self.has_fade = self.fade_style.count() > 1
+      self.pages.addTab(self._build_steps(), PAGE_STEPS)
       lay = QtWidgets.QVBoxLayout(self)
       lay.addLayout(top)
       lay.addWidget(self.pages, 1)
       lay.addWidget(self.check_label)
       self._fill_vocabulary()
       self.refresh()
+
+   def _build_steps(self) -> QtWidgets.QWidget:
+      """!The Steps page (D-36 §3.2 F3): the step events' order, the no-step kinds, the field scripts' hooks.
+      @return it
+      """
+      try:
+         plain, hooked, kinds = field_profile.step_vocabulary()
+      except ERRORS:
+         plain, hooked, kinds = (), {}, ()
+      ## Whether the engine has the step events (before F3 the page stays read only).
+      self.has_steps = bool(plain)
+      page = QtWidgets.QWidget()
+      ## The step events, in order.
+      self.step_list = QtWidgets.QListWidget()
+      ## What to add: a plain item, or a hooked item's key.
+      self.step_choice = QtWidgets.QComboBox()
+      for item in (*plain, *hooked):
+         self.step_choice.addItem(f"{item}: {STEP_TEXT.get(item, item)}", item)
+      ## The hook of a hooked item to add.
+      self.step_hook = QtWidgets.QLineEdit()
+      self.step_hook.setPlaceholderText("hook name (on_step, check; an event's own)")
+      buttons = QtWidgets.QHBoxLayout()
+      buttons.addWidget(self.step_choice, 1)
+      buttons.addWidget(self.step_hook)
+      buttons.addWidget(button("Add", lambda: self.add_step(), "Add it at the end (an event replaces the event)"))
+      buttons.addWidget(button("Remove", lambda: self.remove_step()))
+      buttons.addWidget(button("Up", lambda: self.move_step(STEP_UP), "Earlier: checked first"))
+      buttons.addWidget(button("Down", lambda: self.move_step(STEP_DOWN)))
+      ## The behaviour kinds a step is not one on: kind -> box.
+      self.no_step_boxes: dict[str, QtWidgets.QCheckBox] = {}
+      kinds_row = QtWidgets.QHBoxLayout()
+      kinds_row.addWidget(QtWidgets.QLabel("No step on:"))
+      for kind in kinds:
+         box = QtWidgets.QCheckBox(kind)
+         box.clicked.connect(lambda _on: self.set_no_step_on())
+         self.no_step_boxes[kind] = box
+         kinds_row.addWidget(box)
+      kinds_row.addStretch(1)
+      ## The field scripts' hooks: key -> line.
+      self.script_hooks: dict[str, QtWidgets.QLineEdit] = {}
+      form = QtWidgets.QFormLayout()
+      for key, label in ((field_profile.SCRIPT_START, "Before a script starts (hook)"),
+                         (field_profile.SCRIPT_END, "Once a script ended (hook)")):
+         line = QtWidgets.QLineEdit()
+         line.setPlaceholderText("none")
+         line.editingFinished.connect(lambda k=key, w=line: self.set_script_hook(k, w.text()))
+         self.script_hooks[key] = line
+         form.addRow(label, line)
+      ## A spotter's script ending stops its group's sight.
+      self.spotters_stop = QtWidgets.QCheckBox("A spotter's script ended: its group stops spotting until it spawns "
+                                               "again")
+      self.spotters_stop.clicked.connect(lambda on: self.set_spotters_stop(bool(on)))
+      form.addRow("", self.spotters_stop)
+      note = QtWidgets.QLabel("After the field moved the runner makes these checks in order; the first that takes "
+                              "the frame wins, and the field's event is handled where \"event\" stands. While the "
+                              "controls are locked only the event and frame_trigger run."
+                              + ("" if plain else " The engine in use has no step events (D-36 §3.2 F3): this page "
+                                 "stays read only."))
+      note.setWordWrap(True)
+      lay = QtWidgets.QVBoxLayout(page)
+      lay.addWidget(self.step_list, 1)
+      lay.addLayout(buttons)
+      lay.addLayout(kinds_row)
+      lay.addLayout(form)
+      lay.addWidget(note)
+      ## The Steps page's editing widgets (enabled with a profile of the game's and an engine with F3).
+      self.step_editors = [self.step_list, self.step_choice, self.step_hook, *self.no_step_boxes.values(),
+                           *self.script_hooks.values(), self.spotters_stop]
+      return page
+
+   def _fill_steps(self, data: dict[str, Any] | None) -> None:
+      """!The Steps page of a profile.
+      @param data  the profile, or None
+      @return None
+      """
+      if not self.has_steps:
+         return
+      row = self.step_list.currentRow()
+      self._filling = True
+      try:
+         self.step_list.clear()
+         order = field_profile.step_order(data) if data is not None else []
+         for item, hook in order:
+            entry = QtWidgets.QListWidgetItem(f"{item}: {hook}" if hook else item)
+            entry.setToolTip(STEP_TEXT.get(item, item))
+            self.step_list.addItem(entry)
+         if 0 <= row < len(order):
+            self.step_list.setCurrentRow(row)
+         kinds = field_profile.no_step_on(data) if data is not None else []
+         for kind, box in self.no_step_boxes.items():
+            set_check(box, kind in kinds)
+         sc = field_profile.scripts(data) if data is not None else {}
+         for key, line in self.script_hooks.items():
+            line.setText(sc.get(key) or "")
+         set_check(self.spotters_stop, bool(sc.get(field_profile.SPOTTERS_STOP)))
+      finally:
+         self._filling = False
+
+   def add_step(self, item: str | None = None, hook: str | None = None) -> bool:
+      """!Adds a step events item (the chooser's, with the hook typed) and selects it.
+      @param item  the item (default: the chooser's)
+      @param hook  its hook (default: the line's, for a hooked item)
+      @return True when added
+      """
+      item = item if item is not None else self.step_choice.currentData()
+      if hook is None:
+         hook = self.step_hook.text().strip() or None
+      plain = field_profile.step_vocabulary()[0] if self.has_steps else ()
+      if item in plain and item != field_profile.EVENT_ITEM:
+         hook = None   # a plain item takes no hook
+      added: list[int] = []
+      ok = self._section_edit("Add step item",
+                              lambda data: added.append(field_profile.add_step_item(data, item, hook)))
+      if ok and added:
+         self.step_list.setCurrentRow(added[0])
+      return ok
+
+   def remove_step(self) -> bool:
+      """!Removes the selected step events item.
+      @return True when removed
+      """
+      row = self.step_list.currentRow()
+      if row < 0:
+         self.host.show_status("Remove step item: select one first")
+         return False
+      return self._section_edit("Remove step item", lambda data: field_profile.remove_step_item(data, row))
+
+   def move_step(self, step: int) -> bool:
+      """!Moves the selected step events item up or down.
+      @param step  STEP_UP or STEP_DOWN
+      @return True when it went through
+      """
+      row = self.step_list.currentRow()
+      if row < 0:
+         self.host.show_status("Move step item: select one first")
+         return False
+      moved: list[int] = []
+      ok = self._section_edit("Move step item",
+                              lambda data: moved.append(field_profile.move_step_item(data, row, step)))
+      if ok and moved:
+         self.step_list.setCurrentRow(moved[0])
+      return ok
+
+   def set_no_step_on(self) -> bool:
+      """!Sets the no-step kinds from their boxes.
+      @return True when it went through
+      """
+      kinds = [k for k, box in self.no_step_boxes.items() if box.isChecked()]
+      return self._section_edit("No step on", lambda data: field_profile.set_no_step_on(data, kinds))
+
+   def set_script_hook(self, key: str, text: str) -> bool:
+      """!Sets a field scripts' hook from the name typed.
+      @param key   field_profile.SCRIPT_START or SCRIPT_END
+      @param text  the name, or empty for none
+      @return True when it went through
+      """
+      name = text.strip() or None
+      if self.profile_doc is not None and field_profile.scripts(self.profile_doc.data).get(key) == name:
+         return False
+      return self._section_edit(f"Script {key} hook", lambda data: field_profile.set_script_hook(data, key, name))
+
+   def set_spotters_stop(self, on: bool) -> bool:
+      """!Sets whether a spotter's script ending stops its group's sight.
+      @param on  it does
+      @return True when it went through
+      """
+      return self._section_edit("Spotters stop", lambda data: field_profile.set_spotters_stop(data, on))
 
    def _build_fade(self) -> QtWidgets.QWidget:
       """!The Fade page (D-36 §3.2 F2).
@@ -275,12 +456,18 @@ class FieldFramePanel(EditorPanel):
       form.addRow(HOOK_LIST_TEXT["arrive"], self.warp_lists["arrive"])
       form.addRow("Slow fade-in while (condition)", slow)
       form.addRow(HOOK_TEXT["exit_hook"][0], self.warp_hooks["exit_hook"])
+      ## D-36 §3.2 F2c: the field runs under the warp.
+      self.field_runs = QtWidgets.QCheckBox("The field runs (idle) in every phase, not only at the doors")
+      self.field_runs.clicked.connect(lambda on: self._section_edit(
+         "Warp field_runs", lambda data: field_profile.set_field_runs(data, bool(on))))
+      form.addRow("", self.field_runs)
       note = QtWidgets.QLabel("Hooks are functions of the game's (a link error if it does not define them); a "
                               "condition answers true or false. Empty fields keep the runner's own warp.")
       note.setWordWrap(True)
       form.addRow(note)
       self.section_editors += [*self.warp_choices.values(), *self.warp_lists.values(), *self.warp_hooks.values(),
-                               self.load_frames, self.frame_hooks, self.fade_in_when, self.fade_in_step]
+                               self.load_frames, self.frame_hooks, self.fade_in_when, self.fade_in_step,
+                               self.field_runs]
       return page
 
    def commit(self) -> None:
@@ -379,10 +566,13 @@ class FieldFramePanel(EditorPanel):
          set_enabled(w, own)
       for w in self.section_editors:
          set_enabled(w, own and self.has_fade)   # the covered frames table goes read-only, its scroll bars kept
+      for w in self.step_editors:
+         set_enabled(w, own and self.has_steps)   # the list too: read only, its scroll bars kept
       data = self.shown()
       self._fill_tree(data)
       self._fill_fade(data)
       self._fill_warp(data)
+      self._fill_steps(data)
       self._fill_check(data)
 
    def _fill_tree(self, data: dict[str, Any] | None) -> None:
@@ -473,6 +663,7 @@ class FieldFramePanel(EditorPanel):
          self.fade_in_when.setText(field_profile.hook_name(fade_in.get(field_profile.FADE_IN_WHEN, "")))
          step = fade_in.get(field_profile.FADE_IN_STEP, self.fade_in_step.minimum())
          self.fade_in_step.setValue(step if isinstance(step, int) else self.fade_in_step.minimum())
+         set_check(self.field_runs, warp.get(field_profile.FIELD_RUNS) is True)
       finally:
          self._filling = False
 
