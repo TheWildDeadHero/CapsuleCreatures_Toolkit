@@ -9,7 +9,9 @@ A frame is a list of items: a stage name, `"hook:NAME"`, `"end"`, or a choice `{
 branches are `{"when": CONDITION, "do": [ITEM, ...]}` and, last, `{"else": [ITEM, ...]}`. A **path** names a node:
 the item's index in the frame, then for a node inside a choice the branch's index, then the item's index in that
 branch, and so on (an even length names a branch, an odd one an item). The edits below (call them inside the profile
-Document's edit()) take and return paths. Nothing here imports Qt.
+Document's edit()) take and return paths. D-36 §3.2 F4a: a profile's `parts` are named lists of items the frame runs
+with `"part:NAME"`; the tree's edits take `part` to edit one instead of the frame (paths are then the part's).
+Nothing here imports Qt.
 """
 from __future__ import annotations
 
@@ -38,6 +40,8 @@ END, HOOK_PREFIX, HOOK_IF_PREFIX, NOT_PREFIX = "end", "hook:", "hook_if:", "!"
 ## The kinds of a row.
 KIND_STAGE, KIND_HOOK, KIND_END, KIND_CHOICE, KIND_BRANCH, KIND_ELSE = (
    "stage", "hook", "end", "choice", "branch", "else")
+## D-36 §3.2 F4a: a part's item kind, its prefix, the profile's parts key and its frame key.
+KIND_PART, PART_PREFIX, PARTS_KEY, FRAME_KEY = "part", "part:", "parts", "frame"
 ## The JSON indent the studio writes a new profile with.
 JSON_INDENT = 1
 ## A move one place up or down.
@@ -194,12 +198,30 @@ def _describe(item: Any) -> tuple[str, str]:
       return KIND_END, "end the frame"
    if isinstance(item, str) and item.startswith(HOOK_PREFIX):
       return KIND_HOOK, f"hook {item[len(HOOK_PREFIX):]}"
+   if isinstance(item, str) and item.startswith(PART_PREFIX):
+      return KIND_PART, f"part {item[len(PART_PREFIX):]}"
    return KIND_STAGE, str(item)
 
 
-def rows(data: dict[str, Any]) -> list[Row]:
-   """!Every node of a profile, in order, with its path.
+def _root(data: dict[str, Any], part: str | None) -> list[Any]:
+   """!The list a tree edit works on: the frame, or a part.
    @param data  the profile
+   @param part  the part's name, or None for the frame
+   @return its items
+   @throws FieldProfileError when the profile has no such part
+   """
+   if part is None:
+      return data.setdefault(FRAME_KEY, [])
+   parts = data.get(PARTS_KEY)
+   if not isinstance(parts, dict) or not isinstance(parts.get(part), list):
+      raise FieldProfileError(f"the profile has no part {part!r}")
+   return parts[part]
+
+
+def rows(data: dict[str, Any], part: str | None = None) -> list[Row]:
+   """!Every node of a profile's frame (or of one of its parts), in order, with its path.
+   @param data  the profile
+   @param part  a part's name, or None for the frame
    @return the rows
    """
    out: list[Row] = []
@@ -218,18 +240,21 @@ def rows(data: dict[str, Any]) -> list[Row]:
                   out.append(Row(bpath, depth + 1, KIND_BRANCH, f"when {branch.get(WHEN, '?')}"))
                walk(_items_of(branch), bpath, depth + PATH_STEP)
 
-   walk(data.get("frame", []), (), 0)
+   parts = data.get(PARTS_KEY)
+   items = data.get(FRAME_KEY, []) if part is None else (parts.get(part, []) if isinstance(parts, dict) else [])
+   walk(items, (), 0)
    return out
 
 
-def node_at(data: dict[str, Any], path: Path_) -> Any:
+def node_at(data: dict[str, Any], path: Path_, part: str | None = None) -> Any:
    """!The node a path names.
    @param data  the profile
    @param path  the path (empty: the frame's list)
+   @param part  a part's name, or None for the frame
    @return the item, the branch or the frame's list
    @throws FieldProfileError when the path names nothing
    """
-   node: Any = data.setdefault("frame", [])
+   node: Any = _root(data, part)
    try:
       for depth, index in enumerate(path):
          if depth % PATH_STEP == 0:
@@ -249,19 +274,21 @@ def is_branch(path: Path_) -> bool:
    return len(path) % PATH_STEP == 0
 
 
-def insert_item(data: dict[str, Any], at: Path_, item: Any) -> Path_:
+def insert_item(data: dict[str, Any], at: Path_, item: Any, part: str | None = None) -> Path_:
    """!Adds an item: after the item @p at names, at the end of the branch it names, or at the end of the frame.
    @param data  the profile
    @param at    a node's path, or () for the frame
-   @param item  the item (a stage name, "hook:NAME", "end" or a choice)
+   @param item  the item (a stage name, "hook:NAME", "part:NAME", "end" or a choice)
+   @param part  a part's name, or None for the frame
    @return the new item's path
    """
+   root = _root(data, part)
    if not at or is_branch(at):
-      items = _items_of(node_at(data, at)) if at else data.setdefault("frame", [])
+      items = _items_of(node_at(data, at, part)) if at else root
       items.append(copy.deepcopy(item))
       return at + (len(items) - 1,)
    parent = at[:-1]
-   items = _items_of(node_at(data, parent)) if parent else data["frame"]
+   items = _items_of(node_at(data, parent, part)) if parent else root
    items.insert(at[-1] + 1, copy.deepcopy(item))
    return parent + (at[-1] + 1,)
 
@@ -274,17 +301,18 @@ def new_choice(condition: str) -> dict[str, Any]:
    return {FIRST: [{WHEN: condition, DO: []}]}
 
 
-def add_branch(data: dict[str, Any], at: Path_, condition: str | None) -> Path_:
+def add_branch(data: dict[str, Any], at: Path_, condition: str | None, part: str | None = None) -> Path_:
    """!Adds a branch to the choice @p at names (or to the choice of the branch it names): a `when` branch before an
    `else`, or the `else` branch last.
    @param data       the profile
    @param at         a choice's or a branch's path
    @param condition  the condition, or None for `else`
+   @param part       a part's name, or None for the frame
    @return the new branch's path
    @throws FieldProfileError when @p at names no choice, or an `else` exists already
    """
    choice_path = at[:-1] if at and is_branch(at) else at
-   choice = node_at(data, choice_path) if choice_path else None
+   choice = node_at(data, choice_path, part) if choice_path else None
    if not isinstance(choice, dict) or FIRST not in choice:
       raise FieldProfileError("select a choice or one of its branches")
    branches = choice[FIRST]
@@ -299,46 +327,49 @@ def add_branch(data: dict[str, Any], at: Path_, condition: str | None) -> Path_:
    return choice_path + (index,)
 
 
-def set_condition(data: dict[str, Any], at: Path_, condition: str) -> None:
+def set_condition(data: dict[str, Any], at: Path_, condition: str, part: str | None = None) -> None:
    """!Changes a `when` branch's condition.
    @param data       the profile
    @param at         the branch's path
    @param condition  the new condition
+   @param part       a part's name, or None for the frame
    @return None
    @throws FieldProfileError when @p at names no `when` branch
    """
-   branch = node_at(data, at) if at and is_branch(at) else None
+   branch = node_at(data, at, part) if at and is_branch(at) else None
    if not isinstance(branch, dict) or WHEN not in branch:
       raise FieldProfileError("select a when branch")
    branch[WHEN] = condition
 
 
-def remove(data: dict[str, Any], at: Path_) -> None:
+def remove(data: dict[str, Any], at: Path_, part: str | None = None) -> None:
    """!Removes an item or a branch (and what it holds).
    @param data  the profile
    @param at    its path
+   @param part  a part's name, or None for the frame
    @return None
    @throws FieldProfileError when the path names nothing
    """
    if not at:
       raise FieldProfileError("select an item or a branch")
-   node_at(data, at)
-   parent = node_at(data, at[:-1]) if len(at) > 1 else data["frame"]
+   node_at(data, at, part)
+   parent = node_at(data, at[:-1], part) if len(at) > 1 else _root(data, part)
    siblings = parent[FIRST] if is_branch(at) else _items_of(parent)
    del siblings[at[-1]]
 
 
-def move(data: dict[str, Any], at: Path_, step: int) -> Path_:
+def move(data: dict[str, Any], at: Path_, step: int, part: str | None = None) -> Path_:
    """!Moves an item or a branch one place up or down among its siblings (an `else` branch stays last).
    @param data  the profile
    @param at    its path
    @param step  UP or DOWN
+   @param part  a part's name, or None for the frame
    @return its new path (the same when it cannot move)
    """
    if not at:
       return at
-   node_at(data, at)
-   parent = node_at(data, at[:-1]) if len(at) > 1 else data["frame"]
+   node_at(data, at, part)
+   parent = node_at(data, at[:-1], part) if len(at) > 1 else _root(data, part)
    siblings = parent[FIRST] if is_branch(at) else _items_of(parent)
    i, j = at[-1], at[-1] + step
    if j < 0 or j >= len(siblings):
@@ -650,6 +681,8 @@ def set_fade_in(data: dict[str, Any], name: str | None, step: int) -> None:
 STEPS_KEY, ORDER_KEY, NO_STEP_KEY, SCRIPTS_KEY = "step_events", "order", "no_step_on", "scripts"
 ## The scripts' keys: the start hook, the end hook, the spotters' sight.
 SCRIPT_START, SCRIPT_END, SPOTTERS_STOP = "start", "end", "spotters_stop"
+## D-36 §3.2 F4a: the scripts' stop condition; the profile's intent key.
+SCRIPT_STOP, INTENT_KEY = "stop", "intent"
 ## The step item an event hook replaces (it stays one item: the field's event, the game's).
 EVENT_ITEM = "event"
 
@@ -810,37 +843,50 @@ def set_no_step_on(data: dict[str, Any], kinds: list[str]) -> None:
 def scripts(data: dict[str, Any]) -> dict[str, Any]:
    """!The field scripts' hooks.
    @param data  the profile
-   @return start and end (bare names or None), spotters_stop
+   @return start, end and stop (bare names or None), spotters_stop
    """
    raw = data.get(SCRIPTS_KEY)
    raw = raw if isinstance(raw, dict) else {}
    return {SCRIPT_START: typed_hook_name(raw[SCRIPT_START]) if SCRIPT_START in raw else None,
            SCRIPT_END: typed_hook_name(raw[SCRIPT_END]) if SCRIPT_END in raw else None,
+           SCRIPT_STOP: typed_hook_name(raw[SCRIPT_STOP]) if SCRIPT_STOP in raw else None,
            SPOTTERS_STOP: bool(raw.get(SPOTTERS_STOP, False))}
 
 
 def set_script_hook(data: dict[str, Any], key: str, name: str | None) -> None:
-   """!Sets the field scripts' start or end hook.
+   """!Sets the field scripts' start, end or stop hook.
    @param data  the profile
-   @param key   SCRIPT_START or SCRIPT_END
+   @param key   SCRIPT_START, SCRIPT_END or SCRIPT_STOP (D-36 §3.2 F4a: a condition)
    @param name  the hook's bare name, or None for none
    @return None
-   @throws FieldProfileError for an unknown key or a bad name
+   @throws FieldProfileError for an unknown key (the stop: an engine before F4a) or a bad name
    """
    fc = _f3_compiler()
-   kinds = {SCRIPT_START: "script_start", SCRIPT_END: "script_end"}
-   if key not in kinds:
-      raise FieldProfileError(f"the scripts have no hook {key!r}")
+   prefixes = {SCRIPT_START: fc.TYPED_HOOKS["script_start"][0], SCRIPT_END: fc.TYPED_HOOKS["script_end"][0]}
+   if SCRIPT_STOP in fc.SCRIPT_KEYS:
+      prefixes[SCRIPT_STOP] = HOOK_IF_PREFIX
+   if key not in prefixes:
+      raise FieldProfileError(f"the scripts have no hook {key!r} in the engine in use")
    raw = data.setdefault(SCRIPTS_KEY, {})
    if name:
-      bare = name.strip()
-      if not bare or ":" in bare or any(c.isspace() for c in bare):
-         raise FieldProfileError(f"{name!r}: a hook is named by a plain function name")
-      raw[key] = fc.TYPED_HOOKS[kinds[key]][0] + bare
+      bare = _bare_hook(name)
+      raw[key] = prefixes[key] + bare
    else:
       raw.pop(key, None)
    if not raw:
       del data[SCRIPTS_KEY]
+
+
+def _bare_hook(name: str) -> str:
+   """!A hook's name as typed, checked.
+   @param name  as typed
+   @return it, stripped
+   @throws FieldProfileError when it is not a plain function name
+   """
+   bare = name.strip()
+   if not bare or ":" in bare or any(c.isspace() for c in bare):
+      raise FieldProfileError(f"{name!r}: a hook is named by a plain function name")
+   return bare
 
 
 def set_spotters_stop(data: dict[str, Any], on: bool) -> None:
@@ -857,3 +903,106 @@ def set_spotters_stop(data: dict[str, Any], on: bool) -> None:
       raw.pop(SPOTTERS_STOP, None)
    if not raw:
       del data[SCRIPTS_KEY]
+
+
+# -- the parts and the field's input (D-36 §3.2 F4a) ------------------------------------------------------------
+
+
+def _f4_compiler() -> ModuleType:
+   """!The engine's field compiler, with the parts and the intent hook.
+   @return tools/field_compiler.py
+   @throws FieldProfileError when the engine in use has neither (before D-36 §3.2 F4a)
+   """
+   fc = compiler()
+   if not hasattr(fc, "PART_PREFIX"):
+      raise FieldProfileError("the engine in use has no parts or intent hook in the field profile (D-36 §3.2 F4a)")
+   return fc
+
+
+def has_parts() -> bool:
+   """!Whether the engine in use has the parts and the intent hook.
+   @return true from D-36 §3.2 F4a
+   """
+   try:
+      _f4_compiler()
+   except (FieldProfileError, engine.EngineNotFound):
+      return False
+   return True
+
+
+def part_names(data: dict[str, Any]) -> list[str]:
+   """!The profile's parts.
+   @param data  the profile
+   @return their names, in the file's order
+   """
+   parts = data.get(PARTS_KEY)
+   return [n for n, items in parts.items() if isinstance(items, list)] if isinstance(parts, dict) else []
+
+
+def _runs_part(items: list[Any], name: str) -> bool:
+   """!Whether items run a part.
+   @param items  a frame's or a branch's items
+   @param name   the part
+   @return true when one does
+   """
+   for item in items:
+      if item == PART_PREFIX + name:
+         return True
+      if isinstance(item, dict) and any(_runs_part(_items_of(b), name) for b in item.get(FIRST, [])
+                                        if isinstance(b, dict)):
+         return True
+   return False
+
+
+def add_part(data: dict[str, Any], name: str) -> None:
+   """!Adds an empty part.
+   @param data  the profile
+   @param name  its name (a lower-case identifier)
+   @return None
+   @throws FieldProfileError for a bad or a taken name
+   """
+   fc = _f4_compiler()
+   bare = name.strip()
+   if not fc.HOOK_NAME.match(bare):
+      raise FieldProfileError(f"{name!r}: a part is named by a lower-case identifier")
+   parts = data.setdefault(PARTS_KEY, {})
+   if bare in parts:
+      raise FieldProfileError(f"the profile has a part {bare!r} already")
+   parts[bare] = []
+
+
+def remove_part(data: dict[str, Any], name: str) -> None:
+   """!Removes a part the frame does not run.
+   @param data  the profile
+   @param name  the part
+   @return None
+   @throws FieldProfileError when there is none, or the frame runs it
+   """
+   _root(data, name)
+   if _runs_part(data.get(FRAME_KEY, []), name):
+      raise FieldProfileError(f"the frame runs the part {name!r}: remove its \"part:{name}\" first")
+   del data[PARTS_KEY][name]
+   if not data[PARTS_KEY]:
+      del data[PARTS_KEY]
+
+
+def intent(data: dict[str, Any]) -> str | None:
+   """!The intent hook: the walker's input the field stage takes.
+   @param data  the profile
+   @return its bare name, or None (update()'s input)
+   """
+   return typed_hook_name(data[INTENT_KEY]) if isinstance(data.get(INTENT_KEY), str) else None
+
+
+def set_intent(data: dict[str, Any], name: str | None) -> None:
+   """!Sets the intent hook.
+   @param data  the profile
+   @param name  its bare name, or None for update()'s input
+   @return None
+   @throws FieldProfileError for a bad name, or an engine before F4a
+   """
+   fc = _f4_compiler()
+   if name:
+      data[INTENT_KEY] = fc.TYPED_HOOKS["intent"][0] + _bare_hook(name)
+   else:
+      data.pop(INTENT_KEY, None)

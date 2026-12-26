@@ -252,7 +252,7 @@ class FieldFramePanelTests(unittest.TestCase):
       panel.spotters_stop.click()
       self.settle()
       self.assertEqual(fp.scripts(panel.profile_doc.data),
-                       {"start": "script_start", "end": None, "spotters_stop": True})
+                       {"start": "script_start", "end": None, "stop": None, "spotters_stop": True})
       self.assertIn("accepts", panel.check_label.text())
 
       # the field's event cannot be removed (it is taken once): refused, nothing changes
@@ -280,6 +280,79 @@ class FieldFramePanelTests(unittest.TestCase):
       w.save()
       saved = json.loads((self.sample.project_file.parent / "field.json").read_text(encoding="utf-8"))
       self.assertEqual(saved["step_events"]["order"][0], {"event": "hook_event:request"})
+      self.assertIsNone(fp.check(saved))
+      w.close()
+
+   @unittest.skipIf(sample.have_parts() is not None, f"{sample.have_parts()}")
+   def test_parts_and_intent(self) -> None:
+      """!D-36 §3.2 F4a: a part made, edited and run from the frame through the Frame page's widgets; the intent
+      hook; the scripts' stop condition on the Steps page; undo; a refused removal; save.
+      @return None
+      """
+      from capsule_studio.ui.project_shell import ProjectWindow
+      w = ProjectWindow(str(self.sample.project_file))
+      w.resize(*WINDOW_SIZE)
+      w.show()
+      self.settle()
+      panel = {p.panel_id: p for p in w.panels}["field_frame"]
+      w.tabs.setCurrentWidget(panel)
+      self.assertTrue(panel.create())
+      self.settle()
+
+      # a part: made, chosen, filled with a stage and a hook
+      panel.part_name.setText("walk")
+      self.assertTrue(panel.add_part())
+      self.settle()
+      self.assertEqual(panel.editing_part(), "walk")
+      self.assertEqual(panel.tree.headerItem().text(0), "Part walk")
+      panel.stage_choice.setCurrentText("field")
+      self.assertTrue(panel.add_item(panel.stage_choice.currentText()))
+      panel.hook_name.setText("tick")
+      self.assertTrue(panel.add_hook())
+      self.settle()
+      self.assertEqual(panel.profile_doc.data["parts"]["walk"], ["field", "hook:tick"])
+      self.assertTrue(panel.move(fp.UP))
+      self.settle()
+      self.assertEqual(panel.profile_doc.data["parts"]["walk"], ["hook:tick", "field"])
+
+      # the frame runs it; the part cannot go while it does
+      panel.list_choice.setCurrentIndex(0)
+      self.settle()
+      self.assertIsNone(panel.editing_part())
+      panel.part_choice.setCurrentText("walk")
+      self.assertTrue(panel.add_part_item())
+      self.settle()
+      self.assertEqual(panel.profile_doc.data["frame"][-1], "part:walk")
+      panel.list_choice.setCurrentIndex(panel.list_choice.findData("walk"))
+      self.settle()
+      with mock.patch.object(QtWidgets.QMessageBox, "warning") as warning:
+         self.assertFalse(panel.remove_part())
+         self.settle()
+      self.assertIn("runs the part", str(warning.call_args))
+
+      # the intent hook and the scripts' stop
+      panel.intent_line.setText("read_keys")
+      panel.intent_line.editingFinished.emit()
+      panel.pages.setCurrentIndex(3)
+      self.settle()
+      panel.script_hooks["stop"].setText("native_stop")
+      panel.script_hooks["stop"].editingFinished.emit()
+      self.settle()
+      self.assertEqual(fp.intent(panel.profile_doc.data), "read_keys")
+      self.assertEqual(fp.scripts(panel.profile_doc.data)["stop"], "native_stop")
+      self.assertIn("accepts", panel.check_label.text())
+      w.undo_action.trigger()
+      self.settle()
+      self.assertIsNone(fp.scripts(panel.profile_doc.data)["stop"])
+      folder = os.environ.get(SHOTS_ENV)
+      panel.pages.setCurrentIndex(0)
+      self.settle()
+      if folder:
+         w.grab().save(str(Path(folder) / "field_frame_parts.png"))
+      w.save()
+      saved = json.loads((self.sample.project_file.parent / "field.json").read_text(encoding="utf-8"))
+      self.assertEqual(saved["parts"], {"walk": ["hook:tick", "field"]})
+      self.assertEqual(saved["intent"], "hook_intent:read_keys")
       self.assertIsNone(fp.check(saved))
       w.close()
 
