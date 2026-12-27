@@ -564,6 +564,154 @@ def lists_connectors(project_path: str | Path, game_folder: str | Path) -> bool:
    return False
 
 
+# -- renames ---------------------------------------------------------------------------------------------------------
+
+## A battle list (core.battle KINDS) -> the connector reference kind that names its entries.
+BATTLE_REF_KINDS = {"species": "species", "moves": "move", "items": "item", "parties": "party",
+                    "presenters": "presenter"}
+## A step of a reference field's path that stands for every item of a list.
+EVERY_ITEM = "*"
+
+
+class OpenerStore:
+   """!Documents from a callable (a rename's: the battle data's own Documents and its followers, which the rename's
+   undo step covers)."""
+
+   def __init__(self, opener: Callable[[Path], Document]) -> None:
+      """!Wraps the callable.
+      @param opener  callable(resolved path) -> Document
+      """
+      ## Opens a file.
+      self._opener = opener
+      ## Documents given out, by file.
+      self._docs = {}
+
+   def document(self, path: Path) -> Document:
+      """!A file's Document.
+      @param path  the file
+      @return Document
+      """
+      resolved = Path(path).resolve()
+      docs = self._docs   # local name for "in": Doxygen 1.12 misreads "in self.x"
+      if resolved not in docs:
+         docs[resolved] = self._opener(resolved)
+      return docs[resolved]
+
+   def opened(self) -> list[Document]:
+      """!The Documents given out.
+      @return Documents
+      """
+      return list(self._docs.values())
+
+
+def reference_paths(desc: dict[str, Json], kind: str, prefix: tuple[str, ...] = ()) -> list[tuple[str, ...]]:
+   """!Where a block's fields reference a kind: key paths through nested blocks, EVERY_ITEM for a list's items.
+   @param desc    a field's description (Field.describe())
+   @param kind    the reference kind ("species", "move", ...)
+   @param prefix  the path so far
+   @return paths
+   """
+   kind_of = desc.get("type")
+   if kind_of == "ref":
+      return [prefix] if desc.get("kind") == kind else []
+   if kind_of == "list":
+      return reference_paths(desc.get("item") or {}, kind, prefix + (EVERY_ITEM,))
+   out = []
+   for key, sub in (desc.get("fields") or {}).items():
+      out += reference_paths(sub, kind, prefix + (key,))
+   return out
+
+
+def _replace(value: Json, path: tuple[str, ...], old: str, new: str | None) -> int:
+   """!Counts (and, with new, replaces in place) the references to old at a path.
+   @param value  a block (or a part of it)
+   @param path   the path left
+   @param old    the old name
+   @param new    the new name, or None to only count
+   @return how many
+   """
+   if not path:
+      return 0
+   step, rest = path[0], path[1:]
+   items = list(enumerate(value)) if step == EVERY_ITEM and isinstance(value, list) else \
+      [(step, value.get(step))] if isinstance(value, dict) and step in value else []
+   found = 0
+   for key, item in items:
+      if rest:
+         found += _replace(item, rest, old, new)
+      elif item == old:
+         found += 1
+         if new is not None:
+            value[key] = new
+   return found
+
+
+def follow_rename(data: PluginData, kind: str, old: str, new: str | None, label: str) -> list[str]:
+   """!The connector blocks referencing an entry; with new, renames them, each file's change an edit labelled label
+   (inside a rename's undo step it joins that step).
+   @param data   the game's plugin data
+   @param kind   the reference kind ("species", "move", "item", "party", "presenter", "map", "asset")
+   @param old    the entry's name
+   @param new    its new name, or None to only look (a removal is refused while a block names it)
+   @param label  undo label
+   @return where ("PLUGIN_ID POINT RECORD: field.path")
+   """
+   c = tool()
+   found = []
+   for plugin in data.plugins():
+      pid = plugin.plugin_id
+      for point in data.points(pid):
+         paths = reference_paths(data.schema(pid, point), kind)
+         if not paths:
+            continue
+         names = data.records(pid, point)
+         for name in names:
+            target = data.target(point, name)
+            doc = data.store.document(target.path)
+            block = c.get_block(doc.data, target, pid)
+            changed = copy.deepcopy(block)
+            hits = [p for p in paths if _replace(changed, p, old, new)]
+            if not hits:
+               continue
+            found += [f"{pid} {point} {name}: {'.'.join(p)}" for p in hits]
+            if new is not None:
+               with doc.edit(label):
+                  c.set_block(doc.data, target, pid, changed)
+   return found
+
+
+def follow_battle_rename(project: Any, kind: str, old: str, new: str | None, label: str) -> list[str]:
+   """!A battle entry's rename (core.battle.references()) followed into the game's connector blocks: the battle
+   data's own blocks change in its Documents, other files' (a map's, the assets') as the battle project's followers,
+   all in the rename's undo step and saved with the battle data.
+   @param project  core.battle.BattleProject, or None (nothing to follow)
+   @param kind     the battle list (BATTLE_REF_KINDS)
+   @param old      the entry's name
+   @param new      its new name, or None to only look
+   @param label    undo label
+   @return where
+   """
+   ref = BATTLE_REF_KINDS.get(kind)
+   if project is None or ref is None:
+      return []
+   from ..plugins import project as plugin_project   # local: plugins imports core lazily too
+   shared = project.workspace
+   known = project.project_path or (shared.project_path if shared is not None else None)
+   if known is not None:
+      project_path, game = Path(known).resolve(), plugin_project.game_of(known)
+   else:
+      project_path, game = plugin_project.find_game(project.battle.path)
+   if project_path is None or not lists_connectors(project_path, game):
+      return []
+   own = {Path(d.path).resolve(): d for d in project.documents() if d.path is not None}
+
+   def opener(path: Path) -> Document:
+      """!The battle data's own Document of a file, else a follower."""
+      return own[path] if path in own else project.follower(path, schema_of(path))
+
+   return follow_rename(PluginData(project_path, OpenerStore(opener)), ref, old, new, label)
+
+
 def for_project(project: Project, shared: Callable[[Path], Document | None] | None = None) -> PluginData | None:
    """!The plugin data of the game a world belongs to.
    @param project  core.world.Project

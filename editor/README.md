@@ -1680,8 +1680,12 @@ package whose `register(ctx)` adds any of
 - panels (tabs in a host: `map-editor`, which the Studio's World page also
   shows; `studio`, the Studio's World page only; a world tool's own id:
   `encounter-editor`, `event-editor`, `object-editor`, `location-editor`,
-  `bestiary-editor`;
-  `registry.STUDIO_HOSTS` and `registry.MAP_EDITOR` name them),
+  `bestiary-editor`; and every other page with its standalone tool:
+  `scene-editor` (Assets), `battle-editor` (Battle: a page of its
+  navigator's **Plugins** group), `project-settings` (Project),
+  `audio-editor` (Audio); `registry.PAGE_HOSTS` names them. A panel also
+  says what it **needs** open, `add_panel(..., needs=)`: `"world"`,
+  `"game"`, `"file"` or `"nothing"` (see "Plugins on their own" below),
 - map tools (toolbar buttons in the Map tab; a stroke is one undo step),
 - map overlays (the Overlay chooser), hover text,
 - commands (`capsule-studio <plugin id> <command>`),
@@ -1738,6 +1742,74 @@ platform wheels, or code importing ctypes / cffi or compiled modules (other
 than the standard library's and the studio's PySide6, for UI), is refused
 with a message naming the file. A plugin's modules import each other
 relatively (`from . import x`).
+
+### Plugin panels on every page, and shared files
+
+Each page of the Studio, and its standalone tool, shows the panels the open
+game's plugins register for it, after its own. A plugin panel's host is the
+page (`ui/panel.py` PanelHost): `document`, `run_edit()`, `show_status()`,
+`selection_changed()`, plus `workspace` and `project_path()`:
+
+- `project_path()` is the game's `reference/project.json` (the Studio's open
+  game; a standalone tool finds the project manifest above its file);
+- `workspace` is the open game's shared documents (`core.workspace`): one
+  Document per file for every page and plugin, so a plugin that opens
+  `battle.json` through it edits the Battle page's Document, and saving one
+  page never overwrites another's unsaved changes. It is `None` in a
+  standalone tool.
+
+The files a panel lists in `extra_documents()` count as its page's unsaved
+changes, are saved by the page's Save (Save all on the World and Battle
+pages) and are asked about when it closes. The Studio's Save all and close
+question also cover a shared file no page holds any more.
+
+### Following renames
+
+When the battle data renames an entry (a species, a move, an item, a party,
+a presenter, ...), the rename follows, in the same undo step, into
+
+- the game's connector blocks that reference it (a `ref` field of that
+  kind, in any attach point's block, nested blocks and lists included); a
+  removal is refused while a block names the entry;
+- a plugin's own data: `ctx.add_rename_hook(fn)` (plugin API 3).
+  `fn(change)` gets a `registry.RenameChange` (`kind`, `old`, `new` or
+  `None` for a removal, `label`, `open(path, schema)`, `project_path`),
+  returns the places that name the entry and, with `change.new`, renames
+  them inside `change.open(path, schema).edit(change.label)`. The files it
+  changes are saved with the battle data. A hook that raises refuses the
+  rename and names the plugin.
+
+The Battle page and `capsule-studio --project ... battle ...` run the game's
+hooks.
+
+### Plugins on their own
+
+A plugin panel does not need the Studio. The **plugin-panel** launcher
+opens one panel in a window of its own, with only what the panel declared
+it needs:
+
+```
+./plugin-panel --list GAME                  # the panels the studio and the game's plugins register, and their needs
+./plugin-panel PANEL_ID GAME                # GAME: a game folder, its reference/project.json, or any file of the game
+./plugin-panel PANEL_ID path/to/world.json  # a panel that needs a world: on this world
+./plugin-panel PANEL_ID                     # a panel that needs a file or nothing: no game at all
+```
+
+- `needs="world"` (the default for `map-editor` and `studio` panels): the
+  map editor's window with only that panel, on the game's world;
+- `needs="game"` (the default for the other pages' panels): a small window
+  (`ui/panel_window.py`) on the game's project manifest, with Save, Undo /
+  Redo and the close question, and the game's files shared through its own
+  workspace; no world is opened;
+- `needs="file"` / `"nothing"`: the same window without a game (`document`
+  and `project_path()` are `None`); the panel opens its own files, e.g. a
+  record editor opening a `.pk3`.
+
+To write a panel that works on its own: declare the least it needs, read
+the game through `host.project_path()` and `host.workspace` rather than a
+world, handle `host.project` being `None` unless it needs a world, list the
+files it opens in `extra_documents()`, and make every change through
+`host.run_edit()` so undo and the unsaved mark work in every host.
 
 ### Connectors and plugin data
 

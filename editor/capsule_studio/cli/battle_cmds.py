@@ -163,7 +163,14 @@ def open_project(args: argparse.Namespace) -> BattleProject:
    p = Path(args.file)
    if not p.exists():
       raise CommandError(f"{p} does not exist (create it with: battle {p} new)")
-   return BattleProject.open(p)
+   project = BattleProject.open(p)
+   # D-10: renames follow into the game's connector blocks and plugins' rename hooks (the --project game's)
+   if getattr(args, "project", None):
+      project.project_path = Path(args.project).resolve()
+   reg = getattr(args, "registry", None)
+   if reg is not None:
+      project.rename_hooks = reg.rename_hooks()
+   return project
 
 
 def save_if_valid(project: BattleProject) -> int:

@@ -5,6 +5,24 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
 
 ## Unreleased
 
+- **Plugins on every page**: the Assets, Battle (its navigator's **Plugins**
+  group), Project and Audio pages, and their standalone tools, show the
+  open game's plugin panels (`scene-editor`, `battle-editor`,
+  `project-settings` and `audio-editor` hosts). Each page's Save, unsaved
+  mark and close question cover the files its plugin panels edit; the World
+  page's do too now.
+- **Shared files**: the pages of the Studio share one Document per file of
+  the open game (`core.workspace`), so the World page's tabs and plugins
+  edit the Battle page's `battle.json` and `project.json` instead of a copy,
+  and saving one page no longer overwrites another's unsaved changes.
+- **Renames follow into plugins**: renaming a battle entry renames it in
+  the game's connector blocks (removing it is refused while a block names
+  it) and in plugins' own data through `ctx.add_rename_hook()` (plugin API
+  3), in the same undo step; the Battle page and `capsule-studio --project
+  ... battle` run them.
+- **plugin-panel**: opens one plugin panel on its own, with only what it
+  declares it needs (`add_panel(..., needs="world" | "game" | "file" |
+  "nothing")`): no Studio, and no world unless it needs one.
 - The Field frame's Warp page names the hook told each warp a script or a
   warp slot starts (where a game plays its warp music and sounds). Needs an
   engine with D-36 §3.2 F4b; with an older one it stays read only.

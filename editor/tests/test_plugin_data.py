@@ -313,6 +313,79 @@ class PluginHostTests(PluginDataWorld):
       self.assertIn("plugin-data", [s.panel_id for s in reg.panels(registry.MAP_EDITOR)])
 
 
+class RenameTests(PluginDataWorld):
+   """!Renames of battle entries follow into connector blocks and plugins' rename hooks (plugin API 3)."""
+
+   def test_connector_references_follow(self) -> None:
+      """!A party rename rewrites the sample's rival references (in battle.json, in the rename's step); a removal
+      is refused while a block names the party.
+      @return None
+      """
+      from capsule_studio.core.battle import BattleProject, references, remove_entry, rename_entry
+      from capsule_studio.core.document import DocumentError
+      data, store = plugin_data.for_files(self.project)
+      data.set(SAMPLE_ID, "party", PARTY, {"mood": "angry", "rival": OTHER_PARTY})
+      store.save()
+      p = BattleProject.open(self.battle)
+      p.project_path = self.project   # the battle data is outside the game folder: the opener names the game
+      found = references(p.battle, "parties", OTHER_PARTY)
+      self.assertIn(f"{SAMPLE_ID} party {PARTY}: rival", found)
+      with self.assertRaises(DocumentError):   # removing a party a block names is refused
+         with p.battle.edit("Remove party"):
+            remove_entry(p.battle, "parties", OTHER_PARTY)
+      with p.battle.edit("Rename party"):
+         rename_entry(p.battle, "parties", OTHER_PARTY, "Scholar Ann")
+      block = p.battle.data["parties"][0]["ext"][SAMPLE_ID]
+      self.assertEqual(block["rival"], "Scholar Ann")
+      self.assertTrue(p.battle.undo())   # one step: the name and the reference go back together
+      self.assertEqual(p.battle.data["parties"][0]["ext"][SAMPLE_ID]["rival"], OTHER_PARTY)
+      self.assertEqual(p.battle.data["parties"][1]["name"], OTHER_PARTY)
+
+   def test_plugin_rename_hooks(self) -> None:
+      """!A plugin's rename hook sees the rename, edits its own file through change.open() in the rename's step, and
+      a hook that raises refuses the rename.
+      @return None
+      """
+      from capsule_studio.core.battle import BattleProject, rename_entry
+      from capsule_studio.core.document import DocumentError
+      notes = self.game / "notes.json"
+      notes.write_text(json.dumps({"schema": "capsule.project/1", "name": PARTY}), encoding="utf-8")
+      seen = []
+
+      def hook(change: registry.RenameChange) -> list[str]:
+         """!Names the party in notes.json."""
+         seen.append((change.kind, change.old, change.new))
+         doc = change.open(notes, "capsule.project/1")
+         if doc.data.get("name") != change.old:
+            return []
+         if change.new is not None:
+            with doc.edit(change.label):
+               doc.data["name"] = change.new
+         return ["notes.json: name"]
+
+      p = BattleProject.open(self.battle)
+      p.rename_hooks = [("acme.notes", hook)]
+      with p.battle.edit("Rename party"):
+         rename_entry(p.battle, "parties", PARTY, "Novice Jo")
+      self.assertIn(("parties", PARTY, "Novice Jo"), seen)
+      follower = p.follower(notes, "capsule.project/1")
+      self.assertEqual(follower.data["name"], "Novice Jo")
+      self.assertTrue(p.dirty)
+      p.save_all()
+      self.assertEqual(json.loads(notes.read_text(encoding="utf-8"))["name"], "Novice Jo")
+
+      def broken(change: registry.RenameChange) -> list[str]:
+         """!Fails."""
+         raise KeyError("oops")
+
+      p.rename_hooks = [("acme.broken", broken)]
+      with self.assertRaises(DocumentError) as ctx:
+         with p.battle.edit("Rename party"):
+            rename_entry(p.battle, "parties", "Novice Jo", "Novice Max")
+      self.assertIn("acme.broken", str(ctx.exception))
+      self.assertEqual(p.battle.data["parties"][0]["name"], "Novice Jo")   # refused: nothing changed
+
+
 class CommandTests(PluginDataWorld):
    """!`capsule-studio ext ...` and the validator in `world validate`."""
 

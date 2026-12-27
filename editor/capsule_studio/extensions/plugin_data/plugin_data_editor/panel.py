@@ -220,7 +220,7 @@ class PluginDataPanel(EditorPanel):
       self._form_for = None
       if project is not None:
          try:
-            self.data = plugin_data.for_project(project, getattr(self.host, "shared_document", None))
+            self.data = plugin_data.for_project(project)   # its files are the Studio's shared ones (core.workspace)
          except ENGINE_ERRORS as e:
             self.host.show_status(f"Plugin data: {e}")
       self._filling = True

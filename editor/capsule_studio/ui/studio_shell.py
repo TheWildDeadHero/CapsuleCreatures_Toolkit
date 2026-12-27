@@ -70,8 +70,17 @@ page's File menu still opens another file on that page alone; its tooltip in
 the page list names what it has open. Closing the Studio or opening another
 game asks every page with unsaved changes, showing it first.
 
-Pages do not share documents: a flag declared on the Scripts page, say, shows
-in the World page's tabs once the scripts are saved.
+The World, Battle, Project, Assets and Audio pages share the open game's
+documents (core.workspace): one Document per file, whichever page or plugin
+opens it, so battle.json edited by a World page tab is the Battle page's
+Document, and saving one page never overwrites another's unsaved changes.
+Save all and the close question cover a shared file no page holds any more.
+The Scripts page still keeps its own documents: a flag declared on it, say,
+shows in the World page's tabs once the scripts are saved.
+
+Every page shows the open game's plugin panels registered for it
+(ui/plugin_tabs.py; plugins.registry PAGE_HOSTS), and the plugin-panel
+launcher opens one of them on its own (ui/panel_app.py).
 """
 from __future__ import annotations
 
@@ -86,6 +95,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from ..core import game_world, paths
 from ..core import project as project_core
 from ..core.document import Document, DocumentError
+from ..core.workspace import Workspace
 from ..core.world import Project
 from ..plugins import registry
 from . import json_view, profiler
@@ -275,6 +285,8 @@ class StudioWindow(QtWidgets.QMainWindow):
       self._game_name = None
       ## Built pages: page id -> the tool's window.
       self.windows = {}
+      ## The open game's shared documents (core.workspace): one Document per file for every page and plugin.
+      self.workspace = Workspace()
       ## Shortcuts taken from pages not in front: page id -> {QAction: [QKeySequence]}.
       self._parked = {}
       ## Menus of the page in front, as added to the menu bar.
@@ -381,7 +393,8 @@ class StudioWindow(QtWidgets.QMainWindow):
       if page.page_id == "world":   # the World page's File menu offers the Studio's Add world to game... too
          self._add_world_to_file_menu(w)
          self._set_world_empty_state(w)
-         w.shared_document = lambda path: self.shared_document(path)
+      if hasattr(w, "workspace"):   # the pages share the open game's documents
+         w.workspace = self.workspace
       for a in w.menuBar().actions():   # one Record performance: the Studio's
          if a.menu() is not None and a.text().replace("&", "") == "Help":
             self._skipped_menus.add(a)
@@ -397,21 +410,6 @@ class StudioWindow(QtWidgets.QMainWindow):
          self._park(page_id)
       self._update_item(page_id)
       return w
-
-   def shared_document(self, path: Path) -> Document | None:
-      """!Another page's open Document of a file (the World page's panels edit it, not a second copy of the file).
-      @param path  the resolved file
-      @return the Document, or None when no page other than the World page has it open
-      """
-      built = self.windows   # local names for "in": Doxygen 1.12 misreads "in self.x"
-      for page_id, w in built.items():
-         if page_id == "world":
-            continue
-         project = getattr(w, "project", None)
-         for doc in (getattr(w, "document", None), getattr(project, "battle", None)):
-            if isinstance(doc, Document) and doc.path == path:
-               return doc
-      return None
 
    def reset_page(self, page_id: str) -> None:
       """!Closes a page's window (without asking: the caller asked first); it
@@ -658,6 +656,11 @@ class StudioWindow(QtWidgets.QMainWindow):
             self.show_page(pid)
             return False
          self._update_item(pid)
+      try:
+         self.workspace.save_dirty()   # files only a plugin or a page that let go of them changed
+      except (DocumentError, OSError) as e:
+         QtWidgets.QMessageBox.warning(self.dialog_parent(), "Save", str(e))
+         return False
       return True
 
    def _confirm_all(self) -> bool:
@@ -673,7 +676,29 @@ class StudioWindow(QtWidgets.QMainWindow):
          if not confirm():
             self.show_page(pid)
             return False
-      return True
+      return self._confirm_shared()
+
+   def _confirm_shared(self) -> bool:
+      """!Asks about the open game's files with unsaved changes that no page asked about (the page that changed
+      them opened another file since; every page asks about the files it holds).
+      @return True to go ahead
+      """
+      left = self.workspace.orphans()
+      if not left:
+         return True
+      b = QtWidgets.QMessageBox.StandardButton
+      names = "\n".join(str(d.path) for d in left)
+      answer = QtWidgets.QMessageBox.question(self.dialog_parent(), "Unsaved changes",
+                                              f"These files have unsaved changes:\n\n{names}",
+                                              b.Save | b.Discard | b.Cancel, b.Save)
+      if answer == b.Save:
+         try:
+            self.workspace.save_dirty()
+         except (DocumentError, OSError) as e:
+            QtWidgets.QMessageBox.warning(self.dialog_parent(), "Save", str(e))
+            return False
+         return True
+      return answer == b.Discard
 
    def new_game(self, template: str | None = None, folder: str | Path | None = None, name: str | None = None) -> bool:
       """!A new game from a template (ui/new_dialog.py NewDialog: its data in data/, reference/project.json), then
@@ -927,6 +952,11 @@ class StudioWindow(QtWidgets.QMainWindow):
             problems.append(f"{key}: {file} does not exist")
       front = self.stack.currentIndex()
       self._set_game(doc.path, None)
+      self.workspace = Workspace(doc.path)   # the new game's files: nothing of the old game's stays shared
+      built = self.windows   # local name for "in": Doxygen 1.12 misreads "in self.x"
+      for w in built.values():
+         if hasattr(w, "workspace"):
+            w.workspace = self.workspace
       for page in PAGES:
          target = doc.path if page.file_key == "project" else files.get(page.file_key)
          if target is None or not Path(target).is_file():

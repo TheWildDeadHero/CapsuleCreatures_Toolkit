@@ -51,6 +51,7 @@ from ..core import battle as battle_core
 from ..core.battle import BattleProject, NeedsSplit
 from ..core.document import DocumentError, unsaved_group_files
 from ..core.structure import stages as stage_model
+from ..plugins.registry import BATTLE_EDITOR
 from .editors.content.data import DataPanel
 from .editors.content.moves import MovesPanel
 from .editors.content.parties import PartiesPanel
@@ -93,6 +94,7 @@ from .editors.structure.transformation import TransformationPanel
 from . import profiler
 from .panel import EditorPanel
 from .panes import NARROW, WIDE, fit_panel, splitter
+from .plugin_tabs import PluginTabs
 from .widgets import STATUS_MS, StartPage, ask, file_toolbar, headless, remember_file, report_failure
 
 if TYPE_CHECKING:
@@ -128,8 +130,10 @@ NAV_COLUMNS = 2
 DIRTY_MARK = " *"
 ## Battle panels, in navigator order.
 BATTLE_PANELS = [cls for _gid, _title, classes in NAV_GROUPS for cls in classes]
-## Id and title of the group of hosted panels that belong to no navigator group (plugins, tests).
+## Id and title of the group of hosted panels that belong to no navigator group (tests).
 OTHER_GROUP = ("other", "Other")
+## Id and title of the navigator group of the open game's plugin panels (ui/plugin_tabs.py).
+PLUGIN_GROUP = ("plugins", "Plugins")
 ## File dialog filter.
 BATTLE_FILTER = "Battle data (battle.json *.json);;All files (*)"
 ## Width of the window when it opens, pixels.
@@ -164,6 +168,9 @@ class BattleWindow(QtWidgets.QMainWindow):
          raise ValueError(f"unknown group {group!r} (groups: {', '.join(GROUP_IDS)})")
       ## The open BattleProject, or None.
       self.project = None
+      ## The open game's shared documents (core.workspace.Workspace; the Studio sets it), or None for a standalone
+      ## battle editor: the battle data's files are shared with the other pages and plugins.
+      self.workspace = None
       ## Why the last open (or new battle data) failed, or None.
       self.open_error = None
       ## (undo label, message) of the last edit run_edit() refused, or None after one that went through.
@@ -219,6 +226,9 @@ class BattleWindow(QtWidgets.QMainWindow):
       else:   # one editor alone (battle-editor --panel): no navigator
          self.setCentralWidget(self.panels[0])
       self.nav.currentItemChanged.connect(lambda item, _old: self._nav_changed(item))
+      ## The open game's plugin panels for this page (the navigator's Plugins group).
+      self.plugin_tabs = PluginTabs(self, BATTLE_EDITOR, lambda panel, title: self._add_plugin_panel(panel, title),
+                                    lambda panel: self._remove_plugin_panel(panel))
       self.resize(WINDOW_WIDTH, WINDOW_HEIGHT)
       if group is not None and group in self.group_items:
          self.show_group(group)
@@ -257,6 +267,66 @@ class BattleWindow(QtWidgets.QMainWindow):
             self.page_items.append(item)
             self.stack.addWidget(panel)
          group_item.setExpanded(True)
+
+   # -- plugin panels --------------------------------------------------------------
+
+   def unsaved(self) -> bool:
+      """!Whether the battle data or a file a plugin panel edits has unsaved changes.
+      @return True when one has
+      """
+      return (self.project is not None and self.project.dirty) or self.plugin_tabs.unsaved()
+
+   def project_path(self) -> Path | None:
+      """!The open game's reference/project.json (PanelHost, for plugin panels).
+      @return Path, or None
+      """
+      return self.plugin_tabs.project_path
+
+   def _add_plugin_panel(self, panel: EditorPanel, title: str) -> bool | None:
+      """!Puts a plugin panel on the page: a page of the navigator's Plugins group.
+      @param panel  EditorPanel
+      @param title  its navigator title
+      @return False when the window hosts one panel alone (battle-editor --panel: no navigator), else None
+      """
+      if len(self.panels) <= 1 and not self.page_items:
+         return False
+      gid, group_title = PLUGIN_GROUP
+      group_item = self.group_items.get(gid)
+      if group_item is None:
+         group_item = QtWidgets.QTreeWidgetItem([group_title])
+         bold = self.nav.font()
+         bold.setBold(True)
+         group_item.setFont(TITLE_COLUMN, bold)
+         group_item.setFlags(QtCore.Qt.ItemFlag.ItemIsEnabled)   # a heading: picking it shows nothing
+         self.nav.addTopLevelItem(group_item)
+         self.group_items[gid] = group_item
+      item = QtWidgets.QTreeWidgetItem([title])
+      item.setData(0, PANEL_ROLE, len(self.panels))
+      group_item.addChild(item)
+      group_item.setExpanded(True)
+      self.panels.append(panel)
+      self.page_items.append(item)
+      self.stack.addWidget(panel)
+      return None
+
+   def _remove_plugin_panel(self, panel: EditorPanel) -> None:
+      """!Takes a plugin panel off the page (the pages after it renumber; an empty Plugins group goes).
+      @param panel  EditorPanel
+      @return None
+      """
+      if panel not in self.panels:
+         return
+      index = self.panels.index(panel)
+      item = self.page_items.pop(index)
+      self.panels.pop(index)
+      item.parent().removeChild(item)
+      self.stack.removeWidget(panel)
+      for i, later in enumerate(self.page_items[index:], start=index):
+         later.setData(0, PANEL_ROLE, i)
+      group_item = self.group_items.get(PLUGIN_GROUP[0])
+      if group_item is not None and group_item.childCount() == 0:
+         self.nav.takeTopLevelItem(self.nav.indexOfTopLevelItem(group_item))
+         del self.group_items[PLUGIN_GROUP[0]]
 
    # -- navigator --------------------------------------------------------------------
 
@@ -511,6 +581,8 @@ class BattleWindow(QtWidgets.QMainWindow):
       @param project  BattleProject
       @return None
       """
+      if self.workspace is not None:
+         project.share(self.workspace)   # battle data made here (New battle data, a template)
       old, self.project = self.project, project
       try:
          for p in self.panels:
@@ -521,6 +593,11 @@ class BattleWindow(QtWidgets.QMainWindow):
             p.document_replaced()
          self._update_title()
          raise DocumentError(f"cannot show this battle data: {e}") from e
+      if self.workspace is not None and old is not None and old is not project and old.holder is not None:
+         self.workspace.release(old.holder)   # the files only the old battle data held leave the workspace
+      self.plugin_tabs.load_for(project.battle.path)   # the game's plugin panels for this page
+      project.rename_hooks = self.plugin_tabs.registry.rename_hooks()   # renames follow into plugins' data
+      project.project_path = project.project_path or self.plugin_tabs.project_path
       self._update_tab_titles()
       self.start.hide()
       if not self.isVisible():
@@ -536,7 +613,7 @@ class BattleWindow(QtWidgets.QMainWindow):
       if self.project is None:
          self.setWindowTitle("CapsuleCreatures Battle Editor")
       else:
-         mark = " *" if self.project.dirty else ""
+         mark = " *" if self.unsaved() else ""
          self.setWindowTitle(f"{self.project.battle.path.name}{mark} - CapsuleCreatures Battle Editor")
       for a in self.project_actions:
          a.setEnabled(self.project is not None)
@@ -545,7 +622,7 @@ class BattleWindow(QtWidgets.QMainWindow):
       undo = doc.undo_label() if doc is not None else None
       redo = doc.redo_label() if doc is not None else None
       self.save_action.setEnabled(doc is not None and doc.dirty)
-      self.save_all_action.setEnabled(self.project is not None and self.project.dirty)
+      self.save_all_action.setEnabled(self.project is not None and self.unsaved())
       self.undo_action.setEnabled(undo is not None)
       self.redo_action.setEnabled(redo is not None)
       self.undo_action.setText(f"Undo {undo or ''}".strip())
@@ -645,7 +722,7 @@ class BattleWindow(QtWidgets.QMainWindow):
       @return True to go ahead
       """
       self._stop_panels()
-      if self.project is None or not self.project.dirty:
+      if self.project is None or not self.unsaved():
          return True
       b = QtWidgets.QMessageBox.StandardButton
       answer = ask(self, "Unsaved changes", "Save all changes first?", b.Save | b.Discard | b.Cancel, b.Save,
@@ -688,7 +765,7 @@ class BattleWindow(QtWidgets.QMainWindow):
             return
       self.open_error = None
       try:
-         self._attach(BattleProject.open(path))
+         self._attach(BattleProject.open(path, self.workspace))
       except NeedsSplit as e:
          if self._offer_split(e):
             self.open_battle(path)
@@ -799,6 +876,7 @@ class BattleWindow(QtWidgets.QMainWindow):
       self._stop_panels()
       try:
          self.project.save_all()
+         self.plugin_tabs.save()   # the files plugin panels changed beside the battle data
       except (DocumentError, OSError) as e:
          report_failure(self, "Save", str(e))
          self._update_title()
