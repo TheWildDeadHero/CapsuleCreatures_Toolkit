@@ -25,6 +25,7 @@ from typing import Any, NamedTuple
 
 from . import engine
 from .document import Document, DocumentError, group
+from .workspace import Holder, Workspace
 
 ## World manifest schema.
 WORLD_SCHEMA = "capsule.world/1"
@@ -81,15 +82,36 @@ class EventEntry(NamedTuple):
    view: JsonDict
 
 
+def _open_or_start(path: Path, schema: str) -> Document:
+   """!Opens a file of the world; one listed but never written (an earlier save failed) starts empty and is written
+   with the next save.
+   @param path    resolved file
+   @param schema  its schema
+   @return Document
+   """
+   if path.exists():
+      return Document.open(path, schema)
+   doc = Document(path=path, schema=schema)
+   doc.data["id"] = path.stem
+   doc.dirty = True
+   return doc
+
+
 class Project:
    """!A world file and the documents it lists."""
 
-   def __init__(self, world: Document) -> None:
+   def __init__(self, world: Document, workspace: Workspace | None = None) -> None:
       """!Wraps an opened world Document.
-      @param world  Document with schema capsule.world/1 and a path
+      @param world      Document with schema capsule.world/1 and a path
+      @param workspace  the open game's shared documents (core.workspace; the Studio's), or None: the world's maps,
+                        tilesets and the game's other files open through it, so every page shares them
       """
       if world.path is None:
          raise DocumentError("a world needs a file (save it first)")
+      ## The open game's shared documents, or None (a standalone tool: the world opens its own).
+      self.workspace = workspace
+      if workspace is not None:
+         world = workspace.adopt(world, self)
       ## The world manifest's Document.
       self.world = world
       ## Opened documents: resolved Path -> Document.
@@ -116,11 +138,15 @@ class Project:
       self.followed_battle: list[str] = []
 
    @classmethod
-   def open(cls, path: str | Path) -> Project:
+   def open(cls, path: str | Path, workspace: Workspace | None = None) -> Project:
       """!Opens a world file.
-      @param path  world.json
+      @param path       world.json
+      @param workspace  the open game's shared documents, or None
       @return Project
       """
+      if workspace is not None:
+         holder = Holder()   # holds the world until the Project does (Project.__init__ adopts it)
+         return cls(workspace.open(path, WORLD_SCHEMA, holder), workspace)
       return cls(Document.open(path, WORLD_SCHEMA))
 
    @classmethod
@@ -190,13 +216,10 @@ class Project:
       """
       docs = self._docs
       if path not in docs:
-         if path.exists():
-            docs[path] = Document.open(path, schema)
-         else:   # listed but never written (an earlier save failed): start it empty, write it next save
-            doc = Document(path=path, schema=schema)
-            doc.data["id"] = path.stem
-            doc.dirty = True
-            docs[path] = doc
+         if self.workspace is not None:   # shared with the Studio's other pages and plugins
+            docs[path] = self.workspace.open(path, schema, self, _open_or_start)
+         else:
+            docs[path] = _open_or_start(path, schema)
          if schema == TILESET_SCHEMA:
             # I2: a tileset edit renumbers the "all" maps it reorders (follow_metatile_order()) in the same step
             docs[path].group_edits = True
@@ -334,6 +357,20 @@ class Project:
       @return Document
       """
       return self._doc(self._path_of("maps", name), MAP_SCHEMA)
+
+   def share(self, workspace: Workspace) -> None:
+      """!Shares the world's open documents with the open game's workspace (a world made here, not opened through
+      it: core.game_world.create()); later files open through it.
+      @param workspace  the open game's shared documents
+      @return None
+      """
+      if self.workspace is workspace:
+         return
+      self.workspace = workspace
+      self.world = workspace.adopt(self.world, self)
+      docs = self._docs   # local name: Doxygen 1.12 misreads "self.x.items()" loops
+      for path, doc in list(docs.items()):
+         docs[path] = workspace.adopt(doc, self)
 
    def document(self, path: str | Path, schema: str) -> Document:
       """!The Document of any file of the game (opened once; saved with save_all()): the world's own Document for

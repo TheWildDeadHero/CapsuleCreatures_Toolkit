@@ -45,11 +45,13 @@ from __future__ import annotations
 import copy
 import inspect
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from . import document, engine, expressions, logic, manifest_io, paths, templates
 from .document import Document, DocumentError
+from .workspace import Holder, Workspace
 
 ## A parsed JSON object (a manifest, an entry of one of its lists, a compiled result).
 JsonDict = dict[str, Any]
@@ -595,35 +597,60 @@ class BattleProject:
       self.followers: dict[Path, Document] = {}
       ## Last compile per platform: {platform or None: (revisions, compiled or None, error or None)}.
       self._cache = {}
+      ## The open game's shared documents (open(workspace=)), or None.
+      self.workspace = None
+      ## Holds this project's documents in the workspace while it lives (core.workspace.Holder), or None.
+      self.holder = None
+      ## The open game's plugins' rename hooks: [(plugin id, callable(RenameChange))], set by the page that opened the
+      ## data (plugins.registry.Registry.rename_hooks()); run_rename_hooks() calls them on every rename.
+      self.rename_hooks = []
+      ## The game's reference/project.json when the opener knows it (the page's game, the command line's --project),
+      ## else None: renames then look for it above the battle data (plugins.project.find_game()).
+      self.project_path = None
       # Renames on these Documents follow the effect sources; source edits join the manifest's undo step.
       logic.attach(self)
 
    @classmethod
-   def open(cls, path: str | Path) -> BattleProject:
+   def open(cls, path: str | Path, workspace: Workspace | None = None) -> BattleProject:
       """!Opens a battle manifest and the files it names: its ruleset, its
       structure manifest and its effect sources (a named file that does not
       exist yet starts empty; the next save writes it).
-      @param path  battle.json
+      @param path       battle.json
+      @param workspace  the open game's shared documents (core.workspace; the Studio's), or None: every file opens
+                        through it, so the World page, the Bestiary tab and plugins edit the same Documents
       @return BattleProject
       @throws NeedsSplit for a single-file manifest (split() migrates it)
       @throws DocumentError when it names no structure manifest or a file does not read
       """
-      b = Document.open(path, BATTLE_SCHEMA)
+      holder = Holder()
+
+      def load(p: Path, schema: str, opener: Callable[[Path, str], Document] | None = None) -> Document:
+         """!Opens one file, through the workspace when there is one."""
+         if workspace is None:
+            return (opener or Document.open)(p, schema)
+         return workspace.open(p, schema, holder, opener)
+
+      def share(doc: Document) -> Document:
+         """!Shares a Document started here (a file not written yet)."""
+         return doc if workspace is None else workspace.adopt(doc, holder)
+
+      b = load(Path(path), BATTLE_SCHEMA)
       rel = b.data.get("ruleset")
       if not isinstance(rel, str):
          raise DocumentError(f"{path}: ruleset must name a {RULESET_SCHEMA} file")
       rp = (b.path.parent / rel).resolve()
       if rp.exists():
-         r = Document.open(rp, RULESET_SCHEMA)
+         r = load(rp, RULESET_SCHEMA)
       else:   # missing: start one, and write it with the next save
          r = Document(new_ruleset(), rp, RULESET_SCHEMA)
          r.dirty = True
+         r = share(r)
       if b.data.get(STRUCTURE_KEY) is None:
          inline = [k for k in structure_keys() if k in b.data]
          if inline:
             raise NeedsSplit(b.path, inline)
          raise DocumentError(f"{path}: {STRUCTURE_KEY} must name a {STRUCTURE_SCHEMA} file")
-      structure = _open_or_start(_named_file(b, b.data[STRUCTURE_KEY], STRUCTURE_KEY), STRUCTURE_SCHEMA)
+      structure = load(_named_file(b, b.data[STRUCTURE_KEY], STRUCTURE_KEY), STRUCTURE_SCHEMA, _open_or_start)
       listed = b.data.get(EFFECTS_KEY, [])
       if not isinstance(listed, list):
          raise DocumentError(f"{path}: {EFFECTS_KEY} must list effect sources (paths ending in {EFFECT_SUFFIX})")
@@ -635,11 +662,15 @@ class BattleProject:
          if rel_source in effects:
             raise DocumentError(f"{path}: {rel_source} is listed twice")
          if sp.exists():
-            effects[rel_source] = SourceDocument.open(sp)
+            effects[rel_source] = load(sp, EFFECT_SOURCE_SCHEMA, lambda p, _s: SourceDocument.open(p))
          else:   # listed but not written yet: an empty source, written with the next save
-            effects[rel_source] = SourceDocument("", sp)
-            effects[rel_source].dirty = True
-      return cls(b, r, structure, effects)
+            started = SourceDocument("", sp)
+            started.dirty = True
+            effects[rel_source] = share(started)
+      project = cls(b, r, structure, effects)
+      project.workspace = workspace
+      project.holder = holder
+      return project
 
    @classmethod
    def create(cls, path: str | Path, name: str = "battle") -> BattleProject:
@@ -663,6 +694,19 @@ class BattleProject:
       for doc in (st, r, b):
          doc.save()
       return cls(b, r, st)
+
+   def share(self, workspace: Workspace) -> None:
+      """!Shares the project's documents with the open game's workspace (battle data made here, not opened through
+      it: create(), a template); followers open through it from now on.
+      @param workspace  the open game's shared documents
+      @return None
+      """
+      if self.workspace is workspace:
+         return
+      self.workspace = workspace
+      self.holder = self.holder or Holder()
+      for doc in self.edited_documents():
+         workspace.adopt(doc, self.holder)
 
    def documents(self) -> list[Document]:
       """!Every document: the battle manifest, the ruleset, the structure manifest, the effect sources.
@@ -695,6 +739,18 @@ class BattleProject:
          opened[key] = bench.open_scenario(key)
       return opened[key]
 
+   def game_document(self, path: str | Path, schema: str) -> Document:
+      """!A file of the game as a rename edits it: one of the battle data's own Documents, else a follower.
+      @param path    the file
+      @param schema  its schema
+      @return Document
+      """
+      key = Path(path).resolve()
+      for doc in self.documents():
+         if doc.path is not None and Path(doc.path).resolve() == key:
+            return doc
+      return self.follower(key, schema)
+
    def follower(self, path: str | Path, schema: str) -> Document:
       """!A file of the game a rename follows into, as a Document opened once and kept (its unsaved changes are
       saved with the battle data).
@@ -705,7 +761,8 @@ class BattleProject:
       key = Path(path).resolve()
       opened = self.followers   # local name for "in": Doxygen 1.12 misreads "in self.x"
       if key not in opened:
-         opened[key] = Document.open(key, schema)
+         shared = self.workspace
+         opened[key] = Document.open(key, schema) if shared is None else shared.open(key, schema, self.holder)
       return opened[key]
 
    def edited_documents(self) -> list[Document]:
@@ -1332,6 +1389,42 @@ def references(doc: Document, kind: str, name: str, new: str | None = None) -> l
    found += combination.follow_entry(d, kind, name, new)
    if kind in LOGIC_LISTS:
       found += logic.references(doc, (LOGIC_LISTS[kind],), name, new)
+   if kind in KINDS:
+      # D-10: the game's connector blocks naming the entry (core.plugin_data), then the open game's plugins' rename
+      # hooks (the page that opened the data sets BattleProject.rename_hooks)
+      from . import plugin_data   # local: core.plugin_data imports core modules this one imports
+      project = logic.project_of(doc)
+      label = f"Rename {SINGULAR.get(kind, kind)} {name}"
+      found += plugin_data.follow_battle_rename(project, kind, name, new, label)
+      found += run_rename_hooks(project, kind, name, new, label)
+   return found
+
+
+def run_rename_hooks(project: BattleProject | None, kind: str, old: str, new: str | None, label: str) -> list[str]:
+   """!The plugins' rename hooks (plugins.registry ExtensionContext.add_rename_hook()) on a rename or removal.
+   @param project  BattleProject, or None (no hooks)
+   @param kind     the battle list
+   @param old      the entry's name
+   @param new      its new name, or None to only look
+   @param label    undo label
+   @return the places they report
+   @throws DocumentError naming the plugin when a hook raises (the rename is refused, nothing changes)
+   """
+   hooks = getattr(project, "rename_hooks", None) or []
+   if not hooks:
+      return []
+   from ..plugins.registry import RenameChange   # local: the plugin API, only when a plugin hooks renames
+   shared = project.workspace
+   change = RenameChange(kind, old, new, label, project.game_document,
+                         shared.project_path if shared is not None else None)
+   found = []
+   for plugin_id, hook in hooks:
+      try:
+         found += [f"{plugin_id}: {where}" for where in hook(change) or []]
+      except DocumentError:
+         raise
+      except Exception as e:   # a plugin's bug refuses the rename rather than leaving half of it done
+         raise DocumentError(f"plugin {plugin_id}: its rename hook failed: {type(e).__name__}: {e}") from e
    return found
 
 

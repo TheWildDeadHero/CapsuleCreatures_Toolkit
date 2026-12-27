@@ -19,9 +19,11 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..core import engine
 from ..core.document import SCHEMA, Document, DocumentError
+from ..plugins.registry import SCENE_EDITOR
 from . import json_view
 from .editors import PANELS
 from .panes import fit_panel
+from .plugin_tabs import PluginTabs
 from .widgets import STATUS_MS, file_toolbar, report_failure
 
 if TYPE_CHECKING:
@@ -77,6 +79,11 @@ class EditorWindow(QtWidgets.QMainWindow):
       ## The tab widget (empty when the window hosts one panel: that panel is the central widget, S5).
       self.tabs = tabs
       self.setCentralWidget(tabs if len(self.panels) > 1 else self.panels[0])
+      ## The open game's shared documents (core.workspace.Workspace; the Studio sets it), or None standalone.
+      self.workspace = None
+      ## The open game's plugin panels (tabs after the page's own; none when the window hosts one panel alone).
+      self.plugin_tabs = PluginTabs(self, SCENE_EDITOR, lambda panel, title: self._add_plugin_panel(panel, title),
+                                    lambda panel: self._remove_plugin_panel(panel))
       ## Status line: engine in use and validation summary.
       self.summary = QtWidgets.QLabel()
       self.statusBar().addPermanentWidget(self.summary)
@@ -147,6 +154,34 @@ class EditorWindow(QtWidgets.QMainWindow):
 
    # -- document --------------------------------------------------------------------
 
+   def project_path(self) -> Path | None:
+      """!The open game's reference/project.json (PanelHost, for plugin panels).
+      @return Path, or None
+      """
+      return self.plugin_tabs.project_path
+
+   def _add_plugin_panel(self, panel: EditorPanel, title: str) -> bool | None:
+      """!Puts a plugin panel on the page: a tab after the page's own (its extra_documents() are saved with the
+      manifest, as every panel's).
+      @param panel  EditorPanel
+      @param title  tab title
+      @return False when the window hosts one panel alone (scene-editor --panel: no tabs), else None
+      """
+      if len(self.panels) <= 1:
+         return False
+      self.panels.append(panel)
+      self.tabs.addTab(panel, title)
+      return None
+
+   def _remove_plugin_panel(self, panel: EditorPanel) -> None:
+      """!Takes a plugin panel off the page.
+      @param panel  EditorPanel
+      @return None
+      """
+      if panel in self.panels:
+         self.panels.remove(panel)   # first: removeTab may signal currentChanged
+         self.tabs.removeTab(self.tabs.indexOf(panel))
+
    def _attach(self, doc: Document) -> None:
       """!Switches to a document.
       @param doc  Document
@@ -157,6 +192,8 @@ class EditorWindow(QtWidgets.QMainWindow):
       self._seen_revision = doc.revision   # a new document restarts its revision count
       self.reports = None
       doc.subscribe(self._on_change)
+      if getattr(self, "plugin_tabs", None) is not None:   # _attach() runs once before the plugin tabs exist
+         self.plugin_tabs.load_for(doc.path)   # the game's plugin panels for this page
       for p in self.panels:
          p.document_replaced()
       self._update_title()

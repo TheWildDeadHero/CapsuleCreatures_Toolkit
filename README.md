@@ -37,6 +37,7 @@ battle-structure    starts the battle editor on its Structure pages (battle-stru
 battle-logic        starts the battle editor on its Logic pages (battle-logic.cmd on Windows)
 encounter-editor    starts the encounter editor (encounter-editor.cmd on Windows)
 bestiary-editor     starts the bestiary editor (bestiary-editor.cmd on Windows)
+plugin-panel        opens one plugin panel on its own (plugin-panel.cmd on Windows; --list shows them)
 event-editor        starts the event editor (event-editor.cmd on Windows)
 object-editor       starts the object editor (object-editor.cmd on Windows)
 location-editor     starts the location editor (location-editor.cmd on Windows)

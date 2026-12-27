@@ -17,6 +17,12 @@ A host provides:
                        True on success
   - selection_changed(): the panel's current_document() changed (another
                        map or tileset picked); the host updates Undo / Redo
+Every page of the Studio (and its standalone tool) also provides, for plugin
+panels (ui/plugin_tabs.py):
+  - workspace:         the open game's shared documents (core.workspace), or
+                       None in a standalone tool: a plugin opens the game's
+                       other files through it, so every page shares them
+  - project_path():    the game's reference/project.json, or None
 A host of world panels (maps, tilesets) also provides:
   - project:           the core world Project (may be replaced)
   - changed():         the project was edited outside run_edit (a map or
@@ -159,6 +165,13 @@ class EditorPanel(QtWidgets.QWidget):
 
    def stop(self) -> None:
       """!Called before the panel is hidden or the host closes (stop timers).
+      @return None
+      """
+      pass
+
+   def commit(self) -> None:
+      """!Called before the host saves or asks about unsaved changes: puts what is being typed into the document
+      (the project settings and audio editor ask every panel). Default: nothing.
       @return None
       """
       pass

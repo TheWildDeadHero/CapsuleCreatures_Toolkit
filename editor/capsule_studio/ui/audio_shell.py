@@ -21,6 +21,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..core import audio, audio_render as ar, bench, engine
 from ..core.document import DocumentError
+from ..plugins.registry import AUDIO_EDITOR
 from . import background, profiler
 from .editors.audio_common import open_externally
 from .editors.audio_instruments import InstrumentPanel
@@ -29,6 +30,7 @@ from .editors.audio_samples import SamplePanel
 from .editors.audio_songs import SongPanel
 from .editors.audio_sounds import SoundPanel
 from .panes import NARROW, WIDE, fit_panel, splitter
+from .plugin_tabs import PluginTabs
 from .widgets import STATUS_MS, Debounce, StartPage, file_toolbar, remember_file, report_failure
 
 if TYPE_CHECKING:
@@ -76,6 +78,11 @@ class AudioWindow(QtWidgets.QMainWindow):
          self.panels.append(panel)
          self.tabs.addTab(panel, panel.title)
       self.tabs.currentChanged.connect(lambda _i: self._tab_changed())
+      ## The open game's shared documents (core.workspace.Workspace; the Studio sets it), or None standalone.
+      self.workspace = None
+      ## The open game's plugin panels for this page (tabs after the page's own).
+      self.plugin_tabs = PluginTabs(self, AUDIO_EDITOR, lambda panel, title: self._add_plugin_panel(panel, title),
+                                    lambda panel: self._remove_plugin_panel(panel))
       ## The problems list.
       self.problem_list = QtWidgets.QListWidget()
       self.problem_list.setToolTip("What the engine's format.py finds in the manifest (the build refuses these)")
@@ -347,8 +354,8 @@ class AudioWindow(QtWidgets.QMainWindow):
          self.setWindowTitle(TITLE)
       else:
          name = doc.path.name if doc.path else "untitled"
-         self.setWindowTitle(f"{name}{' *' if doc.dirty else ''} - {TITLE}")
-      self.save_action.setEnabled(doc is not None and doc.dirty)
+         self.setWindowTitle(f"{name}{' *' if self.unsaved() else ''} - {TITLE}")
+      self.save_action.setEnabled(doc is not None and self.unsaved())
       undo = doc.undo_label() if doc is not None else None
       redo = doc.redo_label() if doc is not None else None
       self.undo_action.setEnabled(undo is not None)
@@ -389,7 +396,7 @@ class AudioWindow(QtWidgets.QMainWindow):
       """
       for p in self.panels:
          p.commit()
-      if self.document is None or not self.document.dirty:
+      if self.document is None or not self.unsaved():
          return True
       b = QtWidgets.QMessageBox.StandardButton
       answer = QtWidgets.QMessageBox.question(self.dialog_parent(), "Unsaved changes", "Save changes first?",
@@ -398,6 +405,35 @@ class AudioWindow(QtWidgets.QMainWindow):
          return self.save()
       return answer == b.Discard
 
+   def unsaved(self) -> bool:
+      """!Whether the manifest or a file a plugin panel edits has unsaved changes.
+      @return True when one has
+      """
+      return (self.document is not None and self.document.dirty) or self.plugin_tabs.unsaved()
+
+   def project_path(self) -> Path | None:
+      """!The open game's reference/project.json (PanelHost, for plugin panels).
+      @return Path, or None
+      """
+      return self.plugin_tabs.project_path
+
+   def _add_plugin_panel(self, panel: EditorPanel, title: str) -> None:
+      """!Puts a plugin panel on the page: a tab after the page's own.
+      @param panel  EditorPanel
+      @param title  tab title
+      @return None
+      """
+      self.panels.append(panel)
+      self.tabs.addTab(panel, title)
+
+   def _remove_plugin_panel(self, panel: EditorPanel) -> None:
+      """!Takes a plugin panel off the page.
+      @param panel  EditorPanel
+      @return None
+      """
+      self.panels.remove(panel)   # first: removeTab may signal currentChanged
+      self.tabs.removeTab(self.tabs.indexOf(panel))
+
    def set_document(self, doc: audio.AudioDocument) -> None:
       """!Shows a document.
       @param doc  AudioDocument
@@ -405,6 +441,7 @@ class AudioWindow(QtWidgets.QMainWindow):
       """
       self.document = doc
       self._renderer = None
+      self.plugin_tabs.load_for(doc.path)   # the game's plugin panels for this page
       for p in self.panels:
          p.document_replaced()
       self.start.hide()
@@ -456,12 +493,14 @@ class AudioWindow(QtWidgets.QMainWindow):
       for p in self.panels:
          p.commit()
       doc = self.document
-      if doc is None or not doc.dirty:
+      if doc is None or not self.unsaved():
          return True
       if doc.path is None:
          return self.save_as()
       try:
-         doc.save()
+         if doc.dirty:
+            doc.save()
+         self.plugin_tabs.save()   # the files plugin panels changed
       except (OSError, DocumentError) as e:
          report_failure(self, "Save", str(e))
          return False

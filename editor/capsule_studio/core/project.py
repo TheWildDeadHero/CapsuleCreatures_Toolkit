@@ -16,6 +16,7 @@ from typing import Any
 
 from . import engine
 from .document import Document, DocumentError
+from .workspace import Workspace
 
 ## Project manifest schema.
 SCHEMA = "capsule.project/1"
@@ -42,13 +43,17 @@ def settings_tool() -> types.ModuleType:
    return engine.tool("build_settings")
 
 
-def open_project(path: str | Path) -> Document:
+def open_project(path: str | Path, workspace: Workspace | None = None, owner: object = None) -> Document:
    """!Opens a project manifest.
-   @param path  reference/project.json
+   @param path       reference/project.json
+   @param workspace  the open game's shared documents (the Studio's), or None
+   @param owner      who holds it in the workspace (the page)
    @return Document
    @throws DocumentError when it is not a project manifest
    """
    try:
+      if workspace is not None:
+         return workspace.open(path, SCHEMA, owner)
       return Document.open(path, SCHEMA)
    except (OSError, ValueError) as e:
       raise DocumentError(f"cannot read {path}: {e}") from e

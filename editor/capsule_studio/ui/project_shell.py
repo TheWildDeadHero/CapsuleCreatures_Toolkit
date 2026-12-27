@@ -18,6 +18,7 @@ from PySide6 import QtGui, QtWidgets
 
 from ..core import engine, project
 from ..core.document import DocumentError
+from ..plugins.registry import PROJECT_SETTINGS
 from . import profiler
 from .editors.build_settings import BuildSettingsPanel
 from .editors.build_usage import BuildUsagePanel
@@ -25,6 +26,7 @@ from .editors.codepage_panel import CodePagePanel
 from .editors.field_frame import FieldFramePanel
 from .editors.gba_memory import GbaMemoryPanel
 from .panes import fit_panel
+from .plugin_tabs import PluginTabs
 from .widgets import STATUS_MS, StartPage, file_toolbar, remember_file
 
 if TYPE_CHECKING:
@@ -52,6 +54,9 @@ class ProjectWindow(QtWidgets.QMainWindow):
       super().__init__()
       ## The open project Document, or None.
       self.document = None
+      ## The open game's shared documents (core.workspace.Workspace; the Studio sets it), or None for a standalone
+      ## project settings window: project.json is shared with the World page's tabs and plugins.
+      self.workspace = None
       ## Unused by project panels; present for the PanelHost contract.
       self.reports = None
       ## The hosted EditorPanel instances.
@@ -66,6 +71,9 @@ class ProjectWindow(QtWidgets.QMainWindow):
          self.tabs.addTab(panel, panel.title)
       self.tabs.currentChanged.connect(lambda _i: self._tab_changed())
       self.setCentralWidget(self.tabs)
+      ## The open game's plugin panels for this page (tabs after the page's own).
+      self.plugin_tabs = PluginTabs(self, PROJECT_SETTINGS, lambda panel, title: self._add_plugin_panel(panel, title),
+                                    lambda panel: self._remove_plugin_panel(panel))
       ## Start page, shown until a manifest is open.
       self.start = StartPage(
          "CapsuleCreatures Project Settings",
@@ -146,7 +154,31 @@ class ProjectWindow(QtWidgets.QMainWindow):
       for p in self.panels:
          own = getattr(p, "own_documents", None)
          out += [d for d in (own() if callable(own) else []) if d not in out]
+      out += [d for d in self.plugin_tabs.extra_documents() if d not in out]   # plugin panels' files
       return out
+
+   def project_path(self) -> Path | None:
+      """!The open game's reference/project.json (PanelHost, for plugin panels).
+      @return Path, or None
+      """
+      return self.document.path if self.document is not None else None
+
+   def _add_plugin_panel(self, panel: EditorPanel, title: str) -> None:
+      """!Puts a plugin panel on the page: a tab after the page's own.
+      @param panel  EditorPanel
+      @param title  tab title
+      @return None
+      """
+      self.panels.append(panel)
+      self.tabs.addTab(panel, title)
+
+   def _remove_plugin_panel(self, panel: EditorPanel) -> None:
+      """!Takes a plugin panel off the page.
+      @param panel  EditorPanel
+      @return None
+      """
+      self.panels.remove(panel)   # first: removeTab may signal currentChanged
+      self.tabs.removeTab(self.tabs.indexOf(panel))
 
    def show_panel(self, panel_id: str) -> EditorPanel:
       """!Brings a panel's tab to the front (the battle editor's Text page opens the code page so).
@@ -308,11 +340,14 @@ class ProjectWindow(QtWidgets.QMainWindow):
          if not path:
             return
       try:
-         doc = project.open_project(path)
+         doc = project.open_project(path, self.workspace, self)
       except DocumentError as e:
          QtWidgets.QMessageBox.warning(self.dialog_parent(), "Open project", str(e))
          return
+      if self.workspace is not None:
+         self.workspace.release(self, keep=[doc])   # the project file the page showed before, unless it is this one
       self.document = doc
+      self.plugin_tabs.load_for(doc.path)   # the game's plugin panels for this page
       for p in self.panels:
          p.document_replaced()
       remember_file("project-settings", Path(path))

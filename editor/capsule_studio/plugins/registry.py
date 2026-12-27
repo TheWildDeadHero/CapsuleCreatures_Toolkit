@@ -30,6 +30,14 @@ loads; ctx is an ExtensionContext. Registration points:
     Export, `capsule-studio ext export` / `ext import`).
   - previews (plugin API 3): a Preview that shows a record's connector data
     as text beside the Plugin data inspector (`capsule-studio ext preview`).
+  - rename hooks (plugin API 3): a callable told when the battle data
+    renames or removes an entry (RenameChange), which follows the rename
+    into the plugin's own data inside the rename's undo step.
+
+Panels name the hosts that show them (PAGE_HOSTS: every page of the Studio
+and its standalone tool, ui/plugin_tabs.py) and what they need open
+(NEEDS: a world, the game, a file of their own, or nothing); the
+plugin-panel launcher opens one on its own with only that.
   - the Bestiary page (plugin API 3; core.bestiary, the game's
     capsule.bestiary/1): bestiary tabs (a widget the page shows after its
     own tabs, built with the page), bestiary importers (a BestiaryImporter:
@@ -83,6 +91,20 @@ MAP_EDITOR = "map-editor"
 STUDIO = "studio"
 ## Host ids whose panels the Studio's world page shows.
 STUDIO_HOSTS = (STUDIO, MAP_EDITOR)
+## Host id of the scene editor (asset manifests) and the Studio's Assets page.
+SCENE_EDITOR = "scene-editor"
+## Host id of the battle editor and the Studio's Battle page (a plugin panel is a page of its Plugins group).
+BATTLE_EDITOR = "battle-editor"
+## Host id of the project settings and the Studio's Project page.
+PROJECT_SETTINGS = "project-settings"
+## Host id of the audio editor and the Studio's Audio page.
+AUDIO_EDITOR = "audio-editor"
+## What a panel can need open (add_panel(needs=)): "world" (the World page, the map editor: host.project), "game"
+## (the game's reference/project.json: host.project_path(), host.document), "file" (a file the panel opens itself,
+## with no game needed) or "nothing".
+NEEDS = ("world", "game", "file", "nothing")
+## Every host id a panel can name: the World page and map editor, and each other page and its standalone tool.
+PAGE_HOSTS = (MAP_EDITOR, STUDIO, SCENE_EDITOR, BATTLE_EDITOR, PROJECT_SETTINGS, AUDIO_EDITOR)
 ## Stroke kinds a map tool can ask for.
 STROKES = ("line", "rect", "click")
 
@@ -247,6 +269,29 @@ class BestiaryImporter:
 
 
 @dataclass
+class RenameChange:
+   """!An entry of the game being renamed (or removed), as a rename hook sees it (plugin API 3)."""
+   ## The battle list it is in (core.battle KINDS: "species", "moves", "items", "parties", "presenters", ...).
+   kind: str
+   ## Its name.
+   old: str
+   ## Its new name, or None when it is being removed (or only looked up): the hook only reports where it is named,
+   ## and a removal is refused while a place names it.
+   new: str | None
+   ## The rename's undo label: edits made inside document.edit(label) join its undo step.
+   label: str
+   ## callable(path, schema) -> Document: a file of the game, as the Document the rename edits (the battle data's
+   ## own, or opened beside it and saved with it; shared with every page).
+   open: Callable[[str | Path, str], Any]
+   ## The game's reference/project.json, or None.
+   project_path: Path | None
+
+
+## callable(RenameChange) -> places naming the entry ("where" strings); with change.new, renames them.
+RenameHook = Callable[[RenameChange], Iterable[str]]
+
+
+@dataclass
 class DesignerSystemSpec:
    """!A registered manifest designer system (plugin API 3)."""
    ## Plugin id.
@@ -287,6 +332,9 @@ class PanelSpec:
    hosts: tuple[str, ...]
    ## callable(registry) -> whether hosts show it now (None: always).
    shown_if: Callable[[Registry], bool] | None = None
+   ## What it needs open to work (one of NEEDS): an open world, the game's project manifest, a file it opens
+   ## itself, or nothing. The plugin-panel launcher opens it with exactly that (ui/panel_app.py).
+   needs: str = "world"
 
 
 @dataclass
@@ -336,7 +384,7 @@ class Registry:
    def add(self, kind: str, plugin: str, obj: Any) -> None:
       """!Records a contribution.
       @param kind    "panel", "tool", "overlay", "hover", "command", "validator", "template", "designer", "format",
-                     "preview", "bestiary_tab", "bestiary_importer", "bestiary_validator"
+                     "preview", "bestiary_tab", "bestiary_importer", "bestiary_validator", "rename_hook"
       @param plugin  plugin id
       @param obj     the contribution
       @return None
@@ -349,6 +397,13 @@ class Registry:
       @return list
       """
       return [o for k, _p, o in self._items if k == kind]
+
+   def panel(self, panel_id: str) -> PanelSpec | None:
+      """!A registered panel by id, whatever its hosts (the plugin-panel launcher).
+      @param panel_id  its id
+      @return PanelSpec, or None
+      """
+      return next((p for p in self._of("panel") if p.panel_id == panel_id), None)
 
    def panels(self, host_id: str | Iterable[str]) -> list[PanelSpec]:
       """!Panels a host shows.
@@ -462,6 +517,13 @@ class Registry:
       found = [i for i in self.bestiary_importers() if i.id == importer_id or i.id.split("/", 1)[-1] == importer_id]
       return found[0] if len(found) == 1 else None
 
+   def rename_hooks(self) -> list[tuple[str, RenameHook]]:
+      """!Registered rename hooks (plugin API 3).
+      @return [(plugin id, hook)], in load order
+      """
+      items = self._items   # a local alias (Doxygen 1.12 reads the loop's member as a new one)
+      return [(pid, fn) for k, pid, fn in items if k == "rename_hook"]
+
    def validate_bestiary(self, bestiary: Bestiary) -> list[Diagnostic]:
       """!Runs every bestiary validator (plugin API 3).
       @param bestiary  core.bestiary.Bestiary
@@ -542,19 +604,29 @@ class ExtensionContext:
          obj.id = f"{self.plugin.id}/{obj.id}"
 
    def add_panel(self, panel_id: str, title: str, factory: Callable[[Any], EditorPanel],
-                 hosts: Iterable[str] = (MAP_EDITOR,), shown_if: Callable[[Registry], bool] | None = None) -> None:
+                 hosts: Iterable[str] = (MAP_EDITOR,), shown_if: Callable[[Registry], bool] | None = None,
+                 needs: str | None = None) -> None:
       """!Registers a panel.
       @param panel_id  id (unique; used by --panel)
       @param title     tab title
       @param factory   callable(host) -> EditorPanel (import Qt inside it)
-      @param hosts     host ids (MAP_EDITOR, a standalone tool's id, STUDIO)
+      @param hosts     host ids (PAGE_HOSTS: MAP_EDITOR and STUDIO for the World page, SCENE_EDITOR, BATTLE_EDITOR,
+                       PROJECT_SETTINGS, AUDIO_EDITOR for the other pages and their standalone tools)
       @param shown_if  callable(registry) -> whether hosts show it (asked whenever a project's plugins load), or
                        None for always
+      @param needs     what it needs open (NEEDS): "world", "game", "file" or "nothing"; None: "world" for a World
+                       page panel (hosts MAP_EDITOR or STUDIO), else "game". The plugin-panel launcher opens the
+                       panel on its own with only that (no Studio, no world when it needs none)
       @return None
       """
+      hosts = tuple(hosts)
+      if needs is None:
+         needs = "world" if set(hosts) & set(STUDIO_HOSTS) else "game"
+      if needs not in NEEDS:
+         raise RegistrationError(f"plugin {self.plugin.id}: panel {panel_id!r}: needs is one of {', '.join(NEEDS)}")
       if any(p.panel_id == panel_id for p in self._r._of("panel")):
          raise RegistrationError(f"plugin {self.plugin.id}: panel id {panel_id!r} is taken")
-      spec = PanelSpec(self.plugin.id, panel_id, title, factory, tuple(hosts), shown_if)
+      spec = PanelSpec(self.plugin.id, panel_id, title, factory, hosts, shown_if, needs)
       self._r.add("panel", self.plugin.id, spec)
 
    def add_map_tool(self, tool: MapTool) -> None:
@@ -703,6 +775,18 @@ class ExtensionContext:
       if any(i.id == importer.id for i in self._r.bestiary_importers()):
          raise RegistrationError(f"plugin {self.plugin.id}: bestiary importer {importer.id!r} is registered already")
       self._r.add("bestiary_importer", self.plugin.id, importer)
+
+   def add_rename_hook(self, fn: RenameHook) -> None:
+      """!Registers a rename hook (plugin API 3): when the battle data renames or removes an entry (a species, a
+      move, an item, a party, a presenter, ...), fn(RenameChange) reports the places in the plugin's own data that
+      name it and, with change.new, renames them inside change.open(path, schema).edit(change.label), so the change
+      is part of the rename's undo step. A removal is refused while a place is reported. A hook that raises refuses
+      the rename, naming the plugin.
+      @param fn  callable(RenameChange) -> iterable of "where" strings
+      @return None
+      """
+      self._api("rename hooks")
+      self._r.add("rename_hook", self.plugin.id, fn)
 
    def add_bestiary_validator(self, fn: BestiaryValidator) -> None:
       """!Registers a bestiary validator (plugin API 3): the Bestiary page's Problems and `bestiary PROJECT check`.

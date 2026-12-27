@@ -170,6 +170,8 @@ class WorldWindow(QtWidgets.QMainWindow):
       self.extensions = loader.builtin_registry().copy()
       ## Plugin ids the open project loaded (dropped when another world opens).
       self._project_plugins = []
+      ## The open world's game: its reference/project.json, or None (a world outside a game).
+      self._project_file = None
       ## Panel ids shown, or None for all.
       self._panel_ids = panel_ids
       ## Extension panels shown: panel id -> EditorPanel.
@@ -184,9 +186,9 @@ class WorldWindow(QtWidgets.QMainWindow):
       self.panels = []
       ## Why a panel's action did nothing while no world is open (EditorPanel.explain(); the Studio sets its own).
       self.no_world_reason = NO_WORLD_REASON
-      ## callable(path) -> another Studio page's open Document of a file, or None (the Studio sets it): panels that
-      ## edit the game's other manifests (Plugin data: battle.json, assets.json) edit that page's Document then.
-      self.shared_document = None
+      ## The open game's shared documents (core.workspace.Workspace; the Studio sets it), or None for a standalone
+      ## map editor: the world and every file a panel opens through the Project are shared with the other pages.
+      self.workspace = None
       ## The tab widget.
       self.tabs = QtWidgets.QTabWidget()
       self._build_menus()   # before the tabs: their signals update the menus
@@ -197,7 +199,7 @@ class WorldWindow(QtWidgets.QMainWindow):
             self.panels.append(panel)
             self.tabs.addTab(panel, panel.title)
       self._sync_extension_panels()
-      if not self.panels:
+      if not self.panels and not path:   # with a world to open, its game's plugins may bring the panels
          raise DocumentError("no panel to show (check --panel and the extensions that loaded)")
       ## Start page, shown until a world is open.
       self.start = StartPage(
@@ -403,8 +405,11 @@ class WorldWindow(QtWidgets.QMainWindow):
       @param project  Project
       @return None
       """
-      ids, _proj = loader.load_project_plugins(self.extensions, project.world.path, self._project_plugins)
+      if self.workspace is not None:
+         project.share(self.workspace)   # a world made here (New world, the Studio's Create a new world)
+      ids, proj = loader.load_project_plugins(self.extensions, project.world.path, self._project_plugins)
       self._project_plugins = ids
+      self._project_file = proj
       self._sync_extension_panels()
       old, self.project = self.project, project
       try:
@@ -417,6 +422,8 @@ class WorldWindow(QtWidgets.QMainWindow):
          self._update_title()
          self._show_body()
          raise DocumentError(f"cannot show this world: {e}") from e
+      if self.workspace is not None and old is not None and old is not project:
+         self.workspace.release(old)   # the files only the old world held leave the workspace
       self._show_body()
       self.start.hide()
       if not self.isVisible():
@@ -473,7 +480,7 @@ class WorldWindow(QtWidgets.QMainWindow):
       if self.project is None:
          self.setWindowTitle(self.app_title)
       else:
-         mark = " *" if self.project.dirty else ""
+         mark = " *" if self.unsaved() else ""
          self.setWindowTitle(f"{self.project.world.path.parent.name}{mark} - {self.app_title}")
       for a in self.project_actions:
          a.setEnabled(self.project is not None)
@@ -481,7 +488,7 @@ class WorldWindow(QtWidgets.QMainWindow):
       undo = doc.undo_label() if doc is not None else None
       redo = doc.redo_label() if doc is not None else None
       self.save_action.setEnabled(doc is not None and (doc.dirty or bool(doc.pending) or self.project.world.dirty))
-      self.save_all_action.setEnabled(self.project is not None and self.project.dirty)
+      self.save_all_action.setEnabled(self.project is not None and self.unsaved())
       self.undo_action.setEnabled(undo is not None)
       self.redo_action.setEnabled(redo is not None)
       self.undo_action.setText(f"Undo {undo or ''}".strip())
@@ -562,7 +569,7 @@ class WorldWindow(QtWidgets.QMainWindow):
       """!Asks about unsaved changes.
       @return True to go ahead
       """
-      if self.project is None or not self.project.dirty:
+      if self.project is None or not self.unsaved():
          return True
       b = QtWidgets.QMessageBox.StandardButton
       answer = QtWidgets.QMessageBox.question(self, "Unsaved changes", "Save all changes first?",
@@ -597,7 +604,7 @@ class WorldWindow(QtWidgets.QMainWindow):
          if not path:
             return
       try:
-         self._attach(Project.open(path))
+         self._attach(Project.open(path, self.workspace))
       except (DocumentError, OSError, ValueError) as e:
          QtWidgets.QMessageBox.warning(self.dialog_parent(), "Open world", f"{path}: {e}")
 
@@ -656,8 +663,36 @@ class WorldWindow(QtWidgets.QMainWindow):
       self._update_title()
       return True
 
+   def project_path(self) -> Path | None:
+      """!The open world's game: its reference/project.json (PanelHost, for plugin panels).
+      @return Path, or None for a world outside a game
+      """
+      return self._project_file
+
+   def extra_documents(self) -> list[Document]:
+      """!The files the panels edit beside the world's own (EditorPanel.extra_documents(): a plugin panel's file
+      that the Project did not open).
+      @return Documents, each once
+      """
+      own = set(map(id, self.project.documents())) if self.project is not None else set()
+      out = []
+      for p in self.panels:
+         for d in p.extra_documents():
+            if id(d) not in own:
+               own.add(id(d))
+               out.append(d)
+      return out
+
+   def unsaved(self) -> bool:
+      """!Whether the world or a file a panel edits has unsaved changes.
+      @return True when one has
+      """
+      if self.project is not None and self.project.dirty:
+         return True
+      return any(d.dirty for d in self.extra_documents())
+
    def save_all(self) -> bool:
-      """!Saves every changed document.
+      """!Saves every changed document: the world's, then the files the panels edit beside it.
       @return True when saved
       """
       if self.project is None:
@@ -666,6 +701,9 @@ class WorldWindow(QtWidgets.QMainWindow):
          p.stop()
       try:
          self.project.save_all()
+         for d in self.extra_documents():
+            if d.dirty:
+               d.save()
       except (DocumentError, OSError) as e:
          QtWidgets.QMessageBox.warning(self, "Save", str(e))
          return False

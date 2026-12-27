@@ -181,6 +181,34 @@ def builtin_registry() -> registry.Registry:
    return _BUILTIN
 
 
+def load_game_plugins(reg: registry.Registry, file: str | Path, previous: Iterable[str] = (),
+                      project_path: str | Path | None = None) -> tuple[list[str], Path | None]:
+   """!Loads the plugins of the game a file belongs to (any page's file: the battle data, the asset manifest, the
+   project manifest), after dropping the ones loaded before.
+   @param reg           Registry
+   @param file          the page's file, or None
+   @param previous      ids loaded before
+   @param project_path  the game's reference/project.json when the caller knows it (the Studio's open game): no
+                        search
+   @return (ids loaded, project.json Path or None)
+   """
+   reg.forget(previous)
+   if project_path is not None:
+      path, game = Path(project_path).resolve(), project.game_of(project_path)
+   elif file is not None:
+      path, game = project.find_game(file)
+   else:
+      path, game = None, None
+   if path is None:
+      return [], None
+   try:
+      folders = project.plugin_folders(path, game)
+   except (OSError, ValueError) as e:
+      reg.errors.append((str(path), str(e)))
+      return [], path
+   return load_folders(reg, folders), path
+
+
 def load_project_plugins(reg: registry.Registry, world_path: str | Path,
                          previous: Iterable[str] = ()) -> tuple[list[str], Path | None]:
    """!Loads the plugins of the project a world belongs to, after dropping

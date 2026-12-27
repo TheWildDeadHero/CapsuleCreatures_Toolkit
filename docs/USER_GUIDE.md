@@ -465,6 +465,19 @@ then fill in the fields; problems show under them, and the plugin's
 previews and file formats (Import..., Export...) sit beside them. Every
 change can be undone and is saved with the world. `capsule-studio ext` does
 the same on the command line.
+
+Plugins can add tabs to every page, not only the World page: the Assets,
+Battle (a **Plugins** group in its list of pages), Project and Audio pages
+show the game's plugin tabs too. All the pages share the game's files, so
+a change a plugin makes to the battle data shows on the Battle page at
+once, and saving one page never undoes another page's changes. Renaming a
+species, a move, an item or a party also renames it in the plugins' data,
+in the same undo step.
+
+A plugin's tab can open on its own, without the Studio: **plugin-panel
+--list GAME** lists them, and **plugin-panel TAB GAME** opens one. A tab
+that needs no world opens without one; one that needs nothing opens
+without a game at all.
 [`editor/README.md`](../editor/README.md#extensions) has the plugin format.
 
 ## Known limits
