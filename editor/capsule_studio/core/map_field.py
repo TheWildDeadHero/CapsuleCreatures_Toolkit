@@ -4,7 +4,9 @@ mechanisms their scripts use.
     world.json  "object_kinds": ["bush"], "map_tags": ["dark"],
                 "flight_points": [{"name": "park", "label": "Showcase Park", "map": "showcase", "x": 5, "y": 8,
                                    "facing": "down"}]
-    map.json    "darkness": 3, "tags": ["dark"], "escape_point": true
+                "map_kinds": ["town", "cave"],
+                "fade_rules": [{"from": "town", "to": "cave", "out": "white", "in": "white"}]
+    map.json    "darkness": 3, "tags": ["dark"], "escape_point": true, "kind": "town"
     objects     {"name": "bush", ..., "kind": "bush"}   (core.objects: the "kind" field)
 
 Object kinds and map tags are the names a battle structure's field_actions target (core.structure.field_actions);
@@ -12,10 +14,12 @@ a map's darkness is how dark it is on entering (0 lit to the world's darkest lev
 until the next map, kept across a save), what each level looks like is the world's "darkness_levels" (C8: the lit
 box's half size and the brightness outside it; the engine's defaults while it states none), its
 tags make menu actions available on it, and escape_point marks it outdoors (a warp from it to a map without
-records the escape point scripts' `escape;` returns to). Flight points are the places a flight menu lists once a
-script recorded them. Every limit and check is the engine's map compiler (object_kinds(), map_tags(),
-compile_flight_points(), map_field_rules(), MAX_DARKNESS, MAX_MAP_TAGS, MAX_OBJECT_KINDS, MAX_FLIGHT_POINTS,
-DIRECTIONS).
+records the escape point scripts' `escape;` returns to). D-36 §3.2 F2: a map's kind is one of the world's map
+kinds, and the world's fade rules pick a warp's colours by the kinds of the maps it leaves and enters (the first
+that matches; an omitted side matches any kind; black without one). Flight points are the places a flight menu
+lists once a script recorded them. Every limit and check is the engine's map compiler (object_kinds(), map_tags(),
+compile_flight_points(), map_field_rules(), map_kinds(), map_kind(), fade_rules(), MAX_DARKNESS, MAX_MAP_TAGS,
+MAX_OBJECT_KINDS, MAX_FLIGHT_POINTS, MAX_MAP_KINDS, MAX_FADE_RULES, FADE_COLORS, DIRECTIONS).
 
 Each helper is one change: call it inside one edit() of the world (or map) Document. A rename of a kind or tag
 follows the maps of the world (their objects' kinds, their tags) and, when the world is saved, the game's battle
@@ -55,6 +59,16 @@ MAP_TAGS_KEY = "tags"
 ESCAPE_KEY = "escape_point"
 ## An object's kind.
 OBJECT_KIND_KEY = "kind"
+## D-36 §3.2 F2: the world's map kinds (what the fade rules match a warp's maps by).
+MAP_KINDS_KEY = "map_kinds"
+## D-36 §3.2 F2: a map's kind (one of the world's map kinds; none when left out).
+MAP_KIND_KEY = "kind"
+## D-36 §3.2 F2: the world's fade rules ([{"from", "to", "out", "in"}]; the first that matches a warp wins).
+RULES_KEY = "fade_rules"
+## A fade rule's sides (a map kind each; left out: any kind).
+RULE_SIDES = ("from", "to")
+## A fade rule's colours (the fade out, the fade in; left out: black).
+RULE_COLORS = ("out", "in")
 ## The battle field actions' target kind of each world list (battlec/field.py TARGET_KINDS).
 TARGET_KINDS = {KINDS_KEY: "object", TAGS_KEY: "tag"}
 ## A flight point's fields, in manifest order.
@@ -186,6 +200,56 @@ def map_tags(world: Document) -> list[str]:
       return []
 
 
+def has_map_kinds() -> bool:
+   """!Whether the engine in use has map kinds and fade rules (D-36 §3.2 F2a).
+   @return True when its map compiler reads them
+   """
+   return hasattr(_mc(), "map_kinds")
+
+
+def _need_kinds() -> None:
+   """!Refuses an edit of the map kinds or the fade rules on an engine without them.
+   @return None
+   @throws DocumentError before D-36 §3.2 F2a
+   """
+   if not has_map_kinds():
+      raise DocumentError("the engine in use has no map kinds or fade rules (D-36 §3.2 F2a)")
+
+
+def max_map_kinds() -> int:
+   """!The most map kinds of a world (the engine's MAX_MAP_KINDS).
+   @return it
+   """
+   return int(_mc().MAX_MAP_KINDS)
+
+
+def max_fade_rules() -> int:
+   """!The most fade rules of a world (the engine's MAX_FADE_RULES).
+   @return it
+   """
+   return int(_mc().MAX_FADE_RULES)
+
+
+def fade_colors() -> list[str]:
+   """!A fade rule's colours (the engine's FADE_COLORS; the first is the default).
+   @return names
+   """
+   return list(_mc().FADE_COLORS)
+
+
+def map_kinds(world: Document) -> list[str]:
+   """!The world's map kinds.
+   @param world  world Document
+   @return names ([] when it states none or they do not compile)
+   """
+   if not has_map_kinds():
+      return []
+   try:
+      return _mc().map_kinds(world.data)
+   except Exception:   # the map compiler's ManifestError
+      return []
+
+
 def check(world: Document) -> str | None:
    """!What the engine's map compiler says about the world's F2 lists.
    @param world  world Document
@@ -195,6 +259,8 @@ def check(world: Document) -> str | None:
    try:
       mc.object_kinds(copy.deepcopy(world.data))
       mc.map_tags(copy.deepcopy(world.data))
+      if has_map_kinds():
+         mc.fade_rules(copy.deepcopy(world.data))
       mc.darkness_levels(copy.deepcopy(world.data))
       mc.compile_flight_points(copy.deepcopy(world.data), list((world.data.get("maps") or {}).keys()))
    except Exception as e:   # ManifestError, type errors in odd data
@@ -221,7 +287,7 @@ def _guarded(world: Document, change: Callable[[], Any]) -> Any:
 def _names_live(world: Document, key: str) -> list[str]:
    """!A name list of the world for editing (written when it states none).
    @param world  world Document
-   @param key    KINDS_KEY or TAGS_KEY
+   @param key    KINDS_KEY, TAGS_KEY or MAP_KINDS_KEY
    @return the live list
    """
    if not isinstance(world.data.get(key), list):
@@ -262,14 +328,42 @@ def tag_users(project: Project, tag: str) -> list[str]:
    return [n for n, doc in _maps(project) if tag in (doc.data.get(MAP_TAGS_KEY) or [])]
 
 
-def add_name(project: Project, key: str, name: str) -> None:
-   """!Adds an object kind or a map tag.
+def map_kind_users(project: Project, kind: str) -> list[str]:
+   """!The maps of a map kind, and the fade rules naming it.
    @param project  the world's Project
-   @param key      KINDS_KEY or TAGS_KEY
+   @param kind     the map kind
+   @return map names, then "fade rule N" strings
+   """
+   maps = [n for n, doc in _maps(project) if doc.data.get(MAP_KIND_KEY) == kind]
+   return maps + [f"fade rule {i + 1}" for i, r in enumerate(fade_rules(project.world))
+                  if kind in (r.get(s) for s in RULE_SIDES)]
+
+
+def _users(project: Project, key: str, name: str) -> list[str]:
+   """!What uses a name of a world list.
+   @param project  the world's Project
+   @param key      KINDS_KEY, TAGS_KEY or MAP_KINDS_KEY
+   @param name     the name
+   @return the users' descriptions
+   """
+   if key == MAP_KINDS_KEY:
+      return map_kind_users(project, name)
+   users = kind_users(project, name) if key == KINDS_KEY else tag_users(project, name)
+   # C8: the game's battle field actions targeting it count too
+   from .structure import field_actions   # local: core.structure imports core modules
+   return users + field_actions.world_target_users(project.world.path, TARGET_KINDS[key], name)
+
+
+def add_name(project: Project, key: str, name: str) -> None:
+   """!Adds an object kind, a map tag or a map kind.
+   @param project  the world's Project
+   @param key      KINDS_KEY, TAGS_KEY or MAP_KINDS_KEY
    @param name     the new name
    @return None
    """
    name = name.strip() if isinstance(name, str) else ""
+   if key == MAP_KINDS_KEY:
+      _need_kinds()
    if not name:
       raise DocumentError("a name is needed")
    live = _names_live(project.world, key)
@@ -279,30 +373,29 @@ def add_name(project: Project, key: str, name: str) -> None:
 
 
 def remove_name(project: Project, key: str, name: str) -> None:
-   """!Removes an object kind or a map tag (refused while a map or a battle field action uses it).
+   """!Removes an object kind, a map tag or a map kind (refused while a map, a battle field action or a fade rule
+   uses it).
    @param project  the world's Project
-   @param key      KINDS_KEY or TAGS_KEY
+   @param key      KINDS_KEY, TAGS_KEY or MAP_KINDS_KEY
    @param name     the name
    @return None
    """
    live = _names_live(project.world, key)
    if name not in live:
       raise DocumentError(f"no {name!r} in {key}")
-   users = kind_users(project, name) if key == KINDS_KEY else tag_users(project, name)
-   # C8: the game's battle field actions targeting it count too
-   from .structure import field_actions   # local: core.structure imports core modules
-   users += field_actions.world_target_users(project.world.path, TARGET_KINDS[key], name)
+   users = _users(project, key, name)
    if users:
       raise DocumentError(f"{name!r} is used by {', '.join(users)}")
    _guarded(project.world, lambda: live.remove(name))
 
 
 def rename_name(project: Project, key: str, old: str, new: str) -> list[str]:
-   """!Renames an object kind or a map tag; the maps using it follow (one undo step with the world's). C8: the
-   game's battle field actions targeting it follow when the world is saved (core.world.Project's saves:
-   follow_saved_renames()), so the battle data on disk always names what the world on disk names.
+   """!Renames an object kind, a map tag or a map kind; the maps using it follow (one undo step with the world's),
+   and so do the world's fade rules naming a map kind. C8: the game's battle field actions targeting a kind or a
+   tag follow when the world is saved (core.world.Project's saves: follow_saved_renames()), so the battle data on
+   disk always names what the world on disk names.
    @param project  the world's Project
-   @param key      KINDS_KEY or TAGS_KEY
+   @param key      KINDS_KEY, TAGS_KEY or MAP_KINDS_KEY
    @param old      the name
    @param new      the new name
    @return the maps changed
@@ -313,10 +406,25 @@ def rename_name(project: Project, key: str, old: str, new: str) -> list[str]:
       raise DocumentError(f"no {old!r} in {key}")
    if not new or (new != old and new in live):
       raise DocumentError(f"{new!r} is empty or taken")
-   _guarded(project.world, lambda: live.__setitem__(live.index(old), new))
+
+   def change() -> None:
+      """!The world's list, and its fade rules naming a map kind."""
+      live[live.index(old)] = new
+      rules = project.world.data.get(RULES_KEY)
+      if key == MAP_KINDS_KEY and isinstance(rules, list):
+         for rule in (r for r in rules if isinstance(r, dict)):
+            for side in RULE_SIDES:
+               if rule.get(side) == old:
+                  rule[side] = new
+   _guarded(project.world, change)
    changed = []
    for name, doc in _maps(project):
-      if key == KINDS_KEY:
+      if key == MAP_KINDS_KEY:
+         if doc.data.get(MAP_KIND_KEY) == old:
+            with doc.edit("Rename map kind"):
+               doc.data[MAP_KIND_KEY] = new
+            changed.append(name)
+      elif key == KINDS_KEY:
          hits = [o for o in doc.data.get("objects") or [] if isinstance(o, dict) and o.get(OBJECT_KIND_KEY) == old]
          if hits:
             with doc.edit("Rename object kind"):
@@ -519,6 +627,139 @@ def set_escape_point(map_doc: Document, world: Document, on: bool) -> None:
    _map_guarded(map_doc, world, change)
 
 
+def map_kind(map_doc: Document) -> str | None:
+   """!A map's kind (D-36 §3.2 F2).
+   @param map_doc  map Document
+   @return its name, or None without one
+   """
+   raw = map_doc.data.get(MAP_KIND_KEY)
+   return raw if isinstance(raw, str) else None
+
+
+def set_map_kind(map_doc: Document, world: Document, kind: str | None) -> None:
+   """!Sets a map's kind (none: the key goes); refused with the engine's message for a kind the world lacks.
+   @param map_doc  map Document
+   @param world    its world Document
+   @param kind     a name of map_kinds(), or None
+   @return None
+   """
+   _need_kinds()
+   if kind:
+      map_doc.data[MAP_KIND_KEY] = kind
+   else:
+      map_doc.data.pop(MAP_KIND_KEY, None)
+   try:
+      _mc().map_kind(map_doc.data, map_kinds(world), WHERE)
+   except Exception as e:   # ManifestError
+      raise DocumentError(str(e)) from None
+
+
+# -- the world's fade rules (D-36 §3.2 F2) ---------------------------------------------------------------------------
+
+def fade_rules(world: Document) -> list[JsonDict]:
+   """!The world's fade rules as the page shows them.
+   @param world  world Document
+   @return copies, in order ([] when it states none)
+   """
+   raw = world.data.get(RULES_KEY)
+   return [dict(r) for r in raw if isinstance(r, dict)] if isinstance(raw, list) else []
+
+
+def _rules_live(world: Document) -> list[JsonDict]:
+   """!The world's fade rules for editing (written when it states none).
+   @param world  world Document
+   @return the live list
+   """
+   if not isinstance(world.data.get(RULES_KEY), list):
+      world.data[RULES_KEY] = []
+   return world.data[RULES_KEY]
+
+
+def _tidy_rules(world: Document) -> None:
+   """!Drops an empty rule list (no rules: every warp's fade is black).
+   @param world  world Document
+   @return None
+   """
+   if world.data.get(RULES_KEY) == []:
+      del world.data[RULES_KEY]
+
+
+def _rule(world: Document, index: int) -> JsonDict:
+   """!One fade rule for editing.
+   @param world  world Document
+   @param index  its place (0 first)
+   @return the live rule
+   """
+   _need_kinds()
+   live = _rules_live(world)
+   if not 0 <= index < len(live) or not isinstance(live[index], dict):
+      raise DocumentError(f"no fade rule {index + 1}")
+   return live[index]
+
+
+def add_fade_rule(world: Document) -> int:
+   """!Adds a fade rule at the end: any kind to any kind, white out and in (a black rule would change nothing).
+   @param world  world Document
+   @return its place
+   """
+   _need_kinds()
+   live = _rules_live(world)
+   if len(live) >= max_fade_rules():
+      raise DocumentError(f"a world has at most {max_fade_rules()} fade rules")
+   white = fade_colors()[-1]
+   _guarded(world, lambda: live.append({RULE_COLORS[0]: white, RULE_COLORS[1]: white}))
+   return len(live) - 1
+
+
+def set_fade_rule(world: Document, index: int, key: str, value: str | None) -> None:
+   """!Sets one side or colour of a fade rule.
+   @param world  world Document
+   @param index  its place
+   @param key    a side of RULE_SIDES (a map kind, None for any) or a colour of RULE_COLORS (None: black)
+   @param value  the value
+   @return None
+   """
+   if key not in RULE_SIDES + RULE_COLORS:
+      raise DocumentError(f"a fade rule has no {key!r}")
+   rule = _rule(world, index)   # refused before F2a
+   default = None if key in RULE_SIDES else fade_colors()[0]
+
+   def change() -> None:
+      """!Writes it (a default value is left out)."""
+      if value is None or value == default:
+         rule.pop(key, None)
+      else:
+         rule[key] = value
+   _guarded(world, change)
+
+
+def remove_fade_rule(world: Document, index: int) -> None:
+   """!Removes a fade rule.
+   @param world  world Document
+   @param index  its place
+   @return None
+   """
+   _rule(world, index)
+   _guarded(world, lambda: _rules_live(world).pop(index))
+   _tidy_rules(world)
+
+
+def move_fade_rule(world: Document, index: int, step: int) -> int:
+   """!Moves a fade rule one place up or down (the first that matches wins, so order matters).
+   @param world  world Document
+   @param index  its place
+   @param step   -1 up, 1 down
+   @return its new place (the same at either end)
+   """
+   _rule(world, index)
+   live = _rules_live(world)
+   other = index + step
+   if not 0 <= other < len(live):
+      return index
+   live[index], live[other] = live[other], live[index]
+   return other
+
+
 # -- flight points ---------------------------------------------------------------------------------------------------
 
 def flight_points(world: Document) -> list[JsonDict]:
@@ -635,11 +876,18 @@ def lines(project: Project) -> list[str]:
    levels = ", ".join(f"{k + 1}: lit {lv['lit']} brightness {lv['brightness']}"
                       for k, lv in enumerate(darkness_levels(w)))
    out.append(f"darkness levels{' (defaults)' if levels_default(w) else ''}: {levels or 'none'}")
+   if has_map_kinds():
+      out.append(f"map kinds: {', '.join(map_kinds(w)) or 'none'}")
+   for i, r in enumerate(fade_rules(w) if has_map_kinds() else []):
+      colors = [r.get(c, fade_colors()[0]) for c in RULE_COLORS]
+      out.append(f"fade rule {i + 1}: {r.get(RULE_SIDES[0], 'any')} -> {r.get(RULE_SIDES[1], 'any')}, "
+                 f"out {colors[0]}, in {colors[1]}")
    for f in flight_points(w):
       out.append(f"flight point {f['name']} ({f['label']}): {f['map']} {f['x']},{f['y']} facing {f['facing']}")
    for name, doc in _maps(project):
       darkness, tags, escape = map_rules(doc, w)
-      if darkness or tags or escape:
+      kind = map_kind(doc)
+      if darkness or tags or escape or kind:
          out.append(f"map {name}: darkness {darkness}, tags {', '.join(tags) or 'none'}"
-                    f"{', escape point' if escape else ''}")
+                    f"{', escape point' if escape else ''}{f', kind {kind}' if kind else ''}")
    return out

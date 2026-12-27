@@ -30,13 +30,21 @@ loads; ctx is an ExtensionContext. Registration points:
     Export, `capsule-studio ext export` / `ext import`).
   - previews (plugin API 3): a Preview that shows a record's connector data
     as text beside the Plugin data inspector (`capsule-studio ext preview`).
+  - the Bestiary page (plugin API 3; core.bestiary, the game's
+    capsule.bestiary/1): bestiary tabs (a widget the page shows after its
+    own tabs, built with the page), bestiary importers (a BestiaryImporter:
+    the page's Import... menu and `capsule-studio bestiary PROJECT import
+    ID FILE`, run as one undo step of the bestiary, refused when the
+    result stops compiling) and bestiary validators (findings over a
+    bestiary, shown by the page's Problems and `bestiary PROJECT check`).
 
 A plugin's connector (plugin API 3, the engine's tools/connectors.py)
 declares typed data blocks at attach points; the Studio builds the Plugin
 data inspector from those declarations and runs the connector's checks
-live (core.plugin_data). Plugin API 2 adds battle templates to API 1 and
-API 3 adds connectors, designer systems, formats and previews; a plugin
-written for an older API loads unchanged (loader: MIN_API to API).
+live (core.plugin_data). Plugin API 2 adds battle templates to API 1; API 3
+adds connectors, designer systems, formats, previews and the Bestiary
+page's points. A plugin written for an older API loads unchanged (loader:
+MIN_API to API).
 
 Map tools and overlays receive a view.MapView: the project, the map and
 edit(), which runs a change as a document command (undo, redo, dirty
@@ -56,13 +64,14 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
    from PySide6 import QtWidgets
 
+   from ..core.bestiary import Bestiary
    from ..core.world import Project
    from ..ui.panel import EditorPanel
    from .manifest import PluginInfo
    from .view import MapView
 
 ## Plugin API number this studio implements (plugin.json "api"; 2: battle templates; 3: connectors, designer
-## systems, formats and previews).
+## systems, formats, previews and the Bestiary page's tabs, importers and validators).
 API = 3
 ## Oldest plugin API with connectors (plugin.json "connector").
 CONNECTOR_API = 3
@@ -87,6 +96,10 @@ OverlayCell = Callable[[int, int, int | None], tuple[Rgba | None, str | None]]
 HoverText = Callable[["MapView", int, int, int | None], str | None]
 ## A validator: callable(project, map name or None) -> Diagnostics (or None for none).
 Validator = Callable[["Project", str | None], "Iterable[Diagnostic] | None"]
+## A bestiary validator: callable(core.bestiary.Bestiary) -> Diagnostics (or None for none).
+BestiaryValidator = Callable[["Bestiary"], "Iterable[Diagnostic] | None"]
+## A bestiary tab's factory: callable(the Bestiary page) -> QWidget (import Qt inside it).
+BestiaryTabFactory = Callable[[Any], "QtWidgets.QWidget"]
 
 
 class RegistrationError(Exception):
@@ -205,6 +218,34 @@ class Preview:
       raise NotImplementedError
 
 
+class BestiaryImporter:
+   """!Fills a bestiary from another file (plugin API 3). Subclass and set the class attributes.
+
+   run() changes the manifest it is given (the bestiary Document's data, inside the undo step the page or the
+   command opened); the step is refused, and the manifest put back, when the bestiary compiled before and does not
+   after it. Change the data directly (core.bestiary's own helpers open steps of their own).
+   """
+
+   ## Unique id (plugin-prefixed by the registry: "plugin/id").
+   id = "importer"
+   ## Menu text and undo label.
+   title = "Import"
+   ## What it reads (a sentence for the menu's tooltip and `bestiary PROJECT import --list`).
+   description = ""
+   ## File dialog filter of what it reads.
+   file_filter = "All files (*)"
+
+   def run(self, bestiary: Bestiary, data: dict[str, Any], source: Path, options: list[str]) -> list[str] | None:
+      """!Imports.
+      @param bestiary  core.bestiary.Bestiary (read the world's maps, species and so on through it)
+      @param data      the bestiary manifest to change
+      @param source    the file chosen
+      @param options   the importer's own options ("key=value", from the command line)
+      @return report lines, or None
+      """
+      raise NotImplementedError
+
+
 @dataclass
 class DesignerSystemSpec:
    """!A registered manifest designer system (plugin API 3)."""
@@ -216,6 +257,19 @@ class DesignerSystemSpec:
    title: str
    ## callable() -> the system (the designer's DesignerSystem; it is imported by the designer, never here).
    factory: Callable[[], Any]
+
+
+@dataclass
+class BestiaryTabSpec:
+   """!A registered tab of the Bestiary page."""
+   ## Plugin id.
+   plugin: str
+   ## Tab id (unique).
+   tab_id: str
+   ## Tab title.
+   title: str
+   ## callable(the Bestiary page) -> QWidget; its refresh(), when it has one, runs after every change.
+   factory: BestiaryTabFactory
 
 
 @dataclass
@@ -282,7 +336,7 @@ class Registry:
    def add(self, kind: str, plugin: str, obj: Any) -> None:
       """!Records a contribution.
       @param kind    "panel", "tool", "overlay", "hover", "command", "validator", "template", "designer", "format",
-                     "preview"
+                     "preview", "bestiary_tab", "bestiary_importer", "bestiary_validator"
       @param plugin  plugin id
       @param obj     the contribution
       @return None
@@ -388,6 +442,45 @@ class Registry:
       found = exact or short
       return found[0] if len(found) == 1 else None
 
+   def bestiary_tabs(self) -> list[BestiaryTabSpec]:
+      """!Registered tabs of the Bestiary page (plugin API 3).
+      @return list of BestiaryTabSpec, in load order
+      """
+      return self._of("bestiary_tab")
+
+   def bestiary_importers(self) -> list[BestiaryImporter]:
+      """!Registered bestiary importers (plugin API 3).
+      @return list of BestiaryImporter, in load order
+      """
+      return self._of("bestiary_importer")
+
+   def bestiary_importer(self, importer_id: str) -> BestiaryImporter | None:
+      """!A registered bestiary importer.
+      @param importer_id  its id ("plugin/id"; a bare id matches when one importer has it)
+      @return BestiaryImporter, or None
+      """
+      found = [i for i in self.bestiary_importers() if i.id == importer_id or i.id.split("/", 1)[-1] == importer_id]
+      return found[0] if len(found) == 1 else None
+
+   def validate_bestiary(self, bestiary: Bestiary) -> list[Diagnostic]:
+      """!Runs every bestiary validator (plugin API 3).
+      @param bestiary  core.bestiary.Bestiary
+      @return list of Diagnostic (a validator that raises reports one error)
+      """
+      out: list[Diagnostic] = []
+      items = self._items   # a local alias (Doxygen 1.12 reads the loop's member as a new one)
+      for k, pid, fn in items:
+         if k != "bestiary_validator":
+            continue
+         try:
+            found = list(fn(bestiary) or [])
+         except Exception as e:   # a broken validator must not break the editor
+            found = [Diagnostic("error", f"bestiary validator failed: {e}")]
+         for d in found:
+            d.plugin = pid
+         out.extend(found)
+      return out
+
    def battle_templates(self) -> list[tuple[str, Path]]:
       """!Registered battle template folders.
       @return [(plugin id, template folder)] in load order
@@ -437,9 +530,9 @@ class ExtensionContext:
       ## The studio's calendar version.
       self.studio_version = studio_version
 
-   def _ident(self, obj: MapTool | MapOverlay | FileFormat | Preview, kind: str) -> None:
+   def _ident(self, obj: MapTool | MapOverlay | FileFormat | Preview | BestiaryImporter, kind: str) -> None:
       """!Checks and prefixes a contribution id.
-      @param obj   MapTool, MapOverlay, FileFormat or Preview
+      @param obj   MapTool, MapOverlay, FileFormat, Preview or BestiaryImporter
       @param kind  for messages
       @return None
       """
@@ -584,3 +677,36 @@ class ExtensionContext:
       self._ident(preview, "preview")
       preview.plugin = preview.plugin or self.plugin.id
       self._r.add("preview", self.plugin.id, preview)
+
+   def add_bestiary_tab(self, tab_id: str, title: str, factory: BestiaryTabFactory) -> None:
+      """!Registers a tab of the Bestiary page (plugin API 3), shown after the page's own tabs wherever the page is
+      (the bestiary editor, the Studio's World page).
+      @param tab_id   id (unique)
+      @param title    tab title
+      @param factory  callable(page) -> QWidget (import Qt inside it); the page gives bestiary(), run_change(label,
+                      fn) and changed(); the widget's refresh(), when it has one, runs after every change
+      @return None
+      """
+      if any(t.tab_id == tab_id for t in self._r.bestiary_tabs()):
+         raise RegistrationError(f"plugin {self.plugin.id}: bestiary tab id {tab_id!r} is taken")
+      self._r.add("bestiary_tab", self.plugin.id, BestiaryTabSpec(self.plugin.id, tab_id, title, factory))
+
+   def add_bestiary_importer(self, importer: BestiaryImporter) -> None:
+      """!Registers a bestiary importer (plugin API 3): the Bestiary page's Import menu and `capsule-studio bestiary
+      PROJECT import ID FILE`.
+      @param importer  BestiaryImporter
+      @return None
+      """
+      if not isinstance(importer, BestiaryImporter):
+         raise RegistrationError(f"plugin {self.plugin.id}: bestiary importers subclass registry.BestiaryImporter")
+      self._ident(importer, "bestiary importer")
+      if any(i.id == importer.id for i in self._r.bestiary_importers()):
+         raise RegistrationError(f"plugin {self.plugin.id}: bestiary importer {importer.id!r} is registered already")
+      self._r.add("bestiary_importer", self.plugin.id, importer)
+
+   def add_bestiary_validator(self, fn: BestiaryValidator) -> None:
+      """!Registers a bestiary validator (plugin API 3): the Bestiary page's Problems and `bestiary PROJECT check`.
+      @param fn  callable(core.bestiary.Bestiary) -> iterable of Diagnostic
+      @return None
+      """
+      self._r.add("bestiary_validator", self.plugin.id, fn)

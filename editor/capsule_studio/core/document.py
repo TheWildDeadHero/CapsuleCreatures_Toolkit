@@ -101,6 +101,12 @@ EMPTY = {
    # [S8] An affine sprite animation file (engine BF, D-38: capsule/screen/affine.h; a file of the studio,
    # core.anim_affine, exported as C++).
    "capsule.affine-anims/1": {"schema": "capsule.affine-anims/1", "anims": []},
+   # D-36 §3.2 F1: a game's field profile, the order of the overworld runner's frame (engine tools/field_compiler.py;
+   # core.field_profile, the project window's Field frame panel). A new one starts from the engine's default.
+   "capsule.field/1": {"schema": "capsule.field/1", "frame": []},
+   # A game's bestiary (the engine's tools/bestiary_compiler.py; core.bestiary, the Bestiary page): its entries,
+   # dexes, parameters, areas, functions and values (core.bestiary.create() writes a new one).
+   "capsule.bestiary/1": {"schema": "capsule.bestiary/1", "entries": []},
 }
 ## Undo steps kept.
 HISTORY_LIMIT = 200

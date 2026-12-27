@@ -76,6 +76,7 @@ TOOLS = {
    "battle-structure": ("capsule_studio.ui.battle_structure_app", ["core", "ui"]),
    "battle-logic": ("capsule_studio.ui.battle_logic_app", ["core", "ui"]),
    "encounter-editor": ("capsule_studio.ui.encounter_app", ["core", "ui"]),
+   "bestiary-editor": ("capsule_studio.ui.bestiary_app", ["core", "ui"]),
    "script-editor": ("capsule_studio.ui.script_app", ["core", "ui"]),
    "project-settings": ("capsule_studio.ui.project_app", ["core", "ui"]),
    "event-editor": ("capsule_studio.ui.event_app", ["core", "ui"]),

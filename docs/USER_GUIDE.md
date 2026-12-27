@@ -196,10 +196,11 @@ The map editor and the world tools, on the game's world:
 | Tileset | the tilesets: sheet images (PNG, BMP, GIF, JPEG), metatiles made in the metatile maker or from sheet blocks, animations |
 | Levels | the world's 16 elevation levels: which levels meet, what arriving does, sprite priority |
 | Movement modes | how the walker moves: walking and running speeds, what each mode may enter (on foot, swimming, ...) |
-| Field | object kinds, map tags, flight points, darkness and escape points |
+| Field | object kinds, map tags, map kinds, flight points, darkness and escape points, each map's kind, and the fade rules (which warps fade white, by the kinds of the maps they leave and enter; the first rule that matches wins) |
 | Behaviors | the terrain classes cells use: solid, passable, slide, ledge, push, walls |
 | Doors and draw order | door animations bound to metatiles, and which objects draw in front |
 | Interactions | what pressing A while facing a cell does when no object or sign answers: rules that start a script |
+| Bestiary | the game's bestiary: entries with one column per parameter, dexes (each its own numbering), the parameters the game declares, areas (groups of the world's maps) and each entry's habitat, computed from the encounter tables, with its overrides (**New bestiary...** for a game without one) |
 | Encounters | encounter tables per map and slot, methods, conditions, the world's battle data (**Battle data...**) |
 | Events | warps, triggers, signs and step hooks, and warp transitions |
 | Locations | locations, their name banners and previews |
@@ -293,8 +294,28 @@ game's own words, so a Starter game says Rivals and Talents.
 
 The project settings: **Build settings** (the engine settings compiled
 into this game: VRAM upload queue sizes, ROM wait states, the screen arena),
-**GBA memory** (a build folder's memory report, from a GBA build) and
-**Code page** (which 8-bit code each character of the game's language gets).
+**GBA memory** (a build folder's memory report, from a GBA build),
+**Build usage** (which engine modules and script ops the game uses, the bytes
+each module takes on the GBA, and the game's exclusion manifest: tick what
+the build says the game can leave out, then **Save**; the next build checks
+it and does not compile what it excludes), **Code page** (which 8-bit
+code each character of the game's language gets) and **Field frame** (the
+order of the overworld's frame: the engine's stages, the game's own hooks,
+and choices; a game without its own profile sees the engine's default and
+can take a copy with **Give the game its own profile**; the build's check
+of the profile shows under the pages). Its **Fade** page picks the style of
+the warps' fades and the script fade op (the runner's own, a linear fade of
+N frames, or a stepped palette fade: its step, how long it holds the last
+step, and its switches), and its **Warp** page the warp's phases: how the
+walker enters and leaves a door, the game's hooks as the screen covers,
+while it stays covered and once it shows (named bare, separated by commas),
+the covered frames and a hook on any of them, the game's own load, a slow
+fade-in while a condition holds, the game's own exit, and whether the field
+runs in every phase. Empty fields keep the runner's own warp. Its **Steps**
+page lists the checks the runner makes after the field moved, in order (the
+first that takes the frame wins; the field's event is handled where `event`
+stands), the behaviour kinds a step does not count on, and the hooks around
+the field's scripts.
 
 ### Audio
 
@@ -312,7 +333,7 @@ Each page is also a window of its own, opened on one file:
 | Launcher | Opens | Same as |
 |---|---|---|
 | `map-editor` | `world.json` | the World page's Map and Tileset tabs |
-| `encounter-editor`, `event-editor`, `object-editor`, `location-editor` | `world.json` | one World tab each |
+| `encounter-editor`, `event-editor`, `object-editor`, `location-editor`, `bestiary-editor` | `world.json` (the bestiary editor also a game's `reference/project.json`) | one World tab each |
 | `scene-editor` | `assets.json` | the Assets page |
 | `script-editor` | `scripts.json` | the Scripts page |
 | `battle-editor` | `battle.json` | the Battle page (`battle-structure` and `battle-logic` open it on those groups) |
@@ -428,12 +449,13 @@ standalone toolkit clone. A prebuilt download uses its own copy unless
 A game can extend the Studio without changing the toolkit. An extension
 (a plugin) is a folder with a `plugin.json` and a pure-Python package whose
 `register(ctx)` adds panels (tabs on the World page or a world tool), map
-tools, map overlays, hover text, command-line commands, validators or
-battle templates, and (plugin API 3) systems of the manifest designer, file
-formats and previews. A game lists its plugins in `reference/project.json`
+tools, map overlays, hover text, command-line commands, validators,
+battle templates, tabs, importers and validators of the Bestiary page, and
+(plugin API 3) systems of the manifest designer, file formats and previews.
+A game lists its plugins in `reference/project.json`
 (`"plugins": ["plugins/day_cycle"]`), and opening the game loads them. The
-Studio's own world tools (encounters, events, objects, locations, override
-sets) are extensions too, loaded the same way. Plugins with native code are refused.
+Studio's own world tools (bestiary, encounters, events, objects, locations,
+override sets) are extensions too, loaded the same way. Plugins with native code are refused.
 
 A plugin can also bring a **connector**: its own data on the game's records
 (a mood on an opponent's party, a value on a map cell), which the game's

@@ -357,7 +357,8 @@ class PanesTests(unittest.TestCase):
       return {k: str(v) for k, v in project.game_files(project.open_project(self.manifest)).items()}
 
    def editor_windows(self) -> dict[str, Callable[[], QtWidgets.QMainWindow]]:
-      """!The standalone editors: map, object, event, location, encounter, battle, project, assets, scripts, audio.
+      """!The standalone editors: map, object, event, location, encounter, bestiary, battle, project, assets, scripts,
+      audio.
       @return {label: callable returning the window}
       """
       from capsule_studio.ui.audio_shell import AudioWindow
@@ -373,6 +374,7 @@ class PanesTests(unittest.TestCase):
          "event editor": lambda: WorldWindow([], f["maps"], "event-editor", "Event Editor"),
          "location editor": lambda: WorldWindow([], f["maps"], "location-editor", "Location Editor"),
          "encounter editor": lambda: WorldWindow([], f["maps"], "encounter-editor", "Encounter Editor"),
+         "bestiary editor": lambda: WorldWindow([], f["maps"], "bestiary-editor", "Bestiary Editor"),
          "battle editor": lambda: BattleWindow(None, f["battle"]),
          "project editor": lambda: ProjectWindow(str(self.manifest)),
          "asset editor": lambda: EditorWindow(None, f["assets"]),

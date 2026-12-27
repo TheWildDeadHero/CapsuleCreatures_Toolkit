@@ -486,10 +486,10 @@ class PluginHostTests(unittest.TestCase):
       # tool runs standalone and in the Studio.
       self.assertEqual([s.panel_id for s in reg.panels("map-editor")], ["overrides"])
       for host, panel in (("event-editor", "events"), ("object-editor", "objects"),
-                          ("location-editor", "locations")):
+                          ("location-editor", "locations"), ("bestiary-editor", "bestiary")):
          self.assertEqual([s.panel_id for s in reg.panels(host)], [panel])
       self.assertEqual([s.panel_id for s in reg.panels(registry.STUDIO_HOSTS)],
-                       ["encounters", "events", "locations", "objects", "overrides"])
+                       ["bestiary", "encounters", "events", "locations", "objects", "overrides"])
       self.assertIn("studio.encounters/area", [t.id for t in reg.map_tools()])
       self.assertIn("studio.encounters/slots", [o.id for o in reg.map_overlays()])
 

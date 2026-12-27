@@ -5,6 +5,57 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
 
 ## Unreleased
 
+- The Field frame's Warp page names the hook told each warp a script or a
+  warp slot starts (where a game plays its warp music and sounds). Needs an
+  engine with D-36 §3.2 F4b; with an older one it stays read only.
+- **Bestiary** (the engine's bestiary module): a World page tab and the
+  `bestiary-editor` tool for a game's bestiary (`capsule.bestiary/1`, named
+  by `reference/project.json` `"bestiary"`): **Entries** (one column per
+  parameter, each edited with its kind's field), **Dexes** (any number, each
+  its own order), **Parameters** (the fields the game declares, with their
+  storage and defaults), **Areas** (groups of the world's maps; maps with
+  encounter tables in no area are marked) and **Habitat** (what the world's
+  encounter tables give per area, the entry's overrides, the result).
+  **New bestiary...** makes one for a game. Every change is checked with the
+  engine's bestiary compiler and refused when it would stop compiling; a
+  species renamed in the battle data follows. `capsule-studio bestiary GAME
+  ...` does everything the page does.
+- **Plugin API 3**: plugins can add tabs, importers and validators to the
+  Bestiary page (`ctx.add_bestiary_tab()`, `ctx.add_bestiary_importer()`,
+  `ctx.add_bestiary_validator()`); `examples/plugins/bestiary_sample` shows
+  all three. Plugins written for API 1 and 2 load as before.
+- The reference rules are found in the workspace folder without
+  `CAPSULE_REFERENCE`: a toolkit in a second work copy (`CapsuleCreatures-work2`)
+  uses `CapsuleCreatures_PocketProject-work2/rules` first, then
+  `CapsuleCreatures_PocketProject-work/rules`, then
+  `CapsuleCreatures_PocketProject/rules`.
+- The Field frame edits a profile's **parts**: lists of items the frame runs
+  with a part item, and which the game's screens can run on their own (the
+  Edit chooser, New part, Remove part, Run part). It also names the
+  **intent hook** (the walker's input the field takes), and the Steps page
+  names the scripts' **stop** condition (a game native ending a script).
+  Needs an engine with D-36 §3.2 F4a; with an older one these stay read only.
+- A **Steps** page in the Field frame: the step events in order (a spotter,
+  an on-frame trigger, a finished step's hook, a check such as an encounter
+  check, the field's event or the game's own, the expiry messages and the
+  triggers), the behaviour kinds a step does not count on, and the field
+  scripts' start and end hooks and the spotters' sight. The Warp page gains
+  **The field runs in every phase**.
+- **Fade** and **Warp** pages in the Field frame: the style of the warps'
+  fades and of the script fade op (the runner's own, a linear fade of N
+  frames, or a stepped palette fade with its step, hold and switches), and
+  the warp's phases (how the walker enters and leaves a door, the game's
+  hooks as the screen covers, while it stays covered and once it shows, the
+  covered frames, the game's own load, a slow fade-in and the game's own
+  exit). **Map kinds** and **fade rules** on the World page's Field tab: a
+  map's kind, and which warps fade white by the kinds of the maps they leave
+  and enter (a rename of a kind follows the maps and the rules); the
+  `map-field` command does the same (`map-kind`, `rule`, `map MAP kind`).
+- **Field frame** in the project settings: the order of the overworld's
+  frame (the engine's field profile, `capsule.field/1`) as a tree to edit
+  with undo: stages, the game's own hooks, choices and their conditions,
+  checked as the build checks it; a game without one starts from the
+  engine's default.
 - **Plugin data and plugin API 3**: plugins with a connector load (through
   the engine's `tools/connectors.py`); while a game has one, the World page
   and the map editor show a **Plugin data** tab, an inspector built from the

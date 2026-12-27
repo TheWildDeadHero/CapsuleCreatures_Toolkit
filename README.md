@@ -36,6 +36,7 @@ battle-editor       starts the battle editor (battle-editor.cmd on Windows)
 battle-structure    starts the battle editor on its Structure pages (battle-structure.cmd on Windows)
 battle-logic        starts the battle editor on its Logic pages (battle-logic.cmd on Windows)
 encounter-editor    starts the encounter editor (encounter-editor.cmd on Windows)
+bestiary-editor     starts the bestiary editor (bestiary-editor.cmd on Windows)
 event-editor        starts the event editor (event-editor.cmd on Windows)
 object-editor       starts the object editor (object-editor.cmd on Windows)
 location-editor     starts the location editor (location-editor.cmd on Windows)
@@ -99,6 +100,7 @@ and the panel in `capsule_studio/ui/editors/`.
 ./battle-editor path/to/battle.json         # Windows: battle-editor.cmd
 ./battle-structure path/to/battle.json      # the same, Structure pages first
 ./encounter-editor path/to/world.json       # Windows: encounter-editor.cmd
+./bestiary-editor path/to/world.json        # Windows: bestiary-editor.cmd
 ./event-editor path/to/world.json           # Windows: event-editor.cmd
 ./object-editor path/to/world.json          # Windows: object-editor.cmd
 ./location-editor path/to/world.json        # Windows: location-editor.cmd

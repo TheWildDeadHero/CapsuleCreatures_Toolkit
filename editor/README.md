@@ -18,6 +18,9 @@ Each editor also runs by itself, from its own launcher:
   - the **object editor** (`./object-editor`): characters, spotters and pickups;
   - the **location editor** (`./location-editor`): locations, name banners,
     previews and the world's warp transition;
+  - the **bestiary editor** (`./bestiary-editor`): the game's bestiary
+    (`capsule.bestiary/1`): entries, dexes, parameters, areas and the
+    habitat computed from the world's encounter tables;
 - the **battle editor** (`./battle-editor`; `./battle-structure` and
   `./battle-logic` open it on those pages) edits battle data
   (`capsule.battle/1`), its ruleset (`capsule.ruleset/2`) and the structure
@@ -223,7 +226,12 @@ condition records and no logic), the engine's samples (**Starter**, the
 engine's `samples/starter`: nine stats with HP, MP and EP pools, effect
 odds by Intelligence, nine types, creatures, rivals and shape art), the
 reference rules' `templates/` (a private reference-ruleset repository, not
-part of this release, named by `CAPSULE_REFERENCE`)
+part of this release: the folder `CAPSULE_REFERENCE` names, else, in the
+workspace folder, the `rules/` of the PocketProject copy whose suffix
+matches the umbrella copy the toolkit is in (`CapsuleCreatures-work2` finds
+`CapsuleCreatures_PocketProject-work2` first), then of
+`CapsuleCreatures_PocketProject-work`, then of
+`CapsuleCreatures_PocketProject`)
 and plugins (`ctx.add_battle_template()`). Every JSON manifest copied
 records the template it came from (`editor.template {id, version}`, which
 the compilers ignore), so a newer template version can be compared later.
@@ -620,6 +628,66 @@ In the Map tab the extension adds:
 
 The attribute layer also has the **Encounter slot** attribute (paint,
 fill, pick and overlay like the other attributes).
+
+## Bestiary editor
+
+```
+./bestiary-editor path/to/world.json        # or the game's reference/project.json; Windows: bestiary-editor.cmd
+```
+
+A game's bestiary (the engine's bestiary module; `capsule.bestiary/1`, see
+the engine's `docs/DATA_FORMATS.md` "Bestiary") is project data: the game's
+`reference/project.json` names it (`"bestiary": "data/bestiary.json"`), and
+it reads the project's world (the maps its areas group, the encounter
+tables its habitat comes from) and battle data (the species its entries
+name; the project's `battle`, else the world's). It is shown by one panel,
+**Bestiary**: the bestiary editor on its own (opened on the game's world, or
+on its `project.json`), and a tab of the Studio's World page. A game without
+a bestiary gets **New bestiary...** there (an entry per species of the
+battle data, one dex of every entry, the habitat function; `project.json`
+names it, both are written by Save all). Its tabs:
+
+- **Entries**: one row per entry (numbered 1 to N in their order, the
+  dex's seen and caught numbering), its key, its species and one column per
+  parameter. Double-click a cell to edit it with its kind's field: a spin
+  box with the parameter's range (number), a line edit with its length cap
+  (text), a combo box of its choices, check boxes of its flags, species and
+  area pickers, a line edit for a list (`1, 2, 3`; a list of flags:
+  `a+b, c`). A value in brackets is the parameter's default; save
+  parameters are play's (read only). Add entry, Remove (its values and dex
+  places go), Up / Down, **Fill from species** (an entry for every species
+  no entry has), Clear value. Renaming an entry's key renames it in the
+  dexes and the values.
+- **Dexes**: any number of named dexes, each its own numbering: a dex of
+  every entry in the bestiary's order, or its own ordered list (Up, Down,
+  Add to dex, Take out).
+- **Parameters**: the fields every entry has, as the game declares them:
+  number (bits, lowest, highest), text (most characters), choice, flags,
+  species, area, list (item kind, most items), each with its storage (ROM,
+  or the save for values play changes) and default. A rename follows every
+  value; a kind or setting the existing values do not fit is refused unless
+  **Drop every entry's value of it** is ticked.
+- **Areas**: named groups of the world's maps (a region map's sections),
+  ticked in a list of the world's maps; a map with encounter tables in no
+  area is marked `!` (its species are left out of every habitat, which the
+  compiler warns about). A rename follows the area parameters' values and
+  the habitat overrides; removing an area a value names is refused.
+- **Habitat**: for the chosen entry, every area with what the world's
+  encounter tables give there (the methods it appears by and the conditions
+  every appearance requires), its **override** (add: gifts, events,
+  roaming; take out) and whether the area is in the result; **Hidden**
+  (the game shows the habitat as unknown); the result and its maps.
+
+Then come the tabs the game's plugins add, and **Import** lists the
+importers they register (plugin API 3, see Extensions). Under the tabs: the
+compiler's message and warnings and the plugins' findings. Every change is
+checked with the engine's `tools/bestiary_compiler.py` (the one authority):
+data that compiled and would not after the change is refused with the
+compiler's message and stays as it was. Each change is one Undo step; the
+bestiary is saved with the world's files. A species renamed in the battle
+data follows into the bestiary (saved with the battle data); a species the
+bestiary names cannot be removed. Every action is a `capsule-studio
+bestiary PROJECT ...` command (Command line).
 
 ## Battle editor
 
@@ -1067,6 +1135,37 @@ there. From the repository root:
 ./capsule-studio credits import data/assets.json credits.txt
 ./capsule-studio credits preview data/assets.json 1 page1.png
 ```
+
+A game's bestiary (the Bestiary page; PROJECT is the game's
+`reference/project.json`, its folder or any file in it; the plugins it
+lists load for `import` and `check`):
+
+```
+./capsule-studio bestiary GAME new [--file data/bestiary.json] [--no-fill]
+./capsule-studio bestiary GAME show                    # outline and every entry's habitat
+./capsule-studio bestiary GAME check                   # compiler message, warnings, plugins' findings (status 1 on errors)
+./capsule-studio bestiary GAME entry list|fill
+./capsule-studio bestiary GAME entry add KEY [--species S] [--at N] | remove KEY | move KEY up|down
+./capsule-studio bestiary GAME entry set KEY [--key NEW] [--species S|-]
+./capsule-studio bestiary GAME dex list | add NAME [--entries all|a,b] | remove NAME | rename OLD NEW
+./capsule-studio bestiary GAME dex set NAME all|a,b,c | move NAME up|down
+./capsule-studio bestiary GAME param list | add NAME KIND [--bits N --min N --max N --choices a,b --flags a,b
+                                    --of KIND --length N --storage rom|save --default VALUE]
+./capsule-studio bestiary GAME param set NAME [--kind KIND] [settings; - takes one away] [--clear-values]
+./capsule-studio bestiary GAME param remove NAME | rename OLD NEW | move NAME up|down
+./capsule-studio bestiary GAME value ENTRY PARAM VALUE | --clear | --json JSON   # no VALUE: shows it
+./capsule-studio bestiary GAME area list | add NAME [--maps a,b] | remove NAME | rename OLD NEW | move NAME up|down
+./capsule-studio bestiary GAME area maps NAME [a,b|-] [--add MAP] [--remove MAP]
+./capsule-studio bestiary GAME habitat ENTRY [--add AREA] [--remove AREA] [--clear AREA] [--hidden on|off]
+./capsule-studio bestiary GAME function list | add NAME [--kind habitat] | remove NAME | rename OLD NEW
+./capsule-studio bestiary GAME import --list | ID FILE [OPTION ...]   # a plugin's importer
+```
+
+A VALUE is typed for its parameter: a number (decimal or `0x`), a text, a
+choice, a species or an area by name, flags as `a,b`, a list as `1,2` (a
+list of flags: `a+b,c`). A change that makes a compiling bestiary stop
+compiling is refused with the compiler's message (status 1) and nothing is
+saved.
 
 Plugin data (D-10 §4, plugin API 3): the connector blocks of the game's
 plugins, as in the Plugin data tab. `--project` names the game; a change is
@@ -1558,10 +1657,12 @@ capsule_studio/
     studio_shell.py  the Studio window: every tool's window above as a page, on one game
     build_bar.py  the Studio's Build / Build and Debug buttons, Build menu and Build log
     *_app.py     each tool's entry point (studio_app, world_app = map editor, encounter_app,
-                 event_app, object_app, location_app, battle_app, script_app, project_app)
+                 event_app, object_app, location_app, bestiary_app, battle_app, script_app,
+                 project_app)
   plugins/       the extension host (D-10): plugin.json, calendar versions, the
                  pure-Python rule, loading, what extensions register (no Qt)
   extensions/    the studio's own extensions, loaded through the same host
+    bestiary/    the bestiary editor (panel and its tabs; commands in cli/bestiary_cmds.py)
     encounters/  the encounter editor (panel, map tool, overlay, commands)
     events/      the map events editor (panel, map tool, overlay, commands)
     locations/   the locations editor (panel, hover text, commands)
@@ -1578,7 +1679,8 @@ package whose `register(ctx)` adds any of
 
 - panels (tabs in a host: `map-editor`, which the Studio's World page also
   shows; `studio`, the Studio's World page only; a world tool's own id:
-  `encounter-editor`, `event-editor`, `object-editor`, `location-editor`;
+  `encounter-editor`, `event-editor`, `object-editor`, `location-editor`,
+  `bestiary-editor`;
   `registry.STUDIO_HOSTS` and `registry.MAP_EDITOR` name them),
 - map tools (toolbar buttons in the Map tab; a stroke is one undo step),
 - map overlays (the Overlay chooser), hover text,
@@ -1596,7 +1698,20 @@ package whose `register(ctx)` adds any of
   Export..., `capsule-studio ext export` / `ext import`),
 - previews (plugin API 3: `ctx.add_preview(preview)`, a `registry.Preview`
   whose `render(data, attach, name, block)` shows a record's block as text
-  beside the Plugin data inspector, `capsule-studio ext preview`).
+  beside the Plugin data inspector, `capsule-studio ext preview`),
+- the Bestiary page's points (plugin API 3): bestiary tabs
+  (`ctx.add_bestiary_tab(id, title, factory)`: `factory(page)` returns a
+  widget shown after the page's own tabs; the page gives `bestiary()` (the
+  `core.bestiary.Bestiary`), `run_change(label, fn)` and `changed()`, and
+  calls the widget's `refresh()` after every change), bestiary importers
+  (`ctx.add_bestiary_importer(imp)`, a `registry.BestiaryImporter` whose
+  `run(bestiary, data, source, options)` changes the manifest it is given:
+  the page's Import menu and `capsule-studio bestiary GAME import ID FILE`,
+  one undo step, refused when the result stops compiling) and bestiary
+  validators (`ctx.add_bestiary_validator(fn)`, `fn(bestiary)` returns
+  Diagnostics: under the page and in `bestiary GAME check`).
+  `examples/plugins/bestiary_sample` uses all three (a CSV importer of entry
+  values, a validator, a Summary tab and its command).
 
 This studio has plugin API 3 and still loads plugins written for API 1 and 2.
 

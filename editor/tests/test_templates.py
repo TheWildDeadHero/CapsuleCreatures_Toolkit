@@ -183,10 +183,10 @@ class DiscoveryTests(TemplateTestCase):
 
    def test_plugin_templates(self) -> None:
       """!Plugin API 2: ctx.add_battle_template() adds a template; a bad one is refused when the plugin loads; a
-      plugin written for API 1 still loads.
+      plugin written for API 1 still loads (API 3 added the Bestiary page's points: test_bestiary).
       @return None
       """
-      # API 3 (connectors, designer systems, formats, previews) kept everything API 2 registers.
+      # API 3 (connectors, designer systems, formats, previews, bestiary points) kept everything API 2 registers.
       self.assertEqual((registry.MIN_API, registry.API), (1, 3))
       reg = registry.Registry()
       loaded = loader.load_folders(reg, [self.plugin("acme.tpl", registry.API, 'ctx.add_battle_template("tpl")'),
