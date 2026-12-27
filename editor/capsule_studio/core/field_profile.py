@@ -1006,3 +1006,46 @@ def set_intent(data: dict[str, Any], name: str | None) -> None:
       data[INTENT_KEY] = fc.TYPED_HOOKS["intent"][0] + _bare_hook(name)
    else:
       data.pop(INTENT_KEY, None)
+
+
+# -- the warp's starting hook (D-36 §3.2 F4b) -------------------------------------------------------------------
+
+## The warp's key for its starting hook.
+WARP_STARTING = "starting"
+
+
+def has_warp_starting() -> bool:
+   """!Whether the engine in use has the warp's starting hook (the warp slots).
+   @return true from D-36 §3.2 F4b
+   """
+   try:
+      return WARP_STARTING in compiler().WARP_KEYS
+   except (FieldProfileError, engine.EngineNotFound):
+      return False
+
+
+def warp_starting(data: dict[str, Any]) -> str | None:
+   """!The warp's starting hook: told each warp a script or a warp slot starts.
+   @param data  the profile
+   @return its bare name, or None
+   """
+   text = warp(data).get(WARP_STARTING)
+   return typed_hook_name(text) if isinstance(text, str) else None
+
+
+def set_warp_starting(data: dict[str, Any], name: str | None) -> None:
+   """!Sets the warp's starting hook.
+   @param data  the profile
+   @param name  its bare name, or None for none
+   @return None
+   @throws FieldProfileError for a bad name, or an engine before F4b
+   """
+   fc = compiler()
+   if WARP_STARTING not in fc.WARP_KEYS:
+      raise FieldProfileError("the engine in use has no warp starting hook (D-36 §3.2 F4b)")
+   raw = _warp_live(data)
+   if name:
+      raw[WARP_STARTING] = fc.TYPED_HOOKS["warp_start"][0] + _bare_hook(name)
+   else:
+      raw.pop(WARP_STARTING, None)
+   _tidy_warp(data)

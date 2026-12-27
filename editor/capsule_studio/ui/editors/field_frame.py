@@ -15,7 +15,8 @@ and the game's own exit). A hook is named bare; the profile writes `hook:` or `h
 warp's fade by its maps' kinds are the world's (the World page's Field panel). D-36 §3.2 F3: a Steps page: the step
 events in order (Add, Remove, Up, Down; an on_step or check item, or an event of the game's, with its hook), the
 behaviour kinds a step is not one on, and the field scripts' start and end hooks and the spotters' sight stop.
-D-36 §3.2 F4a: the Frame page edits the frame or one of the profile's parts (Edit: chooser; New part, Remove part;
+D-36 §3.2 F4b: the Warp page names the hook told each warp a script or a warp slot starts. D-36 §3.2 F4a: the Frame
+page edits the frame or one of the profile's parts (Edit: chooser; New part, Remove part;
 Run part adds a "part:NAME" item), and names the intent hook (the walker's input); the Steps page names the scripts'
 stop condition.
 """
@@ -499,6 +500,13 @@ class FieldFramePanel(EditorPanel):
       self.field_runs.clicked.connect(lambda on: self._section_edit(
          "Warp field_runs", lambda data: field_profile.set_field_runs(data, bool(on))))
       form.addRow("", self.field_runs)
+      ## D-36 §3.2 F4b: the hook told each warp a script or a warp slot starts.
+      self.warp_starting = QtWidgets.QLineEdit()
+      self.warp_starting.setPlaceholderText("none: the runner's own warp")
+      self.warp_starting.editingFinished.connect(lambda: self.set_warp_starting(self.warp_starting.text()))
+      ## Whether the engine has it (before F4b the line stays read only).
+      self.has_warp_starting = field_profile.has_warp_starting()
+      form.addRow("A script's or a slot's warp starts (hook)", self.warp_starting)
       note = QtWidgets.QLabel("Hooks are functions of the game's (a link error if it does not define them); a "
                               "condition answers true or false. Empty fields keep the runner's own warp.")
       note.setWordWrap(True)
@@ -608,6 +616,7 @@ class FieldFramePanel(EditorPanel):
          set_enabled(w, own and self.has_steps)   # the list too: read only, its scroll bars kept
       for w in self.part_editors:
          set_enabled(w, own and self.has_parts)
+      set_enabled(self.warp_starting, own and self.has_warp_starting)
       data = self.shown()
       self._fill_parts(data)
       self._fill_tree(data)
@@ -743,6 +752,7 @@ class FieldFramePanel(EditorPanel):
          step = fade_in.get(field_profile.FADE_IN_STEP, self.fade_in_step.minimum())
          self.fade_in_step.setValue(step if isinstance(step, int) else self.fade_in_step.minimum())
          set_check(self.field_runs, warp.get(field_profile.FIELD_RUNS) is True)
+         self.warp_starting.setText((field_profile.warp_starting(data) or "") if data is not None else "")
       finally:
          self._filling = False
 
@@ -854,6 +864,16 @@ class FieldFramePanel(EditorPanel):
          if (field_profile.hook_name(current) if current is not None else None) == name:
             return False
       return self._section_edit(f"Warp {key}", lambda data: field_profile.set_warp_hook(data, key, name))
+
+   def set_warp_starting(self, text: str) -> bool:
+      """!Sets the warp's starting hook from the name typed (D-36 §3.2 F4b).
+      @param text  the name, or empty for none
+      @return True when it went through
+      """
+      name = text.strip() or None
+      if self.profile_doc is not None and field_profile.warp_starting(self.profile_doc.data) == name:
+         return False
+      return self._section_edit("Warp starting hook", lambda data: field_profile.set_warp_starting(data, name))
 
    def set_load_frames(self, frames: int) -> bool:
       """!Sets the covered frames before the destination loads.

@@ -188,6 +188,8 @@ class FadeWarpTests(unittest.TestCase):
       fp.set_warp_hook(data, "exit_hook", "exiting")
       if engine_has_field_runs():
          fp.set_field_runs(data, True)   # F2c
+      if fp.has_warp_starting():
+         fp.set_warp_starting(data, "warp_starting")   # F4b
       engine_test = engine.root() / "tests" / "data" / "field_profiles" / "warps.json"
       if engine_test.is_file():
          self.assertEqual(fp.warp(data), json.loads(engine_test.read_text(encoding="utf-8"))[fp.WARP_KEY])
@@ -212,6 +214,8 @@ class FadeWarpTests(unittest.TestCase):
       fp.set_load_frames(data, 0)
       fp.set_fade_in(data, None, 1)
       fp.set_field_runs(data, False)
+      if fp.has_warp_starting():
+         fp.set_warp_starting(data, None)
       self.assertNotIn(fp.WARP_KEY, data)   # every field the default: the runner's own warp
       self.assertIsNone(fp.check(data))
 
@@ -345,6 +349,36 @@ class PartsTests(unittest.TestCase):
       fp.set_script_hook(data, fp.SCRIPT_STOP, None)
       self.assertNotIn(fp.INTENT_KEY, data)
       self.assertNotIn(fp.SCRIPTS_KEY, data)
+
+
+
+def have_warp_starting() -> str | None:
+   """!Why the warp starting hook's tests cannot run, or None.
+   @return the reason
+   """
+   why = have_fade()
+   if why is not None:
+      return why
+   if not fp.has_warp_starting():
+      return "the engine in use has no warp starting hook (D-36 §3.2 F4b)"
+   return None
+
+
+@unittest.skipIf(have_warp_starting() is not None, f"{have_warp_starting()}")
+class WarpStartingTests(unittest.TestCase):
+   """!D-36 §3.2 F4b: the warp's starting hook."""
+
+   def test_starting(self) -> None:
+      """!Written with its prefix, read back bare, refused with a bad name; cleared, the warp key goes."""
+      data = fp.engine_default()
+      fp.set_warp_starting(data, "warp_starting")
+      self.assertEqual(data[fp.WARP_KEY], {"starting": "hook_warp:warp_starting"})
+      self.assertEqual(fp.warp_starting(data), "warp_starting")
+      self.assertIsNone(fp.check(data))
+      with self.assertRaises(fp.FieldProfileError):
+         fp.set_warp_starting(data, "hook:x")
+      fp.set_warp_starting(data, None)
+      self.assertNotIn(fp.WARP_KEY, data)
 
 
 if __name__ == "__main__":
