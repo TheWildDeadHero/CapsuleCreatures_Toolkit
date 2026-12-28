@@ -14,8 +14,8 @@ namespace Jade.App.Maps;
 /// </summary>
 internal sealed partial class MapPage : UserControl, IStudioPage
 {
-   private const double LIST_WIDTH = 240;
-   private const double SIDE_WIDTH = 340;
+   private const double LIST_WIDTH = 220;
+   private const double SIDE_WIDTH = 320;
 
    private static readonly (MapTool tool, string label, string tip)[] tool_buttons =
    [
@@ -115,7 +115,8 @@ internal sealed partial class MapPage : UserControl, IStudioPage
 
       StackPanel tool_row = Build.row([.. tools]);
       StackPanel view_row = Build.row(grid, fade, zoom);
-      Grid middle = Build.rows((tool_row, GridLength.Auto), (view_row, GridLength.Auto), (canvas, Build.share()),
+      Grid middle = Build.rows((Build.sideways(tool_row), GridLength.Auto), (Build.sideways(view_row), GridLength.Auto),
+                               (canvas, Build.share()),
                                (cell_info, GridLength.Auto), (summary, GridLength.Auto), (problem, GridLength.Auto));
 
       add_column(page, left, maps);

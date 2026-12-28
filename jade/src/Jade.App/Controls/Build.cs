@@ -51,6 +51,19 @@ internal static class Build
       return grid;
    }
 
+   /// <summary>A row that scrolls sideways where it doesn't fit, so none of its controls gets out of reach.</summary>
+   public static ScrollViewer sideways(StackPanel row)
+   {
+      return new ScrollViewer
+      {
+         Content = row,
+         HorizontalScrollMode = ScrollMode.Auto,
+         HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+         VerticalScrollMode = ScrollMode.Disabled,
+         VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+      };
+   }
+
    /// <summary>A share of the space that is left.</summary>
    public static GridLength share(double weight = 1) => new(weight, GridUnitType.Star);
 
