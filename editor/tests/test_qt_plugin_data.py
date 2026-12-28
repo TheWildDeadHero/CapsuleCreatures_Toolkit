@@ -196,6 +196,47 @@ class QtPluginDataTests(unittest.TestCase):
       w._confirm_discard = lambda: True   # unsaved on purpose: no question
       w.close()
 
+   def test_bestiary_and_area_points(self) -> None:
+      """!The bestiary point's one record is the bestiary, the area point's records its areas; a block goes into the
+      bestiary file, which still compiles.
+      @return None
+      """
+      from capsule_studio.core import engine
+      from capsule_studio.ui.world_shell import WorldWindow
+      folder = self.project.parent.parent / "plugins" / "probe"
+      (folder / "probe").mkdir(parents=True)
+      (folder / "probe" / "__init__.py").write_text("", encoding="utf-8")
+      (folder / "probe" / "connector.py").write_text(
+         "def register(c):\n"
+         "   c.attach('bestiary', c.block(source=c.text(20, default='')))\n"
+         "   c.attach('area', c.block(section=c.integer(0, 255, default=0)))\n",
+         encoding="utf-8")
+      (folder / "plugin.json").write_text(json.dumps({
+         "schema": "capsule.plugin/1", "id": "acme.probe", "version": "2026.12.28.1100", "api": 3,
+         "connector": {"module": "probe.connector"}}), encoding="utf-8")
+      data = read_json(self.project)
+      data["plugins"] = ["plugins/probe"]
+      self.project.write_text(json.dumps(data), encoding="utf-8")
+      bestiary_path = self.project.parent.parent / data["bestiary"]   # relative to the game folder
+      area = read_json(bestiary_path)["areas"][0]["name"]
+      w = WorldWindow(path=str(self.world), host_id=STUDIO_HOSTS)
+      self.settle()
+      pd = next(p for p in w.panels if p.panel_id == "plugin-data")
+      self.assertTrue(pd.choose("acme.probe", "area", area))
+      self.assertTrue(pd.add_block())
+      self.settle()
+      pd._editors["section"][0].setValue(7)
+      self.settle()
+      self.assertTrue(pd.choose("acme.probe", "bestiary", "bestiary"))
+      self.assertTrue(pd.add_block())
+      self.settle()
+      self.assertTrue(w.save_all())
+      saved = read_json(bestiary_path)
+      self.assertEqual(saved["areas"][0]["ext"], {"acme.probe": {"section": 7}})
+      self.assertEqual(saved["ext"], {"acme.probe": {}})
+      engine.tool("bestiary_compiler").load(bestiary_path)   # the blocks are taken off before the key check
+      w.close()
+
    def test_hidden_without_connectors(self) -> None:
       """!A game whose plugins have no connector shows no Plugin data tab.
       @return None

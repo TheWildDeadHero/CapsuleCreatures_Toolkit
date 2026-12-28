@@ -37,7 +37,9 @@ loads; ctx is an ExtensionContext. Registration points:
 Panels name the hosts that show them (PAGE_HOSTS: every page of the Studio
 and its standalone tool, ui/plugin_tabs.py) and what they need open
 (NEEDS: a world, the game, a file of their own, or nothing); the
-plugin-panel launcher opens one on its own with only that.
+plugin-panel launcher opens one on its own with only that, and hands a
+panel that needs a file one of the suffixes it names (add_panel(suffixes=),
+EditorPanel.open_file()).
   - the Bestiary page (plugin API 3; core.bestiary, the game's
     capsule.bestiary/1): bestiary tabs (a widget the page shows after its
     own tabs, built with the page), bestiary importers (a BestiaryImporter:
@@ -103,6 +105,8 @@ AUDIO_EDITOR = "audio-editor"
 ## (the game's reference/project.json: host.project_path(), host.document), "file" (a file the panel opens itself,
 ## with no game needed) or "nothing".
 NEEDS = ("world", "game", "file", "nothing")
+## The shortest file suffix a panel can open (its dot and one character).
+MIN_SUFFIX = 2
 ## Every host id a panel can name: the World page and map editor, and each other page and its standalone tool.
 PAGE_HOSTS = (MAP_EDITOR, STUDIO, SCENE_EDITOR, BATTLE_EDITOR, PROJECT_SETTINGS, AUDIO_EDITOR)
 ## Stroke kinds a map tool can ask for.
@@ -335,6 +339,9 @@ class PanelSpec:
    ## What it needs open to work (one of NEEDS): an open world, the game's project manifest, a file it opens
    ## itself, or nothing. The plugin-panel launcher opens it with exactly that (ui/panel_app.py).
    needs: str = "world"
+   ## The file suffixes it opens (needs "file"; lower case, with their dot): the launcher hands it such a file
+   ## (EditorPanel.open_file()).
+   suffixes: tuple[str, ...] = ()
 
 
 @dataclass
@@ -605,7 +612,7 @@ class ExtensionContext:
 
    def add_panel(self, panel_id: str, title: str, factory: Callable[[Any], EditorPanel],
                  hosts: Iterable[str] = (MAP_EDITOR,), shown_if: Callable[[Registry], bool] | None = None,
-                 needs: str | None = None) -> None:
+                 needs: str | None = None, suffixes: Iterable[str] = ()) -> None:
       """!Registers a panel.
       @param panel_id  id (unique; used by --panel)
       @param title     tab title
@@ -617,6 +624,8 @@ class ExtensionContext:
       @param needs     what it needs open (NEEDS): "world", "game", "file" or "nothing"; None: "world" for a World
                        page panel (hosts MAP_EDITOR or STUDIO), else "game". The plugin-panel launcher opens the
                        panel on its own with only that (no Studio, no world when it needs none)
+      @param suffixes  the file suffixes it opens, with their dot (".pk3"): only with needs "file"; the launcher
+                       hands it a file of one (plugin-panel PANEL_ID FILE calls EditorPanel.open_file())
       @return None
       """
       hosts = tuple(hosts)
@@ -624,9 +633,17 @@ class ExtensionContext:
          needs = "world" if set(hosts) & set(STUDIO_HOSTS) else "game"
       if needs not in NEEDS:
          raise RegistrationError(f"plugin {self.plugin.id}: panel {panel_id!r}: needs is one of {', '.join(NEEDS)}")
+      suffixes = tuple(str(s).lower() for s in suffixes)
+      if suffixes and needs != "file":
+         raise RegistrationError(f"plugin {self.plugin.id}: panel {panel_id!r}: suffixes are for a panel that "
+                                 f"needs \"file\" (it needs {needs!r})")
+      bad = [s for s in suffixes if not s.startswith(".") or len(s) < MIN_SUFFIX or "/" in s or "\\" in s]
+      if bad:
+         raise RegistrationError(f"plugin {self.plugin.id}: panel {panel_id!r}: a suffix is a dot and a name "
+                                 f"(\".pk3\"), not {bad[0]!r}")
       if any(p.panel_id == panel_id for p in self._r._of("panel")):
          raise RegistrationError(f"plugin {self.plugin.id}: panel id {panel_id!r} is taken")
-      spec = PanelSpec(self.plugin.id, panel_id, title, factory, hosts, shown_if, needs)
+      spec = PanelSpec(self.plugin.id, panel_id, title, factory, hosts, shown_if, needs, suffixes)
       self._r.add("panel", self.plugin.id, spec)
 
    def add_map_tool(self, tool: MapTool) -> None:

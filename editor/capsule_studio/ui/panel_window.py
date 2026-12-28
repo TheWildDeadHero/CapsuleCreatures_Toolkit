@@ -9,9 +9,9 @@ The window is the panel's PanelHost with only what the panel declared it needs:
     host.project_path() is None unless the window was given a game).
 
 It has a File menu (Save, Close), an Edit menu (Undo, Redo on the panel's current_document()) and a status bar;
-Save writes the project manifest, the files the panel lists in extra_documents() and every shared file with unsaved
-changes, and closing asks about them. A panel that needs a world opens in the map editor's window with only that
-panel instead (ui/panel_app.py).
+Save writes the project manifest, the panel's current_document() (a file it opened itself), the files it lists in
+extra_documents() and every shared file with unsaved changes, and closing asks about them. A panel that needs a
+world opens in the map editor's window with only that panel instead (ui/panel_app.py).
 """
 from __future__ import annotations
 
@@ -141,11 +141,14 @@ class PanelWindow(QtWidgets.QMainWindow):
    # -- files ---------------------------------------------------------------------------------------------------
 
    def documents(self) -> list[Document]:
-      """!Every file the window may save: the project manifest, the panel's own files, the shared ones.
+      """!Every file the window may save: the project manifest, the panel's current document (what Undo and Redo act
+      on: a file the panel opened itself) and its other files, the shared ones.
       @return Documents, each once
       """
       out = [self.document] if self.document is not None else []
-      for d in self.panels[0].extra_documents() + self.workspace.documents():
+      current = self.panels[0].current_document()
+      for d in ([current] if current is not None else []) + self.panels[0].extra_documents() + \
+            self.workspace.documents():
          if d not in out:
             out.append(d)
       return out

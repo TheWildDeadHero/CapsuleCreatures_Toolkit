@@ -224,6 +224,75 @@ class QtPluginPagesTests(unittest.TestCase):
       self.assertIsNone(alone.document)
       alone.close()
 
+   def test_file_panel_opens_its_file(self) -> None:
+      """!A panel that needs "file" names the suffixes it opens; the launcher hands it such a file and no other;
+      suffixes are refused on other panels and when malformed.
+      @return None
+      """
+      from capsule_studio.plugins import loader, registry
+      from capsule_studio.ui import panel_app
+      from capsule_studio.ui.panel_window import PanelWindow
+      source = (
+         "from capsule_studio.plugins import registry\n"
+         "SUFFIXES = {SUFFIXES}\n"
+         "NEEDS = {NEEDS!r}\n"
+         "def make(host):\n"
+         "   from capsule_studio.ui.panel import EditorPanel\n"
+         "   class Records(EditorPanel):\n"
+         "      def open_file(self, path):\n"
+         "         self.opened = path\n"
+         "         return True\n"
+         "   return Records(host)\n"
+         "def register(ctx):\n"
+         "   ctx.add_panel('records', 'Records', make, hosts=(registry.AUDIO_EDITOR,), needs=NEEDS,\n"
+         "                 suffixes=SUFFIXES)\n")
+
+      def plugin(name: str, suffixes: tuple[str, ...], needs: str) -> Path:
+         """!A plugin registering the panel.
+         @param name      its folder and id suffix
+         @param suffixes  what the panel opens
+         @param needs     what it needs
+         @return its folder
+         """
+         folder = self.root / "file_plugins" / name
+         (folder / name).mkdir(parents=True)
+         (folder / name / "__init__.py").write_text("", encoding="utf-8")
+         (folder / name / "extension.py").write_text(source.format(SUFFIXES=suffixes, NEEDS=needs),
+                                                     encoding="utf-8")
+         (folder / "plugin.json").write_text(json.dumps({
+            "schema": "capsule.plugin/1", "id": f"acme.{name}", "version": "2026.12.28.1100", "api": 3,
+            "extension": {"module": f"{name}.extension"}}), encoding="utf-8")
+         return folder
+
+      import contextlib
+      import io
+      folder = plugin("records", (".REC",), "file")
+      out = io.StringIO()
+      with contextlib.redirect_stdout(out):   # --plugin: a plugin no game lists
+         self.assertEqual(panel_app.main(["--list", "--plugin", str(folder)]), 0)
+      self.assertIn("records: Records (acme.records; needs file; opens .rec", out.getvalue())
+      reg = registry.Registry()
+      self.assertEqual(loader.load_folders(reg, [folder]), ["acme.records"], reg.errors)
+      spec = reg.panel("records")
+      self.assertEqual(spec.suffixes, (".rec",))
+      for name, suffixes, needs in (("other", (".x",), "nothing"), ("bad", ("rec",), "file")):
+         refused = registry.Registry()
+         self.assertEqual(loader.load_folders(refused, [plugin(name, suffixes, needs)]), [])
+         self.assertIn("suffix", refused.errors[0][1])
+      record = self.root / "one.rec"
+      record.write_bytes(b"\0")
+      w = PanelWindow(spec, reg)
+      self.assertIsNone(panel_app.hand_file(w, spec, str(self.notes)))   # not its suffix
+      self.assertIsNone(panel_app.hand_file(w, spec, None))
+      self.assertTrue(panel_app.hand_file(w, spec, str(record)))
+      self.assertEqual(w.panels[0].opened, record.resolve())
+      # the panel's current document (the file it opened itself) is one the window saves
+      from capsule_studio.core.document import Document
+      own = Document({"schema": "capsule.bestiary/1", "entries": []}, self.root / "own.json", "capsule.bestiary/1")
+      w.panels[0].current_document = lambda: own
+      self.assertIn(own, w.documents())
+      w.close()
+
    def test_standalone_page_finds_its_game(self) -> None:
       """!A standalone tool (no Studio, no workspace) finds the game its file belongs to and shows its plugins.
       @return None
