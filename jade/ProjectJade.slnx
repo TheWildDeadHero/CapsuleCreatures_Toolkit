@@ -1,0 +1,16 @@
+<Solution>
+   <Configurations>
+      <Platform Name="x64"/>
+      <Platform Name="ARM64"/>
+   </Configurations>
+   <Project Path="src/Jade.App/Jade.App.csproj"/>
+   <Project Path="src/Jade.Cli/Jade.Cli.csproj">
+      <Platform Project="AnyCPU"/>
+   </Project>
+   <Project Path="src/Jade.Core/Jade.Core.csproj">
+      <Platform Project="AnyCPU"/>
+   </Project>
+   <Project Path="tests/Jade.Core.Tests/Jade.Core.Tests.csproj">
+      <Platform Project="AnyCPU"/>
+   </Project>
+</Solution>
