@@ -152,6 +152,50 @@ class QtPluginDataTests(unittest.TestCase):
       self.assertEqual(read_json(self.battle)["parties"][1]["ext"], {SAMPLE_ID: {"mood": "cheerful", "bonus": 2}})
       w.close()
 
+   def test_decimal_json_and_battle_fields(self) -> None:
+      """!A connector's decimal field is a decimal box, its json field a JSON box, and the battle point's one record is
+      the battle data itself.
+      @return None
+      """
+      from capsule_studio.ui.world_shell import WorldWindow
+      folder = self.project.parent.parent / "plugins" / "probe"
+      (folder / "probe").mkdir(parents=True)
+      (folder / "probe" / "__init__.py").write_text("", encoding="utf-8")
+      (folder / "probe" / "connector.py").write_text(
+         "def register(c):\n"
+         "   c.attach('battle', c.block(scale=c.integer(1, 100, default=10)))\n"
+         "   c.attach('item', c.block(base=c.number(0, 255, default=1), rule=c.json(default=None)))\n",
+         encoding="utf-8")
+      (folder / "plugin.json").write_text(json.dumps({
+         "schema": "capsule.plugin/1", "id": "acme.probe", "version": "2026.12.27.0600", "api": 3,
+         "connector": {"module": "probe.connector"}}), encoding="utf-8")
+      data = read_json(self.project)
+      data["plugins"] = ["plugins/probe"]
+      self.project.write_text(json.dumps(data), encoding="utf-8")
+      w = WorldWindow(path=str(self.world), host_id=STUDIO_HOSTS)
+      self.settle()
+      pd = next(p for p in w.panels if p.panel_id == "plugin-data")
+      item = read_json(self.battle)["items"][0]["name"]
+      self.assertTrue(pd.choose("acme.probe", "item", item))
+      self.assertTrue(pd.add_block())
+      self.settle()
+      base = pd._editors["base"][0]
+      self.assertIsInstance(base, QtWidgets.QDoubleSpinBox)
+      base.setValue(1.5)
+      self.settle()
+      battle = w.project.document(self.battle, "capsule.battle/1")
+      self.assertEqual(battle.data["items"][0]["ext"]["acme.probe"], {"base": 1.5})
+      base.setValue(2)
+      self.settle()
+      self.assertEqual(battle.data["items"][0]["ext"]["acme.probe"]["base"], 2)   # whole stays whole
+      self.assertIsInstance(pd._editors["rule"][0].findChild(QtWidgets.QPlainTextEdit), QtWidgets.QPlainTextEdit)
+      self.assertTrue(pd.choose("acme.probe", "battle", "battle"))
+      self.assertTrue(pd.add_block())
+      self.settle()
+      self.assertEqual(battle.data["ext"], {"acme.probe": {}})
+      w._confirm_discard = lambda: True   # unsaved on purpose: no question
+      w.close()
+
    def test_hidden_without_connectors(self) -> None:
       """!A game whose plugins have no connector shows no Plugin data tab.
       @return None

@@ -1741,7 +1741,10 @@ Plugins are pure Python only: a plugin folder holding native binaries or
 platform wheels, or code importing ctypes / cffi or compiled modules (other
 than the standard library's and the studio's PySide6, for UI), is refused
 with a message naming the file. A plugin's modules import each other
-relatively (`from . import x`).
+relatively (`from . import x`), and so do its top-level packages
+(`from ..rules import shape`): an extension can use the Qt-free package its
+connector lives in (the engine's purity check covers the connector's whole
+top-level package, so a panel importing PySide6 sits in another one).
 
 ### Plugin panels on every page, and shared files
 
@@ -1830,9 +1833,10 @@ editor) shows a **Plugin data** tab:
   the Map tab, and a cell; **Go** shows a cell without a block yet); records
   with a block are marked;
 - **Add block** / **Remove block**, and an inspector built from the
-  connector's schema: numbers in their range, check boxes, choices, text,
-  references chosen from the game's own names, JSON for lists and nested
-  blocks; each field shows its default until set;
+  connector's schema: whole and decimal numbers in their range, check
+  boxes, choices, text, references chosen from the game's own names, JSON
+  for lists, nested blocks and free-form (json) fields; each field shows
+  its default until set;
 - the record's problems: its schema, its references and the connector's
   validate hooks, on the open documents (unsaved changes count);
 - the plugin's previews of the record, and its file formats (**Import...**,

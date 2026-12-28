@@ -263,6 +263,26 @@ class PluginHostTests(PluginDataWorld):
          self.assertIn(needle, r.errors[0][1])
          self.assertEqual(r.plugins, {})
 
+   def test_sibling_packages(self) -> None:
+      """!A plugin's top-level packages import each other relatively: an extension using the Qt-free package its
+      connector is in.
+      @return None
+      """
+      connector = "def register(c):\n    c.attach('map', c.block(x=c.integer(0, 3, default=0)))\nLIMIT = 3\n"
+      extension = "from ..rules import connector\n\ndef register(ctx):\n    assert connector.LIMIT == 3\n"
+      folder = self.plugin("acme.split", {"ext/extension.py": extension, "rules/__init__.py": "",
+                                          "rules/connector.py": connector}, connector={"module": "rules.connector"})
+      reg = registry.Registry()
+      self.assertEqual(loader.load_folders(reg, [folder]), ["acme.split"], reg.errors)
+      self.assertEqual(reg.connectors(), ["acme.split"])
+      # a copy of the plugin in another folder loads its own modules, not the first copy's
+      copy = self.root / "copy" / "acme.split"
+      shutil.copytree(folder, copy, ignore=shutil.ignore_patterns("__pycache__"))   # a same-second pyc would pass
+      (copy / "rules" / "connector.py").write_text(connector.replace("LIMIT = 3", "LIMIT = 4"), encoding="utf-8")
+      reg = registry.Registry()
+      self.assertEqual(loader.load_folders(reg, [copy]), [], "the copy's extension asserts LIMIT == 3")
+      self.assertIn("AssertionError", reg.errors[0][1])
+
    def test_api3_registrations(self) -> None:
       """!Designer systems, formats and previews register with the plugin's prefix; older plugins cannot.
       @return None

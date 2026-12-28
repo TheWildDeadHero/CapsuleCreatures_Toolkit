@@ -4,10 +4,10 @@ panel builds from each connector's schema.
 Shown while the game has a plugin with a connector, as a tab of the Studio's World page and of the map editor. The
 left column picks the plugin, the attach point and the record (the project, the world, a map, a layer, a battle
 entry, an asset, or a cell of a map: the Map tab's map when there is one); records that carry a block are marked.
-The middle column is the inspector: one field per schema entry (numbers, check boxes, choices, text, references
-chosen from the game's own names, JSON for lists and nested blocks), each showing its default until set, with the
-connector's problems for the record under it. The right column shows the plugin's previews of the record and its
-file formats (Import..., Export...).
+The middle column is the inspector: one field per schema entry (whole and decimal numbers, check boxes, choices,
+text, references chosen from the game's own names, JSON for lists, nested blocks and json fields), each showing its
+default until set, with the connector's problems for the record under it. The right column shows the plugin's
+previews of the record and its file formats (Import..., Export...).
 
 Every change goes through the host's run_edit() on the Document of the file holding the record (one undo step; an
 import is one step over every file it changes), so Undo / Redo, the unsaved mark and Save work as in the other
@@ -53,6 +53,10 @@ RECORDS_STRETCH = 2
 INSPECTOR_STRETCH = 3
 ## Stretch of the right column (previews, formats).
 FILES_STRETCH = 2
+## Decimals a number field shows and keeps.
+NUMBER_DECIMALS = 3
+## A number field's arrow step.
+NUMBER_STEP = 0.1
 ## Smallest and largest cell coordinate the cell chooser offers (maps reach left of and above 0).
 CELL_RANGE = 4096
 
@@ -427,6 +431,21 @@ class PluginDataPanel(EditorPanel):
          spin.setKeyboardTracking(False)
          spin.valueChanged.connect(lambda _v, k=key: self._field_changed(k))
          return spin, spin.value, lambda v, s=spin: s.setValue(v if isinstance(v, int) else s.minimum())
+      if kind == "number":
+         dspin = QtWidgets.QDoubleSpinBox()
+         dspin.setDecimals(NUMBER_DECIMALS)
+         dspin.setSingleStep(NUMBER_STEP)
+         dspin.setRange(f.get("minimum", 0), f.get("maximum", 0))
+         dspin.setKeyboardTracking(False)
+         dspin.valueChanged.connect(lambda _v, k=key: self._field_changed(k))
+
+         def get_number(d: QtWidgets.QDoubleSpinBox = dspin) -> Json:
+            """!The value: a whole number stays whole (1, not 1.0)."""
+            value = round(d.value(), NUMBER_DECIMALS)
+            return int(value) if value.is_integer() else value
+
+         return dspin, get_number, lambda v, d=dspin: d.setValue(
+            v if isinstance(v, (int, float)) and not isinstance(v, bool) else d.minimum())
       if kind == "boolean":
          check = QtWidgets.QCheckBox()
          check.toggled.connect(lambda _v, k=key: self._field_changed(k))

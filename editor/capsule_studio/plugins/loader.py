@@ -71,11 +71,18 @@ def _import(info: manifest.PluginInfo, module: str) -> ModuleType:
    top, _, rest = module.partition(".")
    base = _private_name(info.id)
    pkg_name = f"{base}.{top}"
-   # An empty namespace package holds the plugin's top-level packages.
+   # A namespace package holds the plugin's top-level packages; its path is the plugin folder, so they import each
+   # other relatively ("from ..other import x": a plugin's extension using the Qt-free package its connector is in).
+   folder = str(info.folder)
+   held = sys.modules.get(base)
+   if held is not None and list(getattr(held, "__path__", [])) != [folder]:
+      # the same plugin id from another folder (a second game's copy): its modules are not this folder's
+      for name in [n for n in sys.modules if n == base or n.startswith(base + ".")]:
+         del sys.modules[name]
    if base not in sys.modules:
       spec = importlib.util.spec_from_loader(base, loader=None, is_package=True)
       root = importlib.util.module_from_spec(spec)
-      root.__path__ = []
+      root.__path__ = [folder]
       sys.modules[base] = root
    if pkg_name not in sys.modules:
       init = info.folder / top / "__init__.py"
