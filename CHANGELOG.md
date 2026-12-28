@@ -3,11 +3,16 @@
 All notable changes to the CapsuleCreatures Toolkit. Versions are calendar
 versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
 
-## 2026.12.28.1260
+## 2026.12.28.1297
 
 - **Upgrade prompt**: a game made with an older release is offered an
   upgrade when the Studio opens it. The changes are listed first, and the
   originals are copied to the game's `upgrade-backups/`.
+- **ProjectJade** (`jade/`): the start of a native Windows version of the
+  Studio, in C# with WinUI 3. Its first version has the map editor; it edits
+  the same files as the Python editor and saves them the same (see
+  `jade/README.md`). An early version, in the source only: this release
+  has no download of it.
 - **Plugin panels**: a panel that needs a file names the suffixes it opens
   (`add_panel(..., needs="file", suffixes=(".acme",))`); `plugin-panel
   PANEL_ID FILE` hands it such a file (`EditorPanel.open_file()`), and

@@ -1,0 +1,98 @@
+# Builds and tests ProjectJade, the Windows application in jade/, when it or what it is compared with changes:
+#   core:    unit tests, and the comparison with the Python editor and the engine's compilers (Linux)
+#   windows: the application, built, started on a sample world and photographed; its files are kept as an artifact
+# Actions are pinned to full commit SHAs; the comment names the release tag.
+name: jade
+
+on:
+   push:
+      paths: ["jade/**", "editor/capsule_studio/core/**", ".github/workflows/jade.yml"]
+   pull_request:
+      paths: ["jade/**", "editor/capsule_studio/core/**", ".github/workflows/jade.yml"]
+   workflow_dispatch:
+
+concurrency:
+   group: ${{ github.workflow }}-${{ github.ref }}
+   cancel-in-progress: true
+
+permissions:
+   contents: read
+
+env:
+   ENGINE_REPO: TheWildDeadHero/CapsuleCreatures_Engine
+   DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+   DOTNET_NOLOGO: "1"
+   PYTHONDONTWRITEBYTECODE: "1"
+
+jobs:
+   core:
+      runs-on: ubuntu-24.04
+      timeout-minutes: 30
+      steps:
+         - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+           with:
+              path: toolkit
+         - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+           with:
+              repository: ${{ env.ENGINE_REPO }}
+              path: engine
+         - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73   # v6.1.0
+           with:
+              dotnet-version: "10.0.x"
+         - name: Unit tests
+           run: dotnet test toolkit/jade/tests/Jade.Core.Tests
+         - name: Command line
+           run: dotnet build toolkit/jade/src/Jade.Cli -c Release
+         - name: Comparison with the Python editor
+           run: |
+              python3 toolkit/jade/tests/parity/compare_with_onyx.py --engine engine --toolkit toolkit \
+                 --jade "dotnet toolkit/jade/src/Jade.Cli/bin/Release/net10.0/jade.dll" --rounds 4
+
+   windows:
+      runs-on: windows-2025
+      timeout-minutes: 30
+      defaults:
+         run:
+            shell: pwsh
+      steps:
+         - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+           with:
+              path: toolkit
+         - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+           with:
+              repository: ${{ env.ENGINE_REPO }}
+              path: engine
+         - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73   # v6.1.0
+           with:
+              dotnet-version: "10.0.x"
+         - name: Unit tests
+           run: dotnet test toolkit/jade/tests/Jade.Core.Tests
+         - name: Application
+           run: dotnet publish toolkit/jade/src/Jade.App -c Release -p:Platform=x64 -o app
+         # A window that fails to come up ends the process: that, or a logged error, fails the job.
+         - name: Start it on a sample world
+           run: |
+              $world = Resolve-Path engine/apps/sandbox_map/reference/project.json
+              $app = Start-Process app/ProjectJade.exe -ArgumentList "`"$world`"" -PassThru
+              Start-Sleep -Seconds 20
+              Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+              $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+              $picture = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
+              $drawing = [System.Drawing.Graphics]::FromImage($picture)
+              $drawing.CopyFromScreen($screen.Location, [System.Drawing.Point]::Empty, $screen.Size)
+              New-Item -ItemType Directory -Force report | Out-Null
+              $picture.Save("$PWD/report/window.png")
+              $log = "$env:LOCALAPPDATA/CapsuleCreatures/jade-errors.log"
+              if (Test-Path $log) { Copy-Item $log report; Get-Content $log }
+              if ($app.HasExited) { throw "the application ended with code $($app.ExitCode)" }
+              Stop-Process -Id $app.Id
+              if (Test-Path $log) { throw "the application logged an error" }
+         - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+           if: always()
+           with:
+              name: jade-windows-report
+              path: report
+         - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+           with:
+              name: ProjectJade-windows-x64
+              path: app
