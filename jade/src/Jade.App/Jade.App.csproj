@@ -11,6 +11,9 @@
       <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">win-x64</RuntimeIdentifier>
       <UseWinUI>true</UseWinUI>
       <WindowsPackageType>None</WindowsPackageType>
+      <!-- Not for a package: it also makes publishing include ProjectJade.pri, the index the controls' styles are
+           found through. Without that file the application stops at start. -->
+      <EnableMsixTooling>true</EnableMsixTooling>
       <SelfContained>true</SelfContained>
       <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
       <!-- Lets other systems compile the code (not link or run it): dotnet build -t:Compile. -->
