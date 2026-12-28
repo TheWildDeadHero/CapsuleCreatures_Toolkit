@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+   <!-- Everything that needs no window: documents, worlds, compilers and drawing. Runs on any system. -->
+   <PropertyGroup>
+      <TargetFramework>net10.0</TargetFramework>
+      <RootNamespace>Jade.Core</RootNamespace>
+   </PropertyGroup>
+   <ItemGroup>
+      <PackageReference Include="System.IO.Hashing" Version="10.0.16"/>
+   </ItemGroup>
+</Project>

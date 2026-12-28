@@ -5,6 +5,10 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
 
 ## Unreleased
 
+- **ProjectJade** (`jade/`): the start of a native Windows version of the
+  Studio, in C# with WinUI 3. Its first version has the map editor; it edits
+  the same files as the Python editor and saves them the same (see
+  `jade/README.md`).
 - **Plugin panels**: a panel that needs a file names the suffixes it opens
   (`add_panel(..., needs="file", suffixes=(".pk3",))`); `plugin-panel
   PANEL_ID FILE` hands it such a file (`EditorPanel.open_file()`), and

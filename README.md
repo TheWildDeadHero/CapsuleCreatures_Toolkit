@@ -26,6 +26,7 @@ docs/               the user guide, the code map and the tileset builder notes
 editor/             the CapsuleCreatures editor (Python; see editor/README.md)
   capsule_studio/   core (no UI), cli (capsule-studio command), ui (PySide6 panels),
                     plugins (extension host), extensions (the studio's own extensions)
+jade/               ProjectJade, the Studio as a native Windows application (C#, WinUI 3; in progress, see jade/README.md)
 toolkit/            the toolkit's Python environment
   env.py            creates and updates .venv, runs the tools in it (standard library only)
   requirements/     pinned packages per group: core (headless tools), ui (editors), audio (playing sound in them)
