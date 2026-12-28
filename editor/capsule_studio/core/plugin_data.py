@@ -374,8 +374,8 @@ class PluginData:
       for key, f in self.schema(plugin_id, attach).get("fields", {}).items():
          if "default" in f:
             continue
-         start = {"choice": (f.get("choices") or [None])[0], "integer": f.get("minimum"), "boolean": False,
-                  "text": "", "list": []}.get(f.get("type"))
+         start = {"choice": (f.get("choices") or [None])[0], "integer": f.get("minimum"),
+                  "number": f.get("minimum"), "boolean": False, "text": "", "list": []}.get(f.get("type"))
          if start is not None:
             out[key] = start
       return out

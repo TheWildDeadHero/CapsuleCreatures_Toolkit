@@ -5,6 +5,16 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
 
 ## Unreleased
 
+- **Plugin packages**: a plugin's top-level packages import each other
+  relatively (`from ..rules import shape`), so an extension can share the
+  Qt-free package its connector lives in. A plugin id loaded again from
+  another folder (a second game's copy) gets its own modules, not the first
+  copy's (it used to fail with "No module named ..." for modules only the
+  first copy had imported).
+- **Plugin data**: decimal fields are decimal boxes (a whole value stays
+  whole) and free-form JSON fields JSON boxes; the `battle` attach point's
+  one record is the battle data itself. Needs an engine with connector
+  number / json fields and the battle attach point.
 - **Plugins on every page**: the Assets, Battle (its navigator's **Plugins**
   group), Project and Audio pages, and their standalone tools, show the
   open game's plugin panels (`scene-editor`, `battle-editor`,

@@ -769,7 +769,7 @@ How to use it: find the file here, run `python3 toolkit/code_map.py find NAME` f
    - class: `PluginDataPanel`
    - type alias: `FieldEditor, Json`
    - method: `PluginDataPanel.__init__, PluginDataPanel._build_form, PluginDataPanel._editor, PluginDataPanel._field_changed, PluginDataPanel._fill_records, PluginDataPanel._format, PluginDataPanel._plugin_chosen, PluginDataPanel._plugins, PluginDataPanel._point_chosen, PluginDataPanel._record_chosen, PluginDataPanel._registry, PluginDataPanel._set, PluginDataPanel._show_preview, PluginDataPanel._show_problems, PluginDataPanel.add_block, PluginDataPanel.choose, PluginDataPanel.choose_cell, PluginDataPanel.current_document, PluginDataPanel.document_replaced, PluginDataPanel.export_file, PluginDataPanel.import_file, PluginDataPanel.plugin_id, PluginDataPanel.point, PluginDataPanel.record, PluginDataPanel.refresh, PluginDataPanel.remove_block`
-   - constant: `CELL_RANGE, ENGINE_ERRORS, FILES_STRETCH, HAS_BLOCK, INSPECTOR_STRETCH, JSON_LINES, NAME_ROLE, NO_REF, RECORDS_STRETCH`
+   - constant: `CELL_RANGE, ENGINE_ERRORS, FILES_STRETCH, HAS_BLOCK, INSPECTOR_STRETCH, JSON_LINES, NAME_ROLE, NO_REF, NUMBER_DECIMALS, NUMBER_STEP, RECORDS_STRETCH`
 
 ## `editor/capsule_studio/plugins/`
 
@@ -1579,7 +1579,7 @@ How to use it: find the file here, run `python3 toolkit/code_map.py find NAME` f
 - **`test_plugin_data.py`**: Tests for plugin data (capsule_studio.core.plugin_data, D-10 §4), plugin API 3 (connectors, designer systems, file formats, previews) and the studio's plugin data extension (validator, `capsule-studio ext`); no Qt needed.
    - class: `CommandTests, CoreTests, PluginDataWorld, PluginHostTests, RenameTests`
    - function: `make_game, read_json, run_cli`
-   - method: `CommandTests.ext, CommandTests.test_commands, CommandTests.test_world_validate_reports_connector_errors, CoreTests.test_cell_diagnostics_name_the_map_and_cell, CoreTests.test_formats_and_previews, CoreTests.test_project_store_shares_the_studio_documents, CoreTests.test_schema_records_and_edits, PluginDataWorld.setUp, PluginDataWorld.tearDown, PluginHostTests.plugin, PluginHostTests.test_api3_registrations, PluginHostTests.test_builtin_panel_shows_with_connectors, PluginHostTests.test_connectors_load, RenameTests.test_connector_references_follow, RenameTests.test_plugin_rename_hooks`
+   - method: `CommandTests.ext, CommandTests.test_commands, CommandTests.test_world_validate_reports_connector_errors, CoreTests.test_cell_diagnostics_name_the_map_and_cell, CoreTests.test_formats_and_previews, CoreTests.test_project_store_shares_the_studio_documents, CoreTests.test_schema_records_and_edits, PluginDataWorld.setUp, PluginDataWorld.tearDown, PluginHostTests.plugin, PluginHostTests.test_api3_registrations, PluginHostTests.test_builtin_panel_shows_with_connectors, PluginHostTests.test_connectors_load, PluginHostTests.test_sibling_packages, RenameTests.test_connector_references_follow, RenameTests.test_plugin_rename_hooks`
    - constant: `OTHER_PARTY, PARTY, PLUGIN_FOLDER, SAMPLE, SAMPLE_ID`
 - **`test_project.py`**: Tests for project manifests, their build settings and the data files they name (capsule_studio.core.project), `capsule-studio project build` and `capsule-studio project files` (no Qt needed).
    - class: `CliTests, CoreTests, GameFileTests, ProjectData`
@@ -1760,7 +1760,7 @@ How to use it: find the file here, run `python3 toolkit/code_map.py find NAME` f
 - **`test_qt_plugin_data.py`**: Smoke test of the Plugin data panel (plugin API 3) on the Studio's world page: the tab shows for a game with a connector, the inspector built from the sample connector's schema edits blocks with undo, cells follow the chooser, the preview and the CSV format work, and the Studio's other pages share their documents.
    - class: `QtPluginDataTests`
    - type alias: `QtWidgets`
-   - method: `QtPluginDataTests.settle, QtPluginDataTests.setUp, QtPluginDataTests.setUpClass, QtPluginDataTests.tearDown, QtPluginDataTests.test_hidden_without_connectors, QtPluginDataTests.test_plugin_data_tab`
+   - method: `QtPluginDataTests.settle, QtPluginDataTests.setUp, QtPluginDataTests.setUpClass, QtPluginDataTests.tearDown, QtPluginDataTests.test_decimal_json_and_battle_fields, QtPluginDataTests.test_hidden_without_connectors, QtPluginDataTests.test_plugin_data_tab`
    - constant: `SETTLE_ROUNDS`
 - **`test_qt_plugin_pages.py`**: Plugin panels on every page of the Studio, and the documents pages share (ui/plugin_tabs.py, core.workspace): a plugin's panels show on the Assets, Battle (its Plugins group), Project and World pages; the Battle page and the World page edit one Document of battle.json; a plugin panel's own file counts as unsaved on its page and is saved with it.
    - class: `QtPluginPagesTests`
