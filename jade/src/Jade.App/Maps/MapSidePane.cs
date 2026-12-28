@@ -33,7 +33,7 @@ internal sealed partial class MapSidePane : UserControl
    private readonly ComboBox field = combo("Attribute", field_labels);
    private readonly NumberBox field_value = number("Value", 0, 1);
    private readonly ComboBox field_behavior = combo("Behavior", []);
-   private readonly ComboBox field_encounter = combo("Encounter", ["Encounters", "No encounters"]);
+   private readonly ComboBox field_encounter = combo("Encounter", new[] { "Encounters", "No encounters" });
    private readonly StackPanel field_settings;
 
    private readonly BorderView border = new();

@@ -23,7 +23,7 @@ namespace Jade.App.Maps;
 internal sealed partial class MapCanvas : UserControl
 {
    /// <summary>Zoom steps, in percent: 100 is one screen pixel per map pixel.</summary>
-   public static readonly IReadOnlyList<int> ZOOM_LEVELS = [50, 100, 150, 200, 300, 400, 600];
+   public static readonly int[] ZOOM_LEVELS = [50, 100, 150, 200, 300, 400, 600];
 
    /// <summary>Zoom a map opens at.</summary>
    public const int DEFAULT_ZOOM = 200;
@@ -215,7 +215,7 @@ internal sealed partial class MapCanvas : UserControl
 
       if (left && session.tool is MapTool.Fill or MapTool.Pick)
       {
-         session.apply([cell]);
+         session.apply(new[] { cell });
          return;
       }
 
@@ -286,9 +286,9 @@ internal sealed partial class MapCanvas : UserControl
 
       e.Handled = true;
       int step = Math.Sign(e.GetCurrentPoint(canvas).Properties.MouseWheelDelta);
-      int index = ZOOM_LEVELS.ToList().IndexOf(zoom_percent) + step;
+      int index = Array.IndexOf(ZOOM_LEVELS, zoom_percent) + step;
 
-      if (index >= 0 && index < ZOOM_LEVELS.Count)
+      if (index >= 0 && index < ZOOM_LEVELS.Length)
       {
          zoom = ZOOM_LEVELS[index];
          zoomed?.Invoke();
