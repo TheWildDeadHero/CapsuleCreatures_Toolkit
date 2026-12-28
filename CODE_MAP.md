@@ -794,7 +794,7 @@ How to use it: find the file here, run `python3 toolkit/code_map.py find NAME` f
    - class: `BestiaryImporter, BestiaryTabSpec, Command, DesignerSystemSpec, Diagnostic, ExtensionContext, FileFormat, MapOverlay, MapTool, PanelSpec, Preview, RegistrationError, Registry, RenameChange`
    - type alias: `BestiaryTabFactory, BestiaryValidator, CellPosition, HoverText, OverlayCell, RenameHook, Rgba, Validator`
    - method: `BestiaryImporter.run, ExtensionContext.__init__, ExtensionContext._api, ExtensionContext._ident, ExtensionContext.add_battle_template, ExtensionContext.add_bestiary_importer, ExtensionContext.add_bestiary_tab, ExtensionContext.add_bestiary_validator, ExtensionContext.add_command, ExtensionContext.add_designer_system, ExtensionContext.add_format, ExtensionContext.add_hover_text, ExtensionContext.add_map_overlay, ExtensionContext.add_map_tool, ExtensionContext.add_panel, ExtensionContext.add_preview, ExtensionContext.add_rename_hook, ExtensionContext.add_validator, FileFormat.can_export, FileFormat.can_import, FileFormat.export_data, FileFormat.import_data, MapOverlay.prepare, MapTool.apply, MapTool.options, Preview.render, Registry.__init__, Registry._of, Registry.add, Registry.battle_templates, Registry.bestiary_importer, Registry.bestiary_importers, Registry.bestiary_tabs, Registry.commands, Registry.connectors, Registry.copy, Registry.designer_systems, Registry.find, Registry.forget, Registry.formats, Registry.hover_texts, Registry.map_overlays, Registry.map_tools, Registry.panel, Registry.panels, Registry.previews, Registry.rename_hooks, Registry.validate, Registry.validate_bestiary`
-   - constant: `API, AUDIO_EDITOR, BATTLE_EDITOR, CONNECTOR_API, MAP_EDITOR, MIN_API, NEEDS, PAGE_HOSTS, PROJECT_SETTINGS, SCENE_EDITOR, STROKES, STUDIO, STUDIO_HOSTS`
+   - constant: `API, AUDIO_EDITOR, BATTLE_EDITOR, CONNECTOR_API, MAP_EDITOR, MIN_API, MIN_SUFFIX, NEEDS, PAGE_HOSTS, PROJECT_SETTINGS, SCENE_EDITOR, STROKES, STUDIO, STUDIO_HOSTS`
 - **`versions.py`**: Calendar versions and deprecations (D-10 §3).
    - class: `PluginDeprecationWarning, VersionError`
    - function: `deprecated, may_remove, parse, removable_from, satisfies`
@@ -862,10 +862,10 @@ How to use it: find the file here, run `python3 toolkit/code_map.py find NAME` f
    - class: `EditorPanel, PanelHost`
    - type alias: `Reports`
    - function: `report_for`
-   - method: `EditorPanel.__init__, EditorPanel.commit, EditorPanel.current_document, EditorPanel.doc, EditorPanel.document_replaced, EditorPanel.explain, EditorPanel.extra_documents, EditorPanel.host_project, EditorPanel.refresh, EditorPanel.reports_changed, EditorPanel.stop, PanelHost.run_edit, PanelHost.selection_changed, PanelHost.show_status`
+   - method: `EditorPanel.__init__, EditorPanel.commit, EditorPanel.current_document, EditorPanel.doc, EditorPanel.document_replaced, EditorPanel.explain, EditorPanel.extra_documents, EditorPanel.host_project, EditorPanel.open_file, EditorPanel.refresh, EditorPanel.reports_changed, EditorPanel.stop, PanelHost.run_edit, PanelHost.selection_changed, PanelHost.show_status`
    - constant: `NO_WORLD_REASON`
 - **`panel_app.py`**: Starts one plugin panel on its own (the plugin-panel launcher), with only what the panel needs.
-   - function: `game_of, main, world_of`
+   - function: `game_of, hand_file, main, world_of`
    - constant: `EXIT_USAGE, PROJECT_SCHEMA`
 - **`panel_window.py`**: One plugin panel in a window of its own: the plugin-panel launcher's window for a panel that needs no world (plugins.registry add_panel(needs="game" | "file" | "nothing")).
    - class: `PanelWindow`
@@ -1760,12 +1760,12 @@ How to use it: find the file here, run `python3 toolkit/code_map.py find NAME` f
 - **`test_qt_plugin_data.py`**: Smoke test of the Plugin data panel (plugin API 3) on the Studio's world page: the tab shows for a game with a connector, the inspector built from the sample connector's schema edits blocks with undo, cells follow the chooser, the preview and the CSV format work, and the Studio's other pages share their documents.
    - class: `QtPluginDataTests`
    - type alias: `QtWidgets`
-   - method: `QtPluginDataTests.settle, QtPluginDataTests.setUp, QtPluginDataTests.setUpClass, QtPluginDataTests.tearDown, QtPluginDataTests.test_decimal_json_and_battle_fields, QtPluginDataTests.test_hidden_without_connectors, QtPluginDataTests.test_plugin_data_tab`
+   - method: `QtPluginDataTests.settle, QtPluginDataTests.setUp, QtPluginDataTests.setUpClass, QtPluginDataTests.tearDown, QtPluginDataTests.test_bestiary_and_area_points, QtPluginDataTests.test_decimal_json_and_battle_fields, QtPluginDataTests.test_hidden_without_connectors, QtPluginDataTests.test_plugin_data_tab`
    - constant: `SETTLE_ROUNDS`
 - **`test_qt_plugin_pages.py`**: Plugin panels on every page of the Studio, and the documents pages share (ui/plugin_tabs.py, core.workspace): a plugin's panels show on the Assets, Battle (its Plugins group), Project and World pages; the Battle page and the World page edit one Document of battle.json; a plugin panel's own file counts as unsaved on its page and is saved with it.
    - class: `QtPluginPagesTests`
    - type alias: `QtWidgets`
-   - method: `QtPluginPagesTests.settle, QtPluginPagesTests.setUp, QtPluginPagesTests.setUpClass, QtPluginPagesTests.tearDown, QtPluginPagesTests.test_pages_host_plugin_panels_and_share_documents, QtPluginPagesTests.test_plugin_panel_launcher, QtPluginPagesTests.test_standalone_page_finds_its_game`
+   - method: `QtPluginPagesTests.settle, QtPluginPagesTests.setUp, QtPluginPagesTests.setUpClass, QtPluginPagesTests.tearDown, QtPluginPagesTests.test_file_panel_opens_its_file, QtPluginPagesTests.test_pages_host_plugin_panels_and_share_documents, QtPluginPagesTests.test_plugin_panel_launcher, QtPluginPagesTests.test_standalone_page_finds_its_game`
    - constant: `EXTENSION, NOTES_FILE, PLUGIN_FOLDER, SETTLE_ROUNDS`
 - **`test_qt_project.py`**: Smoke test of the project settings window and its build settings panel.
    - class: `QtProjectTests`

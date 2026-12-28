@@ -1796,6 +1796,8 @@ it needs:
 ./plugin-panel PANEL_ID GAME                # GAME: a game folder, its reference/project.json, or any file of the game
 ./plugin-panel PANEL_ID path/to/world.json  # a panel that needs a world: on this world
 ./plugin-panel PANEL_ID                     # a panel that needs a file or nothing: no game at all
+./plugin-panel PANEL_ID path/to/one.pk3     # a panel that opens .pk3 files: opened in it
+./plugin-panel --plugin FOLDER PANEL_ID     # also load a plugin folder no game lists (repeatable)
 ```
 
 - `needs="world"` (the default for `map-editor` and `studio` panels): the
@@ -1806,7 +1808,11 @@ it needs:
   workspace; no world is opened;
 - `needs="file"` / `"nothing"`: the same window without a game (`document`
   and `project_path()` are `None`); the panel opens its own files, e.g. a
-  record editor opening a `.pk3`.
+  record editor opening a `.pk3`. A panel that needs `"file"` may name the
+  suffixes it opens, `add_panel(..., needs="file", suffixes=(".pk3",))`
+  (only with `"file"`; each a dot and a name): given such a file, the
+  launcher calls the panel's `open_file(path)` (`EditorPanel`'s default
+  opens nothing and returns `False`), and `--list` shows what it opens.
 
 To write a panel that works on its own: declare the least it needs, read
 the game through `host.project_path()` and `host.workspace` rather than a
@@ -1818,9 +1824,9 @@ files it opens in `extra_documents()`, and make every change through
 
 A plugin's **connector** (plugin API 3, D-10 §4) adds the game's own data to
 its manifests: typed blocks at attach points (the project, the world, maps,
-map cells, layers, the battle data's species, moves, items, parties and
-presenters, assets), checked by the connector's hooks and compiled into code
-the game links. The engine's `tools/connectors.py` runs it in the build (the
+map cells, layers, the battle data itself and its species, moves, items,
+parties and presenters, assets, the bestiary itself and its areas),
+checked by the connector's hooks and compiled into code the game links. The engine's `tools/connectors.py` runs it in the build (the
 engine's `docs/CONNECTORS.md`); the studio loads the same connector through
 that module, so it offers exactly the fields and checks the build has. A
 plugin may have a connector, an extension or both; one without an extension

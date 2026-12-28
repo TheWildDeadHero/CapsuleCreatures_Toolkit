@@ -42,6 +42,7 @@ scene editor saves them with its manifest and counts them as unsaved changes.
 from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 from PySide6 import QtWidgets
@@ -175,6 +176,14 @@ class EditorPanel(QtWidgets.QWidget):
       @return None
       """
       pass
+
+   def open_file(self, path: Path) -> bool:
+      """!Opens a file of one of the suffixes the panel registered (add_panel(needs="file", suffixes=...)): the
+      plugin-panel launcher calls it with the file it was given. Default: opens nothing.
+      @param path  the file
+      @return True when it opened (the panel reports a failure itself, in the host's status bar)
+      """
+      return False
 
 
 def report_for(host: PanelHost, key: str | None) -> AssetReport | None:

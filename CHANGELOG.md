@@ -5,6 +5,16 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
 
 ## Unreleased
 
+- **Plugin panels**: a panel that needs a file names the suffixes it opens
+  (`add_panel(..., needs="file", suffixes=(".pk3",))`); `plugin-panel
+  PANEL_ID FILE` hands it such a file (`EditorPanel.open_file()`), and
+  `--list` shows what each opens; `--plugin FOLDER` loads a plugin no game
+  lists. The plugin-panel window's Save and close
+  question now cover the panel's current document (the file Undo and Redo
+  act on), which they used to leave out.
+- **Plugin data**: the engine's `bestiary` and `area` attach points (the
+  bestiary's own block and each area's) are edited like the others; the
+  blocks are saved into the bestiary file.
 - **Plugin packages**: a plugin's top-level packages import each other
   relatively (`from ..rules import shape`), so an extension can share the
   Qt-free package its connector lives in. A plugin id loaded again from
