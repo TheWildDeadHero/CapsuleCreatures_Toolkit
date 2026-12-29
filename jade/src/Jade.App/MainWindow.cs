@@ -9,6 +9,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.Windows.Storage.Pickers;
+using Windows.Graphics;
 using Windows.System;
 
 namespace Jade.App;
@@ -17,6 +18,14 @@ namespace Jade.App;
 internal sealed partial class MainWindow : Window
 {
    private const string APP_NAME = "CapsuleCreatures Studio";
+
+   /// <summary>Size the window opens at, where the screen has room for it.</summary>
+   private const double START_WIDTH = 1440;
+   private const double START_HEIGHT = 900;
+
+   /// <summary>Smallest size at which the tools, both panes and a useful part of the map fit.</summary>
+   private const double SMALLEST_WIDTH = 960;
+   private const double SMALLEST_HEIGHT = 640;
 
    private readonly IStudioPage page = new MapPage();
    private readonly MenuFlyoutItem save_item;
@@ -52,6 +61,9 @@ internal sealed partial class MainWindow : Window
       page.changed += refresh;
       page.status += message => status.Text = message;
       AppWindow.Closing += ask_before_closing;
+
+      // The screen's scale is known once the content is loaded.
+      root.Loaded += (_, _) => fit_to_screen(root.XamlRoot.RasterizationScale);
       refresh();
    }
 
@@ -72,6 +84,28 @@ internal sealed partial class MainWindow : Window
       }
 
       refresh();
+   }
+
+   /// <summary>Gives the window its starting and smallest size, both no larger than the screen's free area.</summary>
+   /// <param name="scale">Screen pixels per layout unit.</param>
+   private void fit_to_screen(double scale)
+   {
+      RectInt32 free = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
+      int width_for(double units) => Math.Min((int)(units * scale), free.Width);
+      int height_for(double units) => Math.Min((int)(units * scale), free.Height);
+
+      if (AppWindow.Presenter is OverlappedPresenter presenter)
+      {
+         presenter.PreferredMinimumWidth = width_for(SMALLEST_WIDTH);
+         presenter.PreferredMinimumHeight = height_for(SMALLEST_HEIGHT);
+      }
+
+      int width = width_for(START_WIDTH);
+      int height = height_for(START_HEIGHT);
+
+      // Centred in the free area.
+      AppWindow.MoveAndResize(new RectInt32(free.X + (free.Width - width >> 1), free.Y + (free.Height - height >> 1),
+                                            width, height));
    }
 
    private static bool is_file_problem(Exception e)
