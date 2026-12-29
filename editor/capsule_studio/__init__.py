@@ -12,4 +12,4 @@
 __version__ = "0.1.0"
 ## Calendar version of this release (D-10: YYYY.MM.DD.MMMM, UTC, zero-padded; stamped when a
 ## release is cut). Plugins' "requires" compare against it.
-__calver__ = "2026.10.17.1315"
+__calver__ = "2026.12.28.1297"

@@ -92,9 +92,10 @@ from typing import TYPE_CHECKING
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from ..core import game_world, paths
+from ..core import game_world, paths, upgrades
 from ..core import project as project_core
 from ..core.document import Document, DocumentError
+from ..core.engine import EngineNotFound
 from ..core.workspace import Workspace
 from ..core.world import Project
 from ..plugins import registry
@@ -119,6 +120,8 @@ WORLD_FILTER = "Worlds (world.json *.json);;All files (*)"
 ADD_WORLD = "Add world to game"
 ## Title of the World page's Create a new world button and its messages.
 CREATE_WORLD = "Create a new world"
+## The upgrade prompt's title (a game made with an older release, D-41).
+UPGRADE_GAME = "Upgrade game"
 ## The World page's empty state while the game names no world: heading, text, why its panels' actions do nothing.
 GAME_WITHOUT_WORLD = ("This game has no world yet",
                       "A world holds the game's maps and tilesets. Create a new, empty one in the game (data/"
@@ -938,6 +941,11 @@ class StudioWindow(QtWidgets.QMainWindow):
          path, _ = QtWidgets.QFileDialog.getOpenFileName(self.dialog_parent(), "Open project", "", PROJECT_FILTER)
          if not path:
             return False
+      # D-41: a game made with an older release is upgraded before any of its files is opened.
+      upgraded = self._offer_upgrade(Path(path), asked)
+      if upgraded is None:
+         return False
+      asked = asked or upgraded
       try:
          doc = project_core.open_project(path)
          files = project_core.game_files(doc)
@@ -993,6 +1001,41 @@ class StudioWindow(QtWidgets.QMainWindow):
       if problems:
          QtWidgets.QMessageBox.warning(self, "Open project", "Some of the game's files are not open:\n\n"
                                        + "\n".join(problems))
+      return True
+
+   def _offer_upgrade(self, path: Path, asked: bool) -> bool | None:
+      """!Offers to upgrade a game made with an older release (core/upgrades.py; the engine's steps).
+      @param path   the game's reference/project.json
+      @param asked  True when the caller asked every page about unsaved changes already
+      @return False when the game is current (or no engine is found to check it), True when it was upgraded (every
+              page was asked about unsaved changes), None when it is not to be opened (refused, cancelled, failed)
+      """
+      try:
+         found = upgrades.plan(path)
+      except EngineNotFound:
+         return False   # the open itself reports a missing engine where it matters
+      if found.refused:
+         QtWidgets.QMessageBox.warning(self.dialog_parent(), UPGRADE_GAME,
+                                       "This game has files that cannot be upgraded to this release; nothing was "
+                                       "changed:\n\n" + upgrades.shown(found.refused))
+         return None
+      if not found.pending:
+         return False
+      # the upgrade rewrites files a page may hold: unsaved changes are settled first
+      if not asked and not self._confirm_all():
+         return None
+      b = QtWidgets.QMessageBox.StandardButton
+      answer = QtWidgets.QMessageBox.question(self.dialog_parent(), UPGRADE_GAME, upgrades.describe(found),
+                                              b.Yes | b.Cancel, b.Yes)
+      if answer != b.Yes:
+         return None
+      try:
+         folder = upgrades.apply(found)
+      except (OSError, ValueError) as e:
+         QtWidgets.QMessageBox.warning(self.dialog_parent(), UPGRADE_GAME, f"The upgrade failed: {e}")
+         return None
+      self.show_status(f"{UPGRADE_GAME}: {len(found.files)} file(s) upgraded"
+                       + (f"; originals in {folder}" if folder is not None else ""))
       return True
 
    def _update_title(self) -> None:

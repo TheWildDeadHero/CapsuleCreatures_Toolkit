@@ -3,14 +3,18 @@
 All notable changes to the CapsuleCreatures Toolkit. Versions are calendar
 versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
 
-## Unreleased
+## 2026.12.28.1297
 
+- **Upgrade prompt**: a game made with an older release is offered an
+  upgrade when the Studio opens it. The changes are listed first, and the
+  originals are copied to the game's `upgrade-backups/`.
 - **ProjectJade** (`jade/`): the start of a native Windows version of the
   Studio, in C# with WinUI 3. Its first version has the map editor; it edits
   the same files as the Python editor and saves them the same (see
-  `jade/README.md`).
+  `jade/README.md`). An early version, in the source only: this release
+  has no download of it.
 - **Plugin panels**: a panel that needs a file names the suffixes it opens
-  (`add_panel(..., needs="file", suffixes=(".pk3",))`); `plugin-panel
+  (`add_panel(..., needs="file", suffixes=(".acme",))`); `plugin-panel
   PANEL_ID FILE` hands it such a file (`EditorPanel.open_file()`), and
   `--list` shows what each opens; `--plugin FOLDER` loads a plugin no game
   lists. The plugin-panel window's Save and close
@@ -48,8 +52,8 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
   declares it needs (`add_panel(..., needs="world" | "game" | "file" |
   "nothing")`): no Studio, and no world unless it needs one.
 - The Field frame's Warp page names the hook told each warp a script or a
-  warp slot starts (where a game plays its warp music and sounds). Needs an
-  engine with D-36 §3.2 F4b; with an older one it stays read only.
+  warp slot starts (where a game plays its warp music and sounds). With an
+  older engine it stays read only.
 - **Bestiary** (the engine's bestiary module): a World page tab and the
   `bestiary-editor` tool for a game's bestiary (`capsule.bestiary/1`, named
   by `reference/project.json` `"bestiary"`): **Entries** (one column per
@@ -66,17 +70,12 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
   Bestiary page (`ctx.add_bestiary_tab()`, `ctx.add_bestiary_importer()`,
   `ctx.add_bestiary_validator()`); `examples/plugins/bestiary_sample` shows
   all three. Plugins written for API 1 and 2 load as before.
-- The reference rules are found in the workspace folder without
-  `CAPSULE_REFERENCE`: a toolkit in a second work copy (`CapsuleCreatures-work2`)
-  uses `CapsuleCreatures_PocketProject-work2/rules` first, then
-  `CapsuleCreatures_PocketProject-work/rules`, then
-  `CapsuleCreatures_PocketProject/rules`.
 - The Field frame edits a profile's **parts**: lists of items the frame runs
   with a part item, and which the game's screens can run on their own (the
   Edit chooser, New part, Remove part, Run part). It also names the
   **intent hook** (the walker's input the field takes), and the Steps page
   names the scripts' **stop** condition (a game native ending a script).
-  Needs an engine with D-36 §3.2 F4a; with an older one these stay read only.
+  With an older engine these stay read only.
 - A **Steps** page in the Field frame: the step events in order (a spotter,
   an on-frame trigger, a finished step's hook, a check such as an encounter
   check, the field's event or the game's own, the expiry messages and the
@@ -113,7 +112,7 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
   program, the ROM in mGBA or No$GBA, the disc image in Flycast).
   `capsule-studio build GAME [--target ID|all] [--debug] [--run]` does the
   same on the command line.
-- **Battle animation tools** (M5 S8) in the scene editor and the Studio's
+- **Battle animation tools** in the scene editor and the Studio's
   Assets page: **Anim scripts** (an animation bank's scripts stepped
   frame by frame as the engine's player runs them, with a timeline of
   sprites, tasks, sound and background), **Affine anims** (an editor for
@@ -122,7 +121,7 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
   preview of per-line tables: the engine's wave, weight ramps, windows)
   and **Anim scenes** (the engine sandbox's scenes through its
   `capsule_anim_view`).
-- **VM extensions** (M5 VX, D-39) in the scene editor and the Studio's
+- **VM extensions** in the scene editor and the Studio's
   Assets page: a game's VM extension manifests with the engine's checks,
   each command table's progress (aliases against natives), the opcodes
   with their reasons, owners, usage and GBA sizes, and a copyable report.
