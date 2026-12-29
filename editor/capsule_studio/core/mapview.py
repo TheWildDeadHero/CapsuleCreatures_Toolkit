@@ -348,6 +348,54 @@ def render_map(mp: CompiledData, x0: int, y0: int, w: int, h: int, world: Compil
    return img
 
 
+def metatile_average(cache: TileCache, index: CellShow) -> Rgba:
+   """!The average color of a metatile's opaque pixels (a minimap's pixel), and how much of it is opaque.
+   @param cache  the map's TileCache (no backdrop: palette index 0 transparent)
+   @param index  a metatile id
+   @return (r, g, b, a): a is the opaque share of the 256 pixels, 0-255
+   """
+   _w, _h, px = cache.metatile(index) if isinstance(index, int) else cache.entries(index)
+   r = g = b = n = 0
+   for o in range(0, len(px), RGBA_BYTES):
+      if px[o + RGBA_BYTES - 1]:
+         r, g, b, n = r + px[o], g + px[o + GREEN], b + px[o + BLUE], n + 1
+   if n == 0:
+      return 0, 0, 0, 0
+   return r // n, g // n, b // n, n * OPAQUE // (METATILE * METATILE)
+
+
+def minimap(mp: CompiledData) -> RgbaImage:
+   """!A compiled map at one pixel per metatile cell (its chunks' rectangle): each cell the average colors of its
+   layers' metatiles over the backdrop, back to front (light enough for every map of a large world: each metatile
+   is averaged once).
+   @param mp  compiled map
+   @return (w, h, RGBA) with w, h the map's size in metatiles
+   """
+   mc = engine.tool("map_compiler")
+   x0, y0, w, h = map_bounds(mp)
+   back = bgr_to_rgb(mp["backdrop"])
+   img = blank(w, h, back + (OPAQUE,))
+   _iw, _ih, px = img
+   cache = TileCache(mp)
+   averages: dict[int, Rgba] = {}
+   order = draw_order(mp)
+   for y in range(h):
+      for x in range(w):
+         o = (y * w + x) * RGBA_BYTES
+         for k in order:
+            index = mc.metatile_at(mp, k, x0 + x, y0 + y)
+            if not 0 <= index < len(mp["metatiles"]):
+               continue
+            if index not in averages:
+               averages[index] = metatile_average(cache, index)
+            r, g, b, a = averages[index]
+            # mixes the layer in by its opaque share, as blend() mixes a tint
+            px[o] = (px[o] * (OPAQUE - a) + r * a) // OPAQUE
+            px[o + GREEN] = (px[o + GREEN] * (OPAQUE - a) + g * a) // OPAQUE
+            px[o + BLUE] = (px[o + BLUE] * (OPAQUE - a) + b * a) // OPAQUE
+   return img
+
+
 def map_bounds(mp: CompiledData) -> tuple[int, int, int, int]:
    """!Metatile rectangle covering a compiled map's chunks.
    @param mp  compiled map

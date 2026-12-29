@@ -16,7 +16,9 @@ boxed creatures of a test save.
     battle FILE recruit break-free [KEY ...]
     battle FILE recruit odds [INPUT=V ...] [--species S]
                                                  recruit_odds for these inputs (a species gives its rate)
-    battle FILE recruit item ITEM BONUS          the item recruits: `recruit holder BONUS;` in its use_battle
+    battle FILE recruit item ITEM BONUS [--rate N]
+                                                 the item recruits: `recruit holder BONUS [rate N];` in its
+                                                 use_battle (D-51: N adds to the recruit rate, rate_bonus)
     battle FILE storage show [--platform P]      the boxes, the budget and the save image
     battle FILE storage enable [--boxes N] [--size N]
     battle FILE storage disable
@@ -36,6 +38,7 @@ import argparse
 from collections.abc import Callable
 
 from ..core import inventory
+from ..core.battle import BattleProject
 from ..core.document import Document
 from ..core.structure import recruit, stats, storage
 from .battle_cmds import open_project, save_if_valid
@@ -89,9 +92,10 @@ def register_actions(s: argparse._SubParsersAction) -> None:
    r.add_argument("inputs", nargs="*", metavar="INPUT=V")
    r.add_argument("--species", help="read the species' recruit rate")
    r.set_defaults(run=cmd_odds)
-   r = a.add_parser("item", help="make an item recruit (`recruit holder BONUS;`)")
+   r = a.add_parser("item", help="make an item recruit (`recruit holder BONUS [rate N];`)")
    r.add_argument("item")
    r.add_argument("bonus", type=int)
+   r.add_argument("--rate", type=int, help="an addend to the recruit rate (recruit_odds' rate_bonus)")
    r.set_defaults(run=cmd_item)
 
    q = s.add_parser("storage", help="the storage boxes: show | enable | disable | set | names | rename")
@@ -151,6 +155,16 @@ def _none(value: str) -> str | None:
 
 # -- recruit ----------------------------------------------------------------------------------------------------------
 
+def _call_text(p: BattleProject, item: str) -> str:
+   """!An item's recruit call in words: its bonus and its rate addend (D-51).
+   @param p     BattleProject
+   @param item  item name
+   @return e.g. "bonus 10, rate 20"
+   """
+   rate = recruit.recruit_rate(p, item)
+   return f"bonus {recruit.recruit_bonus(p, item)}" + (f", rate {rate}" if rate is not None else "")
+
+
 def cmd_show(args: argparse.Namespace) -> int:
    """!Prints the recruit rules and the items that recruit.
    @param args  parsed arguments
@@ -161,8 +175,7 @@ def cmd_show(args: argparse.Namespace) -> int:
       print(line)
    print(f"{recruit.pipeline_name()}: " + ("the ruleset's" if recruit.has_pipeline(p) else "not in the ruleset"))
    items = recruit.recruit_items(p)
-   print("items that recruit: " + (", ".join(f"{i} (bonus {recruit.recruit_bonus(p, i)})" for i in items) or
-                                   "none"))
+   print("items that recruit: " + (", ".join(f"{i} ({_call_text(p, i)})" for i in items) or "none"))
    return 0
 
 
@@ -301,7 +314,7 @@ def cmd_item(args: argparse.Namespace) -> int:
    """
    p = open_project(args)
    with p.battle.edit("Recruit logic"):
-      recruit.set_recruit_logic(p, args.item, args.bonus)
+      recruit.set_recruit_logic(p, args.item, args.bonus, rate=args.rate)
    return save_if_valid(p)
 
 

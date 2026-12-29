@@ -5,6 +5,34 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
 
 ## Unreleased
 
+- **Bestiary**: spawn-rarity tiers on the Habitat tab (the Tiers view edits
+  them; the table's Rarity column shows each method's tier and share) and
+  the **Map** view: every map of the world as a small picture, those of the
+  chosen entry's habitat tinted by its tier there (drawn on demand, one map
+  at a time, and cached). A **Reveal** tab edits the reveal rules (what an
+  entry shows once seen, caught or counted) with a preview. Command line:
+  `bestiary PROJECT habitat-tiers ...`, `bestiary PROJECT reveal ...`,
+  `function add NAME --kind reveal`; `show` and `habitat` print the tiers.
+- **Unowned held items**: Battle > Species has a **Held items (unowned)**
+  row: the items a creature of the species met without an owner holds,
+  each with its chance, in the order of the draw a battle's start makes
+  (Set, Remove, Up, Down), checked by the engine's battle compiler; an item
+  rename follows into the lists. Commands `battle FILE unowned-items
+  SPECIES [set ITEM CHANCE | remove ITEM | up ITEM | down ITEM]` and
+  `battle FILE unowned-roll [--out-of N|default] [--empty last|first]`.
+- **Bestiary**: a read-only **Held items** tab (each entry's unowned held
+  items with their chances and shares of the draw) and **Add held items
+  function**; `bestiary GAME held [ENTRY]`, `function add NAME --kind
+  held_items`.
+
+- **Battle context** (Structure > Battle context; `battle FILE context show|set|clear|from-world|check`): the
+  engine's new `battle_context` names (encounter methods and map kinds copied from and checked against a world,
+  battle kinds, the clock's periods), which effect logic's new reads compare with; the Logic page's names and
+  catalog take them, and its ref picker the engine's new reads (`field.encounter_method`, `holder.caught`,
+  `holder.base(STAT)`, `holder.transforms_with(ITEM)`, ...), `keep_item` and the `recruited` hook.
+- **Recruit**: the preview's **Rate bonus** (the pipeline's new `rate_bonus` input; an item's own
+  `recruit holder BONUS rate N` fills it); `recruit item ITEM BONUS --rate N`; the items list and `recruit show`
+  name each item's rate addend.
 - **Panel guards**: a panel can no longer set an attribute that hides one of
   `EditorPanel`'s methods (`self.stop = ...` hid `stop()` and broke Save
   all); it is refused at once with `HiddenMethodError`, naming both. A

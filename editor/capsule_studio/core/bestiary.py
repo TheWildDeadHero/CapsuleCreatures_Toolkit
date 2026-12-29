@@ -1,6 +1,7 @@
 """!A game's bestiary (capsule.bestiary/1, the engine's capsule::bestiary module): its entries, the dexes that
 number them, the parameters the game declares for every entry, the areas (named groups of the world's maps), the
-functions the engine computes (the habitat) and the entries' values and habitat overrides.
+functions the engine computes (the habitat, with its spawn-rarity tiers, and the reveal rules; the held items, each
+entry's unowned held items from its species) and the entries' values and habitat overrides.
 
 The engine's tools/bestiary_compiler.py is the one authority: what a manifest may hold, every check and the
 habitat computed from the world's encounter tables come from its load() and compile_bestiary(); this module only
@@ -18,17 +19,20 @@ battle data follows into the bestiary (follow_species(): the bestiary opened as 
 followers, edited in the rename's undo step and saved with the battle data); a removed species that an entry or a
 value names is refused there as a use. The bestiary names no encounter method or condition (the habitat records
 their bits, computed at build time) and the toolkit has no map rename, so nothing else outside follows.
-Areas renamed here follow into the values of area parameters and the habitat overrides.
+Areas renamed here follow into the values of area parameters and the habitat overrides; parameters and functions
+renamed or removed here follow into the reveal rules that name them.
 
 Qt-free: the Bestiary page (capsule_studio/extensions/bestiary) and `capsule-studio bestiary` use it.
 """
 from __future__ import annotations
 
 import copy
+import json
 import re
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from fractions import Fraction
 from pathlib import Path
 from types import ModuleType
 from typing import TYPE_CHECKING, Any
@@ -56,6 +60,34 @@ DEFAULT_HABITAT_NAME = "habitat"
 ALL = "all"
 ## The habitat function's kind (the compiler's FUNCTION_KINDS[0]).
 HABITAT_KIND = "habitat"
+## The reveal function's kind (the compiler's REVEAL_KIND): which parameters an entry shows, by its dex state.
+REVEAL_KIND = "reveal"
+## Name of a new bestiary's reveal function.
+DEFAULT_REVEAL_NAME = "reveal"
+## The habitat function's key of its spawn-rarity tiers.
+TIERS_KEY = "tiers"
+## A tier's key of its least share of a table.
+TIER_MIN = "min"
+## The reveal function's key of its rules.
+RULES_KEY = "rules"
+## A rule's key of the parameters and functions it shows.
+RULE_PARAMS = "params"
+## A rule's key of its condition(s).
+RULE_WHEN = "when"
+## A counter condition's keys: the save parameter and its least value.
+COUNTER_PARAM = "param"
+## A counter condition's least value.
+COUNTER_AT_LEAST = "at_least"
+## The conditions given as words (the compiler's REVEAL_WHENS but the counter).
+WHEN_WORDS = ("seen", "caught")
+## How a counter condition is written in text fields and on the command line ("defeated>=3").
+AT_LEAST_MARK = ">="
+## A preview's dex states: unseen, seen, caught.
+DEX_STATES = ("unseen", "seen", "caught")
+## The held items function's kind (the compiler's HELD_ITEMS_KIND: each entry's unowned held items).
+HELD_ITEMS_KIND = "held_items"
+## Name of a held items function the page adds.
+DEFAULT_HELD_ITEMS_NAME = "held_items"
 ## Key of a new entry without a species.
 NEW_ENTRY_KEY = "entry"
 ## The keys of a habitat override.
@@ -82,6 +114,11 @@ KEY_CHARACTERS = re.compile(r"[^0-9a-z]+")
 MAX_KEY_SUFFIX = 0xFFFF
 ## First suffix of a repeated key.
 FIRST_KEY_SUFFIX = 2
+
+## A share's percentage scale.
+PERCENT = 100
+## Decimals a share's percentage shows.
+PERCENT_DIGITS = 1
 
 ## How the compiler's warnings name their level ("FILE: warning: ...").
 WARNING_MARK = ": warning: "
@@ -153,6 +190,23 @@ class HabitatRecord:
    methods: list[str]
    ## Names of the conditions every appearance there requires.
    conditions: list[str]
+   ## The spawn-rarity tier of each method (its name; empty without tiers or for an added area).
+   tiers: list[str] = field(default_factory=list)
+   ## The species' best share of the area's tables by each method (0 to 1; empty for an added area).
+   shares: list[Fraction] = field(default_factory=list)
+
+
+@dataclass
+class HeldItem:
+   """!One of an entry's unowned held items, with names (the held_items function's record)."""
+   ## The item's name.
+   item: str
+   ## Its chance as text ("50%", "1/3").
+   chance: str
+   ## Its share of the battle's draw.
+   share: int
+   ## The draw's outcomes.
+   out_of: int
 
 
 @dataclass
@@ -406,6 +460,54 @@ class Bestiary:
       return next((f.get("name") for f in self.functions() if isinstance(f, dict) and f.get("kind") == HABITAT_KIND),
                   None)
 
+   def habitat_function(self) -> JsonDict | None:
+      """!The habitat function's declaration.
+      @return it (live), or None when the bestiary declares none
+      """
+      return next((f for f in self.functions() if isinstance(f, dict) and f.get("kind") == HABITAT_KIND), None)
+
+   def tiers(self) -> list[JsonDict]:
+      """!The habitat's spawn-rarity tiers, most common first.
+      @return [{"name", "min"}] as the manifest gives them (a copy; [] without tiers or a habitat function)
+      """
+      f = self.habitat_function()
+      out = f.get(TIERS_KEY) if f is not None else None
+      return copy.deepcopy(out) if isinstance(out, list) else []
+
+   def reveal_function(self) -> JsonDict | None:
+      """!The reveal function's declaration.
+      @return it (live), or None when the bestiary declares none
+      """
+      return next((f for f in self.functions() if isinstance(f, dict) and f.get("kind") == REVEAL_KIND), None)
+
+   def reveal_rules(self) -> list[JsonDict]:
+      """!The reveal function's rules.
+      @return [{"params", "when"}] as the manifest gives them (a copy; [] without a reveal function)
+      """
+      f = self.reveal_function()
+      out = f.get(RULES_KEY) if f is not None else None
+      return copy.deepcopy(out) if isinstance(out, list) else []
+
+   def subjects(self) -> list[str]:
+      """!What a reveal rule may show: the parameters, then the functions but the reveal itself.
+      @return names
+      """
+      return [p.get("name") for p in self.params()] + \
+         [f.get("name") for f in self.functions() if isinstance(f, dict) and f.get("kind") != REVEAL_KIND]
+
+   def counters(self) -> list[str]:
+      """!The parameters a reveal condition may count: the save number parameters.
+      @return names
+      """
+      return [p.get("name") for p in self.params() if p.get("storage") == "save" and p.get("kind") == "number"]
+
+   def held_items_name(self) -> str | None:
+      """!The held items function's name.
+      @return its name, or None when the bestiary declares none
+      """
+      return next((f.get("name") for f in self.functions()
+                   if isinstance(f, dict) and f.get("kind") == HELD_ITEMS_KIND), None)
+
    def values(self, key: str) -> JsonDict:
       """!An entry's values as the manifest gives them.
       @param key  the entry
@@ -537,17 +639,101 @@ class Bestiary:
       h = result["habitat"]
       areas = [a["name"] for a in result["areas"]]
 
-      def named(records: Sequence[tuple[int, int, int]]) -> list[HabitatRecord]:
+      def named(records: Sequence[tuple[int, int, int]], tiers: Sequence[Sequence[int]],
+                shares: Sequence[Sequence[Fraction]]) -> list[HabitatRecord]:
          """!Records with names.
          @param records  (area, methods, conditions) index records
+         @param tiers    their tiers per method
+         @param shares   their shares per method
          @return HabitatRecords
          """
-         return [HabitatRecord(areas[a], _bits(h["methods"], m), _bits(h["conditions"], c)) for a, m, c in records]
+         return [HabitatRecord(areas[a], _bits(h["methods"], m), _bits(h["conditions"], c),
+                               [h["tier_names"][t] for t in ts], list(xs))
+                 for (a, m, c), ts, xs in zip(records, tiers, shares)]
 
       o = h["overrides"][k]
-      return HabitatView(key, named(h["computed"][k]), named(h["records"][k]),
+      return HabitatView(key, named(h["computed"][k], h["computed_tiers"][k], h["computed_shares"][k]),
+                         named(h["records"][k], h["tiers"][k], h["shares"][k]),
                          [areas[a] for a in o["add"]] if o is not None else [],
                          [areas[a] for a in o["remove"]] if o is not None else [], h["hidden"][k])
+
+   def area_tiers(self, key: str) -> dict[str, int | None]:
+      """!The areas of an entry's habitat (after its override) with its most common tier in each.
+      @param key  the entry
+      @return {area name: tier index (0 the most common), or None (no tiers, or an area the override adds)}; {} when
+              the bestiary does not compile, declares no habitat or hides the entry's
+      """
+      result = self.compile()[0]
+      if result is None or result["habitat"] is None:
+         return {}
+      keys = [e["key"] for e in result["entries"]]
+      if key not in keys:
+         raise DocumentError(f"no entry {key!r}")
+      k = keys.index(key)
+      h = result["habitat"]
+      return {result["areas"][a]["name"]: (min(ts) if ts else None)
+              for (a, _m, _c), ts in zip(h["records"][k], h["tiers"][k])}
+
+   def map_tints(self, key: str) -> dict[str, int | None]:
+      """!The world's maps an entry's habitat covers (the Habitat tab's map tint), each with the entry's most common
+      tier among the areas the map is in.
+      @param key  the entry
+      @return {map name: tier index, or None (listed without a tier)}; maps in none of its areas are left out
+      """
+      tiers = self.area_tiers(key)
+      out: dict[str, int | None] = {}
+      for a in self.areas():
+         if a.get("name") not in tiers:
+            continue
+         t = tiers[a.get("name")]
+         for m in a.get("maps", []):
+            old = out.get(m)
+            out[m] = t if m not in out else (old if t is None else t if old is None else min(old, t))
+      return out
+
+   def reveal_preview(self, state: str, counters: dict[str, int] | None = None) -> list[tuple[str, bool]]:
+      """!What an entry in a dex state shows (the reveal rules, as the engine's shown() reads them).
+      @param state     one of DEX_STATES
+      @param counters  the entry's save number values by parameter name (absent: 0), or None
+      @return [(subject name, shown)] for every subject (subjects()); [] when the bestiary does not compile
+      """
+      if state not in DEX_STATES:
+         raise DocumentError(f"unknown dex state {state!r} (one of {', '.join(DEX_STATES)})")
+      result = self.compile()[0]
+      if result is None:
+         return []
+      bc = compiler()
+      params = [p["name"] for p in result["params"]]
+      unknown = sorted(set(counters or {}) - set(params))
+      if unknown:
+         raise DocumentError(f"no parameter {', '.join(map(repr, unknown))}")
+      values = {params.index(n): v for n, v in (counters or {}).items()}
+      rules = result["reveal"]["rules"] if result["reveal"] is not None else []
+      seen, caught = state != DEX_STATES[0], state == DEX_STATES[-1]
+      out = []
+      for k, n in enumerate(params):
+         out.append((n, bc.reveal_shown(rules, k, seen, caught, values)))
+      for k, f in enumerate(result["functions"]):
+         if f["kind"] != REVEAL_KIND:
+            out.append((f["name"], bc.reveal_shown(rules, bc.FUNCTION_SUBJECT + k, seen, caught, values)))
+      return out
+
+   def held_items(self, key: str) -> list[HeldItem] | None:
+      """!An entry's unowned held items (the held_items function: the battle manifest's species `unowned_items`).
+      @param key  the entry
+      @return its items in the draw's order, or None when the bestiary does not compile or declares no held_items
+              function
+      """
+      result = self.compile()[0]
+      if result is None or result.get("held_items") is None:
+         return None
+      keys = [e["key"] for e in result["entries"]]
+      if key not in keys:
+         raise DocumentError(f"no entry {key!r}")
+      k = keys.index(key)
+      h = result["held_items"]
+      return [HeldItem(h["items"][i - 1], compiler().chance_text(c), share, h["out_of"])
+              for (i, share), c in zip(h["records"][k], h["chances"][k])]
 
    def area_of_maps(self) -> dict[str, list[str]]:
       """!Each map's areas.
@@ -998,6 +1184,7 @@ def remove_param(b: Bestiary, name: str) -> int:
    n = 0
    with b.change(f"Remove parameter {name}") as d:
       d["parameters"] = [p for p in d["parameters"] if p.get("name") != name]
+      _drop_subject(d, name)
       for key in list(_values(d)):
          if name in d["values"][key]:
             del d["values"][key][name]
@@ -1023,6 +1210,7 @@ def rename_param(b: Bestiary, old: str, new: str) -> int:
    with b.change(f"Rename parameter {old}") as d:
       b.param(old)["name"] = new
       n = _rename_value_key(d, old, new)
+      _rename_subject(d, old, new)
    return n
 
 
@@ -1365,8 +1553,11 @@ def add_function(b: Bestiary, name: str, kind: str = HABITAT_KIND) -> None:
    @return None
    """
    name = _clean(name, "function")
+   decl: JsonDict = {"name": name, "kind": kind}
+   if kind == REVEAL_KIND:
+      decl[RULES_KEY] = []   # every subject shown until a rule names it
    with b.change(f"Add function {name}") as d:
-      d.setdefault("functions", []).append({"name": name, "kind": kind})
+      d.setdefault("functions", []).append(decl)
 
 
 def remove_function(b: Bestiary, name: str) -> int:
@@ -1380,6 +1571,7 @@ def remove_function(b: Bestiary, name: str) -> int:
    n = 0
    with b.change(f"Remove function {name}") as d:
       d["functions"] = [f for f in d["functions"] if f.get("name") != name]
+      _drop_subject(d, name)
       for key in list(_values(d)):
          if name in d["values"][key]:
             del d["values"][key][name]
@@ -1401,6 +1593,7 @@ def rename_function(b: Bestiary, old: str, new: str) -> int:
       raise DocumentError(f"no function {old!r}")
    with b.change(f"Rename function {old}") as d:
       next(f for f in d["functions"] if f.get("name") == old)["name"] = new
+      _rename_subject(d, old, new)
       return _rename_value_key(d, old, new)
 
 
@@ -1484,6 +1677,355 @@ def set_override(b: Bestiary, key: str, add: Sequence[str] | None = None, remove
       _values(d).setdefault(key, {})[fn] = copy.deepcopy(o)
       _tidy_override(d, key, fn)
    return override(b, key)
+
+
+# -- spawn-rarity tiers --------------------------------------------------------------------------------------------
+
+def parse_share(text: str) -> Any:
+   """!A tier's least share as the manifest writes it, from a text field or the command line: "20%" and "1/5" stay
+   texts, a plain number ("0.2", "0", "1") becomes a number.
+   @param text  the text
+   @return a text or a number (the compiler checks it)
+   """
+   t = text.strip()
+   if not t:
+      raise DocumentError("a tier needs a min: the least share of a table, e.g. 20%, 1/5, 0.2 or 0")
+   try:
+      v = json.loads(t)
+   except ValueError:
+      return t
+   return v if isinstance(v, (int, float)) and not isinstance(v, bool) else t
+
+
+def format_share(value: Any) -> str:
+   """!A tier's least share as a text field shows it.
+   @param value  the manifest's value
+   @return its text
+   """
+   return value if isinstance(value, str) else json.dumps(value)
+
+
+def percent(share: Fraction) -> str:
+   """!A share as a percentage ("33.3%", "100%").
+   @param share  0 to 1
+   @return text
+   """
+   return f"{float(share) * PERCENT:.{PERCENT_DIGITS}f}".rstrip("0").rstrip(".") + "%"
+
+
+def _tiers_of(d: JsonDict, fn: str) -> list[JsonDict]:
+   """!The habitat function's tier list in the manifest, created when missing.
+   @param d   the manifest
+   @param fn  the habitat function's name
+   @return the list (live)
+   """
+   f = next(f for f in d["functions"] if f.get("name") == fn)
+   if not isinstance(f.get(TIERS_KEY), list):
+      f[TIERS_KEY] = []
+   return f[TIERS_KEY]
+
+
+def _tidy_tiers(d: JsonDict, fn: str) -> None:
+   """!Drops an empty tier list (no tiers).
+   @param d   the manifest
+   @param fn  the habitat function
+   @return None
+   """
+   f = next(f for f in d["functions"] if f.get("name") == fn)
+   if f.get(TIERS_KEY) == []:
+      del f[TIERS_KEY]
+
+
+def _tier_index(b: Bestiary, name: str) -> int:
+   """!A tier's position.
+   @param b     Bestiary
+   @param name  the tier
+   @return its index
+   """
+   names = [t.get("name") for t in b.tiers()]
+   if name not in names:
+      raise DocumentError(f"no tier {name!r} (tiers: {', '.join(map(str, names)) or 'none'})")
+   return names.index(name)
+
+
+def add_tier(b: Bestiary, name: str, minimum: Any, index: int | None = None) -> None:
+   """!Adds a spawn-rarity tier to the habitat (most common first: its min must stay below the tier before's).
+   @param b        Bestiary
+   @param name     its name
+   @param minimum  the least share of a table it needs ("20%", "1/5", 0.2, 0)
+   @param index    its position (None: the end, the rarest)
+   @return None
+   """
+   fn = _habitat_fn(b)
+   name = _clean(name, "tier")
+   if name in [t.get("name") for t in b.tiers()]:
+      raise DocumentError(f"there is a tier {name!r} already")
+   with b.change(f"Add tier {name}") as d:
+      tiers = _tiers_of(d, fn)
+      tiers.insert(len(tiers) if index is None else max(0, min(index, len(tiers))), {"name": name, TIER_MIN: minimum})
+
+
+def remove_tier(b: Bestiary, name: str) -> None:
+   """!Removes a tier (the last one going leaves the habitat without tiers).
+   @param b     Bestiary
+   @param name  the tier
+   @return None
+   """
+   fn = _habitat_fn(b)
+   k = _tier_index(b, name)
+   with b.change(f"Remove tier {name}") as d:
+      del _tiers_of(d, fn)[k]
+      _tidy_tiers(d, fn)
+
+
+def set_tier(b: Bestiary, name: str, new_name: str | None = None, minimum: Any = None) -> None:
+   """!Renames a tier or changes its least share.
+   @param b         Bestiary
+   @param name      the tier
+   @param new_name  its new name, or None
+   @param minimum   its new min, or None
+   @return None
+   """
+   fn = _habitat_fn(b)
+   k = _tier_index(b, name)
+   if new_name is not None:
+      new_name = _clean(new_name, "tier")
+      if new_name != name and new_name in [t.get("name") for t in b.tiers()]:
+         raise DocumentError(f"there is a tier {new_name!r} already")
+   with b.change(f"Tier {name}") as d:
+      t = _tiers_of(d, fn)[k]
+      if new_name is not None:
+         t["name"] = new_name
+      if minimum is not None:
+         t[TIER_MIN] = minimum
+
+
+def move_tier(b: Bestiary, name: str, delta: int) -> int:
+   """!Moves a tier up (more common) or down.
+   @param b      Bestiary
+   @param name   the tier
+   @param delta  -1 up, 1 down
+   @return its new index
+   """
+   fn = _habitat_fn(b)
+   k = _tier_index(b, name)
+   to = max(0, min(k + delta, len(b.tiers()) - 1))
+   if to != k:
+      with b.change(f"Move tier {name}") as d:
+         tiers = _tiers_of(d, fn)
+         tiers.insert(to, tiers.pop(k))
+   return to
+
+
+def clear_tiers(b: Bestiary) -> int:
+   """!Takes every tier away (the habitat's records have none).
+   @param b  Bestiary
+   @return how many went
+   """
+   fn = _habitat_fn(b)
+   n = len(b.tiers())
+   if n:
+      with b.change("Clear tiers") as d:
+         next(f for f in d["functions"] if f.get("name") == fn).pop(TIERS_KEY, None)
+   return n
+
+
+# -- reveal rules ----------------------------------------------------------------------------------------------------
+
+def _reveal_fn(b: Bestiary) -> str:
+   """!The reveal function's name.
+   @param b  Bestiary
+   @return the name
+   @throws DocumentError when there is none
+   """
+   f = b.reveal_function()
+   if f is None:
+      raise DocumentError("the bestiary declares no reveal function (`bestiary PROJECT function add reveal --kind "
+                          "reveal`)")
+   return f.get("name")
+
+
+def _rules_of(d: JsonDict, fn: str) -> list[JsonDict]:
+   """!The reveal function's rule list in the manifest, created when missing.
+   @param d   the manifest
+   @param fn  the reveal function's name
+   @return the list (live)
+   """
+   f = next(f for f in d["functions"] if f.get("name") == fn)
+   if not isinstance(f.get(RULES_KEY), list):
+      f[RULES_KEY] = []
+   return f[RULES_KEY]
+
+
+def parse_when(text: str) -> Any:
+   """!A rule's condition from a text field or the command line: "seen", "caught" or "COUNTER>=N", several joined
+   with "," (all must hold).
+   @param text  the text
+   @return the manifest's "when": a word, a counter object, or a list of them
+   """
+   conds: list[Any] = []
+   for part in split_names(text):
+      if AT_LEAST_MARK in part:
+         name, _, n = part.partition(AT_LEAST_MARK)
+         try:
+            least = int(n.strip(), 0)
+         except ValueError:
+            raise DocumentError(f"{part!r}: COUNTER{AT_LEAST_MARK}N takes a whole number") from None
+         conds.append({COUNTER_PARAM: name.strip(), COUNTER_AT_LEAST: least})
+      elif part in WHEN_WORDS:
+         conds.append(part)
+      else:
+         raise DocumentError(f"{part!r}: a condition is {' or '.join(WHEN_WORDS)} or COUNTER{AT_LEAST_MARK}N")
+   if not conds:
+      raise DocumentError(f"a rule needs a condition: {', '.join(WHEN_WORDS)} or COUNTER{AT_LEAST_MARK}N")
+   return conds[0] if len(conds) == 1 else conds
+
+
+def format_when(when: Any) -> str:
+   """!A rule's condition as parse_when() reads it.
+   @param when  the manifest's "when"
+   @return text
+   """
+   out = []
+   for c in when if isinstance(when, list) else [when]:
+      if isinstance(c, dict):
+         out.append(f"{c.get(COUNTER_PARAM)}{AT_LEAST_MARK}{c.get(COUNTER_AT_LEAST)}")
+      else:
+         out.append(str(c))
+   return f"{LIST_SEPARATOR} ".join(out)
+
+
+def _check_rule(b: Bestiary, params: Sequence[str]) -> list[str]:
+   """!A rule's subjects, checked against the bestiary's.
+   @param b       Bestiary
+   @param params  the names
+   @return them as a list
+   """
+   known = b.subjects()
+   for n in params:
+      if n not in known:
+         raise DocumentError(f"no parameter or function {n!r} (a rule shows: {', '.join(map(str, known)) or 'none'})")
+   if not params:
+      raise DocumentError("a rule shows at least one parameter or function")
+   return list(params)
+
+
+def add_rule(b: Bestiary, params: Sequence[str], when: Any, index: int | None = None) -> int:
+   """!Adds a reveal rule: its parameters and functions show when its condition holds.
+   @param b       Bestiary
+   @param params  what it shows
+   @param when    its condition ("seen", "caught", {"param", "at_least"} or a list of them: parse_when())
+   @param index   its position (None: the end)
+   @return its index
+   """
+   fn = _reveal_fn(b)
+   rule = {RULE_PARAMS: _check_rule(b, params), RULE_WHEN: copy.deepcopy(when)}
+   with b.change("Add reveal rule") as d:
+      rules = _rules_of(d, fn)
+      at = len(rules) if index is None else max(0, min(index, len(rules)))
+      rules.insert(at, rule)
+   return at
+
+
+def _rule_index(b: Bestiary, index: int) -> int:
+   """!A rule's index, checked.
+   @param b      Bestiary
+   @param index  0 first
+   @return it
+   """
+   n = len(b.reveal_rules())
+   if not 0 <= index < n:
+      raise DocumentError(f"no reveal rule {index + 1} (the reveal has {n})")
+   return index
+
+
+def remove_rule(b: Bestiary, index: int) -> None:
+   """!Removes a reveal rule.
+   @param b      Bestiary
+   @param index  0 first
+   @return None
+   """
+   fn = _reveal_fn(b)
+   k = _rule_index(b, index)
+   with b.change("Remove reveal rule") as d:
+      del _rules_of(d, fn)[k]
+
+
+def set_rule(b: Bestiary, index: int, params: Sequence[str] | None = None, when: Any = None) -> None:
+   """!Changes a reveal rule's parameters or condition.
+   @param b       Bestiary
+   @param index   0 first
+   @param params  what it shows now, or None to keep them
+   @param when    its condition now, or None to keep it
+   @return None
+   """
+   fn = _reveal_fn(b)
+   k = _rule_index(b, index)
+   checked = _check_rule(b, params) if params is not None else None
+   with b.change("Reveal rule") as d:
+      rule = _rules_of(d, fn)[k]
+      if checked is not None:
+         rule[RULE_PARAMS] = checked
+      if when is not None:
+         rule[RULE_WHEN] = copy.deepcopy(when)
+
+
+def move_rule(b: Bestiary, index: int, delta: int) -> int:
+   """!Moves a reveal rule up or down (the order is only the manifest's: rules naming one subject are alternatives).
+   @param b      Bestiary
+   @param index  0 first
+   @param delta  -1 up, 1 down
+   @return its new index
+   """
+   fn = _reveal_fn(b)
+   k = _rule_index(b, index)
+   to = max(0, min(k + delta, len(b.reveal_rules()) - 1))
+   if to != k:
+      with b.change("Move reveal rule") as d:
+         rules = _rules_of(d, fn)
+         rules.insert(to, rules.pop(k))
+   return to
+
+
+def _rename_subject(d: JsonDict, old: str, new: str) -> None:
+   """!A renamed parameter or function follows into the reveal rules (what they show, the counters they read).
+   @param d    the manifest
+   @param old  its name
+   @param new  the new name
+   @return None
+   """
+   for f in d.get("functions") or []:
+      if not isinstance(f, dict) or f.get("kind") != REVEAL_KIND or not isinstance(f.get(RULES_KEY), list):
+         continue
+      for r in f[RULES_KEY]:
+         if not isinstance(r, dict):
+            continue
+         if isinstance(r.get(RULE_PARAMS), list):
+            r[RULE_PARAMS] = [new if n == old else n for n in r[RULE_PARAMS]]
+         when = r.get(RULE_WHEN)
+         for c in when if isinstance(when, list) else [when]:
+            if isinstance(c, dict) and c.get(COUNTER_PARAM) == old:
+               c[COUNTER_PARAM] = new
+
+
+def _drop_subject(d: JsonDict, name: str) -> None:
+   """!A removed parameter or function leaves the reveal rules that show it (a rule left showing nothing goes); a
+   counter condition on it stays, so the compiler refuses the removal until the rule changes.
+   @param d     the manifest
+   @param name  its name
+   @return None
+   """
+   for f in d.get("functions") or []:
+      if not isinstance(f, dict) or f.get("kind") != REVEAL_KIND or not isinstance(f.get(RULES_KEY), list):
+         continue
+      kept = []
+      for r in f[RULES_KEY]:
+         if isinstance(r, dict) and isinstance(r.get(RULE_PARAMS), list) and name in r[RULE_PARAMS]:
+            r[RULE_PARAMS] = [n for n in r[RULE_PARAMS] if n != name]
+            if not r[RULE_PARAMS]:
+               continue
+         kept.append(r)
+      f[RULES_KEY] = kept
 
 
 # -- renames elsewhere -------------------------------------------------------------------------------------------------

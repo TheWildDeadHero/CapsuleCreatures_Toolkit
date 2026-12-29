@@ -66,6 +66,7 @@ from .editors.logic.bench_panel import BenchPanel
 from .editors.logic.effects_panel import EffectsPanel
 from .editors.logic.formulas import RulesPanel
 from .editors.logic.pipelines import PipelinesPointsPanel
+from .editors.structure.battle_context import BattleContextPanel
 from .editors.structure.categories import CategoriesPanel
 from .editors.structure.chart import TiersChartPanel
 from .editors.structure.combination import CombinationPanel
@@ -109,7 +110,8 @@ NAV_GROUPS: list[NavGroup] = [
    ("content", "Content", [SpeciesPanel, MovesPanel, TypesPanel, PartiesPanel, PresentersPanel, PassivesItemsPanel,
                            TestSavePanel, MessagesPanel, DataPanel]),
    ("structure", "Structure", [RecordPanel, StatsPanel, ResourcesPanel, PassiveSlotsPanel, SpeciesFieldsPanel,
-                               PocketsPanel, RecruitPanel, StoragePanel, StagesPanel, CategoriesPanel,
+                               PocketsPanel, RecruitPanel, BattleContextPanel, StoragePanel, StagesPanel,
+                               CategoriesPanel,
                                TiersChartPanel, FlagsTagsPanel,
                                ConditionsPanel, DelayedHitsPanel, FormatsPanel, TurnPanel, ProgressionPanel,
                                TransformationPanel, FieldEffectsPanel, EncounterRulesPanel, FieldActionsPanel,

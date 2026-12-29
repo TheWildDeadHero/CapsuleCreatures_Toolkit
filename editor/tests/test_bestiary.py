@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """!The bestiary (core.bestiary, `capsule-studio bestiary`, the plugin points of plugin API 3) on copies of the
-engine's bestiary sandbox (apps/sandbox_bestiary: every parameter kind, two dexes, the habitat with overrides) and
+engine's bestiary sandbox (apps/sandbox_bestiary: every parameter kind, two dexes, the habitat with overrides and
+spawn-rarity tiers, the reveal rules; the map tint's maps and minimaps) and
 the map sample (apps/sandbox_map: the Starter's bestiary); no Qt. Also the reference rules' workspace locator
 (core.templates.reference_candidates(): a second work copy finds its own PocketProject copy first).
 """
@@ -312,6 +313,106 @@ class CoreTests(BestiaryGame):
       bs.add_function(b, "habitat")
       self.assertEqual(b.habitat("glimmet").records, [])
 
+   def test_tiers(self) -> None:
+      """!The habitat's tiers: each record's per method, edits checked by the compiler, the map tint.
+      @return None
+      """
+      b = self.open()
+      self.assertEqual([t["name"] for t in b.tiers()], ["common", "uncommon", "rare"])
+      cave = next(r for r in b.habitat("duskowl").records if r.area == "cave")
+      self.assertEqual((cave.methods, cave.tiers, cave.shares), (["walk"], ["uncommon"], [bs.Fraction(1, 2)]))
+      self.assertEqual(b.habitat("glimmet").records[0].tiers, [])   # added: no tier
+      self.assertEqual(b.area_tiers("duskowl"), {"meadow": 0, "cave": 1})
+      self.assertEqual(b.area_tiers("glimmet"), {"ridge": None})
+      self.assertEqual(b.area_tiers("starmote"), {})   # hidden
+      self.assertEqual(b.map_tints("duskowl"), {"meadow_east": 0, "meadow_west": 0, "cave": 1})
+      self.assertEqual(b.map_tints("voltmink"), {"meadow_east": 2, "meadow_west": 2})
+      # a map in two areas: the most common tier of the two
+      bs.set_area_maps(b, "ridge", ["cave"])
+      bs.set_override(b, "duskowl", add=["ridge"])
+      self.assertEqual(b.map_tints("duskowl")["cave"], 1)   # the ridge has no tier
+      with self.assertRaisesRegex(DocumentError, "min must be below"):
+         bs.add_tier(b, "mythic", bs.parse_share("1%"))
+      bs.set_tier(b, "rare", minimum=bs.parse_share("1/20"))
+      bs.add_tier(b, "mythic", bs.parse_share("0"))
+      self.assertEqual(b.tiers()[-2:], [{"name": "rare", "min": "1/20"}, {"name": "mythic", "min": 0}])
+      with self.assertRaisesRegex(DocumentError, "min must be below"):
+         bs.move_tier(b, "mythic", -1)   # up past the rare tier: out of order
+      self.assertEqual(bs.move_tier(b, "mythic", 1), 3)   # already the last
+      bs.set_tier(b, "mythic", new_name="legend")
+      with self.assertRaisesRegex(DocumentError, "a tier 'common' already"):
+         bs.set_tier(b, "legend", new_name="common")
+      bs.remove_tier(b, "legend")
+      self.assertEqual(bs.clear_tiers(b), 3)
+      self.assertNotIn("tiers", b.habitat_function())
+      self.assertEqual(b.area_tiers("duskowl"), {"meadow": None, "cave": None, "ridge": None})
+      with self.assertRaisesRegex(DocumentError, "no tier 'rare'"):
+         bs.remove_tier(b, "rare")
+      self.assertEqual((bs.parse_share("0.25"), bs.parse_share("20%"), bs.format_share(0.25)), (0.25, "20%", "0.25"))
+      self.assertEqual(bs.percent(bs.Fraction(2, 7)), "28.6%")
+
+   def test_reveal(self) -> None:
+      """!Reveal rules: added, changed, moved, removed (each checked); renames and removals follow; the preview.
+      @return None
+      """
+      b = self.open()
+      self.assertEqual(len(b.reveal_rules()), 3)
+      self.assertEqual(b.counters(), ["met"])
+      self.assertIn("habitat", b.subjects())
+      self.assertNotIn("reveal", b.subjects())
+      shown = dict(b.reveal_preview("seen"))
+      self.assertEqual((shown["category"], shown["habitat"], shown["height"], shown["met"]), (True, True, False, True))
+      self.assertFalse(dict(b.reveal_preview("caught"))["sizes"])
+      self.assertTrue(dict(b.reveal_preview("caught", {"met": 2}))["sizes"])
+      self.assertFalse(dict(b.reveal_preview("unseen"))["category"])
+      self.assertEqual(bs.parse_when("caught, met>=2"), ["caught", {"param": "met", "at_least": 2}])
+      self.assertEqual(bs.format_when(["caught", {"param": "met", "at_least": 2}]), "caught, met>=2")
+      with self.assertRaisesRegex(DocumentError, "a condition is seen or caught"):
+         bs.parse_when("heard")
+      self.assertEqual(bs.add_rule(b, ["color"], bs.parse_when("met>=1"), index=0), 0)
+      self.assertTrue(dict(b.reveal_preview("unseen", {"met": 1}))["color"])
+      with self.assertRaisesRegex(DocumentError, "save number parameter"):
+         bs.set_rule(b, 0, when=bs.parse_when("height>=1"))
+      with self.assertRaisesRegex(DocumentError, "no parameter or function 'moon'"):
+         bs.add_rule(b, ["moon"], "seen")
+      bs.set_rule(b, 0, params=["color", "marks"])
+      self.assertEqual(bs.move_rule(b, 0, 1), 1)
+      self.assertEqual(b.reveal_rules()[1]["params"], ["color", "marks"])
+      # renames follow into the rules (shown subjects and counters); a removed subject leaves them
+      bs.rename_param(b, "met", "times_met")
+      self.assertEqual(b.reveal_rules()[1]["when"], {"param": "times_met", "at_least": 1})
+      bs.rename_function(b, "habitat", "range")
+      self.assertEqual(b.reveal_rules()[0]["params"], ["category", "range"])
+      bs.remove_param(b, "color")
+      self.assertEqual(b.reveal_rules()[1]["params"], ["marks"])
+      bs.remove_param(b, "marks")   # the rule showing only it goes
+      self.assertEqual(len(b.reveal_rules()), 3)
+      with self.assertRaisesRegex(DocumentError, "save number parameter"):
+         bs.remove_param(b, "times_met")   # a condition counts it: refused
+      bs.remove_rule(b, 2)
+      with self.assertRaisesRegex(DocumentError, "no reveal rule 9"):
+         bs.remove_rule(b, 8)
+      self.assertEqual(bs.remove_function(b, "reveal"), 0)
+      self.assertEqual(b.reveal_rules(), [])
+      with self.assertRaisesRegex(DocumentError, "no reveal function"):
+         bs.add_rule(b, ["category"], "seen")
+      bs.add_function(b, "reveal", bs.REVEAL_KIND)
+      self.assertEqual(b.reveal_function(), {"name": "reveal", "kind": "reveal", "rules": []})
+      self.assertTrue(all(on for _n, on in b.reveal_preview("unseen")))
+
+   def test_minimap(self) -> None:
+      """!core.mapview.minimap(): one pixel per metatile, the backdrop under the layers.
+      @return None
+      """
+      from capsule_studio.core import mapview
+      world = Project.open(self.game / "data" / "world.json")
+      mp, error = world.compiled_map("cave")
+      self.assertIsNone(error)
+      w, h, rgba = mapview.minimap(mp)
+      _x0, _y0, bw, bh = mapview.map_bounds(mp)
+      self.assertEqual((w, h, len(rgba)), (bw, bh, bw * bh * 4))
+      self.assertTrue(all(rgba[k] == mapview.OPAQUE for k in range(3, len(rgba), 4)))
+
    def test_saved_with_the_world(self) -> None:
       """!The bestiary is a Document of the world Project: saved by its save_all(), counted unsaved.
       @return None
@@ -422,7 +523,7 @@ class CommandTests(BestiaryGame):
       self.assertEqual(status, 0, out)
       self.assertIn("dex valley: 5 entries", out)
       self.assertIn("param sizes: list", out)
-      self.assertIn("duskowl: meadow (walk; requires night), cave (walk; requires night)", out)
+      self.assertIn("duskowl: meadow (walk: common; requires night), cave (walk: uncommon; requires night)", out)
       self.assertIn("glimmet: ridge (added)", out)
       self.assertIn("starmote: hidden", out)
       status, out = self.run_cli("bestiary", self.game, "check")   # the game folder works too
@@ -477,13 +578,64 @@ class CommandTests(BestiaryGame):
       self.assertEqual(self.saved()["values"]["duskowl"]["mass"], 800)
       status, out = self.run_cli("bestiary", self.project, "habitat", "duskowl")
       self.assertIn("override: add -; remove cave; hidden off", out)
-      self.assertIn("habitat: meadow (walk; requires night)", out)
+      self.assertIn("habitat: meadow (walk: common 100%; requires night)", out)
       status, out = self.run_cli("bestiary", self.project, "param", "set", "mass", "--kind", "text")
       self.assertEqual(status, 1, out)
       status, out = self.run_cli("bestiary", self.project, "param", "set", "mass", "--kind", "text",
                                  "--clear-values")
       self.assertEqual(status, 0, out)
       self.assertIn("value(s) removed", out)
+
+   def test_tiers_and_reveal(self) -> None:
+      """!habitat-tiers and reveal: every action, refusals with the compiler's message.
+      @return None
+      """
+      run = lambda *a: self.run_cli("bestiary", self.project, *a)   # noqa: E731
+      status, out = run("habitat-tiers", "list")
+      self.assertEqual(status, 0, out)
+      self.assertIn("2. uncommon: from 40%", out)
+      self.assertIn("duskowl: meadow common, cave uncommon", out)
+      self.assertIn("glimmet: ridge (added)", out)
+      status, out = run("habitat", "duskowl")
+      self.assertIn("cave (walk: uncommon 50%; requires night)", out)
+      status, out = run("habitat-tiers", "add", "mythic", "1%")
+      self.assertEqual(status, 1)
+      self.assertIn("min must be below", out)
+      self.assertEqual(run("habitat-tiers", "set", "rare", "--min", "5%")[0], 0)
+      self.assertEqual(run("habitat-tiers", "add", "mythic", "0")[0], 0)
+      self.assertEqual(run("habitat-tiers", "set", "mythic", "--name", "legend")[0], 0)
+      status, out = run("habitat-tiers", "move", "common", "down")
+      self.assertEqual(status, 1, out)
+      self.assertEqual(run("habitat-tiers", "remove", "legend")[0], 0)
+      self.assertEqual([t["name"] for t in self.saved()["functions"][0]["tiers"]], ["common", "uncommon", "rare"])
+      status, out = run("show")
+      self.assertIn("tiers: common 60%, uncommon 40%, rare 5%", out)
+      self.assertIn("reveal 3: sizes when caught, met>=2", out)
+      status, out = run("reveal", "list")
+      self.assertIn("2. height, color, marks, rival, home, held when caught", out)
+      status, out = run("reveal", "preview", "seen")
+      self.assertIn("shown: category, met, habitat", out)
+      self.assertIn("held", out.split("hidden:")[1])   # the held items function, once caught
+      status, out = run("reveal", "preview", "caught", "--counter", "met=2")
+      self.assertIn("hidden: -", out)
+      status, out = run("reveal", "add", "color", "seen, met>=1", "--at", "1")
+      self.assertEqual((status, out.strip()), (0, "rule 1"))
+      self.assertEqual(self.saved()["functions"][1]["rules"][0], {"params": ["color"],
+                                                                   "when": ["seen", {"param": "met", "at_least": 1}]})
+      self.assertEqual(run("reveal", "set", "1", "--params", "color,marks", "--when", "caught")[0], 0)
+      self.assertEqual(run("reveal", "move", "1", "down")[1].strip(), "rule 2")
+      status, out = run("reveal", "set", "2", "--when", "height>=1")
+      self.assertEqual(status, 1)
+      self.assertIn("save number parameter", out)
+      status, out = run("reveal", "add", "color", "heard")
+      self.assertEqual(status, 1)
+      self.assertEqual(run("reveal", "remove", "2")[0], 0)
+      self.assertEqual(len(self.saved()["functions"][1]["rules"]), 3)
+      self.assertEqual(run("habitat-tiers", "clear")[1].strip(), "3 tier(s) removed")
+      self.assertEqual(run("function", "remove", "reveal")[0], 0)
+      self.assertIn("no reveal function", run("reveal", "list")[1])
+      self.assertEqual(run("function", "add", "reveal", "--kind", "reveal")[0], 0)
+      self.assertIn("no rules: every parameter shows", run("reveal", "list")[1])
 
    def test_lists(self) -> None:
       """!The list actions print what the page shows.
@@ -499,7 +651,7 @@ class CommandTests(BestiaryGame):
       _s, out = self.run_cli("bestiary", self.project, "area", "list")
       self.assertIn("meadow: meadow_east, meadow_west", out)
       _s, out = self.run_cli("bestiary", self.project, "function", "list")
-      self.assertEqual(out.strip(), "habitat: habitat")
+      self.assertEqual(out.strip(), "habitat: habitat\nreveal: reveal\nheld: held_items")
       _s, out = self.run_cli("bestiary", self.project, "area", "maps", "meadow")
       self.assertEqual(out.strip(), "meadow: meadow_east, meadow_west")
 

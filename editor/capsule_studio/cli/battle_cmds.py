@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from ..core import battle
+from ..core import unowned_items
 from ..core.battle import BattleProject
 from .main import BATTLE_ACTION_MODULES, CommandError
 
@@ -29,6 +30,10 @@ RANGE_VALUES = 2
 PARTY_ADD_ARGS = 2
 ## Values --size takes: width and height.
 SIZE_VALUES = 2
+## The actions of `unowned-items SPECIES ...` and the arguments each takes (an item, then for set its chance).
+UNOWNED_ACTIONS = {"set": 2, "remove": 1, "up": 1, "down": 1}
+## The word `unowned-roll --out-of` takes for the default draw (the chances' least common multiple).
+DEFAULT_OUT_OF = "default"
 
 
 def register(sub: argparse._SubParsersAction) -> None:
@@ -96,6 +101,17 @@ def register(sub: argparse._SubParsersAction) -> None:
    q.add_argument("action", nargs="?", choices=("add", "remove"))
    q.add_argument("move", nargs="?")
    q.set_defaults(run=cmd_teachable)
+   q = s.add_parser("unowned-items", help="the items a species' creatures met without an owner hold: SPECIES "
+                    "[set ITEM CHANCE | remove ITEM | up ITEM | down ITEM]")
+   q.add_argument("species")
+   q.add_argument("action", nargs="?", choices=list(UNOWNED_ACTIONS))
+   q.add_argument("args", nargs="*", help="ITEM, and for set its CHANCE (5%%, 1/20)")
+   q.set_defaults(run=cmd_unowned_items)
+   q = s.add_parser("unowned-roll", help="the draw a battle's start makes for the unowned held items "
+                    "(structure unowned_item_roll)")
+   q.add_argument("--out-of", help=f"the draw's outcomes, or {DEFAULT_OUT_OF!r}: the chances' least common multiple")
+   q.add_argument("--empty", help="where the share of no item lies: last (default) or first")
+   q.set_defaults(run=cmd_unowned_roll)
    q = s.add_parser("forget", help="remove a move from a learnset")
    q.add_argument("species")
    q.add_argument("move")
@@ -360,6 +376,61 @@ def cmd_teachable(args: argparse.Namespace) -> int:
       changed = battle.set_teachable(p.battle, args.species, args.move, args.action == "add")
    if not changed:
       print(f"{args.species}: unchanged")
+   return save_if_valid(p)
+
+
+def cmd_unowned_items(args: argparse.Namespace) -> int:
+   """!Shows or changes a species' unowned held items.
+   @param args  parsed arguments
+   @return 0 or 1
+   """
+   p = open_project(args)
+   if args.action is None:
+      battle.entry(p.battle, "species", args.species)   # an unknown species is an error
+      print(unowned_items.describe(p.battle, args.species) or "(none)")
+      draw = unowned_items.draw_text(p.battle)
+      if draw:
+         print(f"({draw})")
+      return 0
+   if len(args.args) != UNOWNED_ACTIONS[args.action]:
+      raise CommandError("unowned-items SPECIES set ITEM CHANCE | remove ITEM | up ITEM | down ITEM")
+   item = args.args[0]
+   with p.battle.edit("Unowned held items"):
+      if args.action == "set":
+         changed = unowned_items.set_item(p.battle, args.species, item, args.args[1])
+      elif args.action == "remove":
+         changed = unowned_items.remove_item(p.battle, args.species, item)
+      else:
+         changed = unowned_items.move_item(p.battle, args.species, item, -1 if args.action == "up" else 1)
+   if not changed:
+      print(f"{args.species}: unchanged")
+   return save_if_valid(p)
+
+
+def cmd_unowned_roll(args: argparse.Namespace) -> int:
+   """!Shows or sets the structure's draw layout of the unowned held items.
+   @param args  parsed arguments
+   @return 0 or 1
+   """
+   p = open_project(args)
+   now = unowned_items.roll(p.battle)
+   if args.out_of is None and args.empty is None:
+      out_of = now[unowned_items.OUT_OF_KEY]
+      print(f"out_of {out_of if out_of is not None else DEFAULT_OUT_OF}, empty {now[unowned_items.EMPTY_KEY]}")
+      draw = unowned_items.draw_text(p.battle)
+      if draw:
+         print(f"({draw})")
+      return 0
+   out_of = now[unowned_items.OUT_OF_KEY]
+   if args.out_of is not None:
+      try:
+         out_of = None if args.out_of == DEFAULT_OUT_OF else int(args.out_of)
+      except ValueError:
+         raise CommandError(f"--out-of: a number or {DEFAULT_OUT_OF!r}") from None
+   with p.battle.edit("Unowned item draw"):
+      changed = unowned_items.set_roll(p.battle, out_of, args.empty)
+   if not changed:
+      print("unchanged")
    return save_if_valid(p)
 
 

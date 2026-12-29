@@ -78,6 +78,9 @@ EFFECT_SOURCE_SCHEMA = "capsule.effect-source/1"
 TEACHABLE_KEY = "teachable"
 ## B1: a species' combine moves (the moves a combination's move source combine_moves gives).
 COMBINE_MOVES_KEY = "combine_moves"
+## Species key: the items a creature of it met without an owner holds (engine battlec/unowned_items.py;
+## core.unowned_items edits it).
+UNOWNED_ITEMS_KEY = "unowned_items"
 ## The project manifest's key of the game's scripts manifest (core.project.GAME_FILES).
 SCRIPTS_FILE_KEY = "scripts"
 ## Battle manifest key naming the structure manifest (a path relative to the battle manifest).
@@ -1352,6 +1355,11 @@ def references(doc: Document, kind: str, name: str, new: str | None = None) -> l
    elif kind == "items":
       for label, m in members():
          fix(m, "item", label)
+      # the species' unowned held items ({"item", "chance"} entries)
+      for s in d.get("species", []):
+         rows = s.get(UNOWNED_ITEMS_KEY) if isinstance(s, dict) else None
+         for row in rows if isinstance(rows, list) else []:
+            fix(row, "item", f"species {s.get('name')} {UNOWNED_ITEMS_KEY}")
       # G2: the shop lists (battle.json "shops") name items
       for sh in d.get("shops", []) if isinstance(d.get("shops"), list) else []:
          if isinstance(sh, dict):

@@ -10,8 +10,9 @@ and of every status left at its default), a message per moment and the
 "broke free" messages by the checks passed. Every choice list is the
 engine's or the manifests' (core.structure.recruit). The preview runs
 recruit_odds as the engine does for a species, an HP share, an item that
-recruits (its bonus) and a status, and shows the odds of one check and of
-all of them. The items that recruit are listed (Content > Items: Recruit).
+recruits (its bonus; D-51: and its addend to the rate, which the Rate bonus
+spin shows and the user may change) and a status, and shows the odds of one
+check and of all of them. The items that recruit are listed (Content > Items: Recruit).
 Every change is one undo step; the compile result shows at the bottom.
 """
 from __future__ import annotations
@@ -152,7 +153,11 @@ class RecruitPanel(BattlePanel):
       self.hp = spin(1, PERCENT, lambda _v: self.update_preview())
       self.hp.setSuffix(" % HP")
       ## Item of the preview (one that recruits).
-      self.item = combo(lambda _t: self.update_preview())
+      self.item = combo(lambda _t: self.item_changed())
+      lo, hi = recruit_model.rate_bonus_range()
+      ## The logic's addend to the recruit rate (rate_bonus; the item's own when its logic gives a number).
+      self.rate_bonus = spin(lo, hi, lambda _v: self.update_preview())
+      self.rate_bonus.setToolTip("recruit_odds' rate_bonus: what `recruit holder BONUS rate N` adds to the rate")
       ## Status of the preview.
       self.status = combo(lambda _t: self.update_preview())
       ## Levels of the preview.
@@ -166,6 +171,7 @@ class RecruitPanel(BattlePanel):
       pf.addRow("Species", self.species)
       pf.addRow("HP", self.hp)
       pf.addRow("Item", self.item)
+      pf.addRow("Rate bonus", self.rate_bonus)
       pf.addRow("Status", self.status)
       pf.addRow("Levels", self.level)
       pf.addRow(self.odds)
@@ -252,9 +258,10 @@ class RecruitPanel(BattlePanel):
          set_combo(self.species, species, self.species.currentText() or (species[0] if species else None))
          items = recruit_model.recruit_items(p)
          set_combo(self.item, items, self.item.currentText() or (items[0] if items else None))
+         self._item_rate()
          set_combo(self.status, list(bonuses), self.status.currentText() or recruit_model.no_status())
          self.items.setText("Items that recruit: " + (", ".join(
-            f"{i} (bonus {recruit_model.recruit_bonus(p, i)})" for i in items) or "none (Content > Items: Recruit)"))
+            f"{i} ({self._call_text(i)})" for i in items) or "none (Content > Items: Recruit)"))
       finally:
          self._filling = False
       self.update_preview()
@@ -286,7 +293,41 @@ class RecruitPanel(BattlePanel):
               "recruit_rate": recruit_model.species_rate(p, self.species.currentText()),
               "bonus": int(bonus_text) if bonus_text is not None and bonus_text.isdigit() else 0,
               "status_bonus": int(s[recruit_model.STATUS_BONUS_KEY].get(self.status.currentText(), 0)),
-              "target_level": self.level.value(), "user_level": self.level.value()}
+              "target_level": self.level.value(), "user_level": self.level.value(),
+              recruit_model.RATE_BONUS_INPUT: self.rate_bonus.value()}
+
+   def _call_text(self, item: str) -> str:
+      """!An item's recruit call in words (its bonus, and its rate addend: D-51).
+      @param item  item name
+      @return e.g. "bonus 10, rate 20"
+      """
+      p = self.project()
+      rate = recruit_model.recruit_rate(p, item) if p is not None else None
+      bonus = recruit_model.recruit_bonus(p, item) if p is not None else None
+      return f"bonus {bonus}" + (f", rate {rate}" if rate is not None else "")
+
+   def _item_rate(self) -> None:
+      """!Puts the preview item's own rate addend in the Rate bonus spin (0 when it gives none or not a number; the
+      user may set another).
+      @return None
+      """
+      p = self.project()
+      text = recruit_model.recruit_rate(p, self.item.currentText()) if p is not None and self.item.currentText() \
+         else None
+      try:
+         value = int(text) if text is not None else 0
+      except ValueError:
+         value = 0
+      set_spin(self.rate_bonus, value)
+
+   def item_changed(self) -> None:
+      """!Another preview item: its rate addend, then the odds.
+      @return None
+      """
+      if self._filling:
+         return
+      self._item_rate()   # set_spin() emits nothing
+      self.update_preview()
 
    def update_preview(self) -> None:
       """!Runs recruit_odds for the preview's inputs.
