@@ -356,8 +356,8 @@ class CoreTests(BestiaryGame):
       @return None
       """
       b = self.open()
-      self.assertEqual(len(b.reveal_rules()), 3)
-      self.assertEqual(b.counters(), ["met"])
+      self.assertEqual(len(b.reveal_rules()), 4)   # D-52: the sandbox's color rule asks research level 1
+      self.assertEqual(b.counters(), ["met", "defeated"])
       self.assertIn("habitat", b.subjects())
       self.assertNotIn("reveal", b.subjects())
       shown = dict(b.reveal_preview("seen"))
@@ -367,7 +367,7 @@ class CoreTests(BestiaryGame):
       self.assertFalse(dict(b.reveal_preview("unseen"))["category"])
       self.assertEqual(bs.parse_when("caught, met>=2"), ["caught", {"param": "met", "at_least": 2}])
       self.assertEqual(bs.format_when(["caught", {"param": "met", "at_least": 2}]), "caught, met>=2")
-      with self.assertRaisesRegex(DocumentError, "a condition is seen or caught"):
+      with self.assertRaisesRegex(DocumentError, "a condition is seen, caught"):
          bs.parse_when("heard")
       self.assertEqual(bs.add_rule(b, ["color"], bs.parse_when("met>=1"), index=0), 0)
       self.assertTrue(dict(b.reveal_preview("unseen", {"met": 1}))["color"])
@@ -381,9 +381,10 @@ class CoreTests(BestiaryGame):
       # renames follow into the rules (shown subjects and counters); a removed subject leaves them
       bs.rename_param(b, "met", "times_met")
       self.assertEqual(b.reveal_rules()[1]["when"], {"param": "times_met", "at_least": 1})
+      self.assertEqual(b.task("sightings")["counter"], "times_met")   # D-52: the research task's counter
       bs.rename_function(b, "habitat", "range")
       self.assertEqual(b.reveal_rules()[0]["params"], ["category", "range"])
-      bs.remove_param(b, "color")
+      bs.remove_param(b, "color")   # D-52: the research rule showing only it goes too
       self.assertEqual(b.reveal_rules()[1]["params"], ["marks"])
       bs.remove_param(b, "marks")   # the rule showing only it goes
       self.assertEqual(len(b.reveal_rules()), 3)
@@ -399,6 +400,77 @@ class CoreTests(BestiaryGame):
       bs.add_function(b, "reveal", bs.REVEAL_KIND)
       self.assertEqual(b.reveal_function(), {"name": "reveal", "kind": "reveal", "rules": []})
       self.assertTrue(all(on for _n, on in b.reveal_preview("unseen")))
+
+   def test_research(self) -> None:
+      """!D-52: the research tasks (added, changed, moved, removed: each checked), the levels, the preview as the engine
+      counts it; entry and parameter renames and removals follow; research_level in a reveal rule.
+      @return None
+      """
+      b = self.open()
+      self.assertEqual(b.task_names(), ["sightings", "defeats"])
+      self.assertEqual(b.research_levels(), [20, 40, 60])
+      self.assertIn("move_used", bs.task_events())
+      view = b.research_preview("tidepup", {"met": 2, "defeated": 3})
+      self.assertEqual((view.points, view.level), (10 + 10 + 10 + 20, 2))
+      self.assertEqual([(x.task, x.reached, x.points) for x in view.tasks], [("sightings", 2, 20), ("defeats", 2, 30)])
+      self.assertEqual(b.research_preview("tidepup").level, 0)
+      self.assertTrue(dict(b.reveal_preview("unseen", {"met": 2}, "tidepup"))["color"])   # research level 1
+      self.assertFalse(dict(b.reveal_preview("caught", {"met": 1}, "tidepup"))["color"])
+      with self.assertRaisesRegex(DocumentError, "no entry 'nobody'"):
+         b.research_preview("nobody")
+      # a task of two entries on a new counter, counting one move
+      bs.add_param(b, "sparks", "number", {"bits": 8, "storage": "save"})
+      self.assertEqual(bs.add_task(b, "arcs", "move_used", "sparks", [1, 3], [5, 15], move="Arc Bolt",
+                                   entries=["voltmink", "duskowl"], index=0), 0)
+      self.assertEqual(b.task("arcs"), {"name": "arcs", "event": "move_used", "counter": "sparks", "steps": [1, 3],
+                                        "points": [5, 15], "move": "Arc Bolt", "entries": ["voltmink", "duskowl"]})
+      self.assertEqual([x.task for x in b.research_preview("voltmink").tasks], ["arcs", "sightings", "defeats"])
+      self.assertEqual([x.task for x in b.research_preview("tidepup").tasks], ["sightings", "defeats"])
+      for bad, needle in (({"move": "Nothing"}, "unknown move 'Nothing'"), ({"steps": [3, 1]}, "steps must rise"),
+                          ({"counter": "height"}, "save number parameter"), ({"event": "heard"}, "event is one of"),
+                          ({"counter": "met"}, "share the counter 'met'")):
+         with self.subTest(bad=bad), self.assertRaisesRegex(DocumentError, needle):
+            bs.set_task(b, "arcs", **bad)
+      with self.assertRaisesRegex(DocumentError, "a research task 'defeats' already"):
+         bs.add_task(b, "defeats", "seen", "sparks", [1], 1)
+      bs.set_task(b, "arcs", new_name="bolts", move="", entries=[])
+      self.assertEqual(b.task("bolts"), {"name": "bolts", "event": "move_used", "counter": "sparks", "steps": [1, 3],
+                                         "points": [5, 15]})
+      self.assertEqual(bs.move_task(b, "bolts", 1), 1)
+      self.assertEqual(b.task_names(), ["sightings", "bolts", "defeats"])
+      bs.set_task(b, "bolts", entries=["voltmink"])
+      # renames and removals follow
+      bs.set_entry(b, "voltmink", new_key="sparkmink")
+      self.assertEqual(b.task("bolts")["entries"], ["sparkmink"])
+      bs.rename_param(b, "sparks", "zaps")
+      self.assertEqual(b.task("bolts")["counter"], "zaps")
+      with self.assertRaisesRegex(DocumentError, "entries lists entry keys"):
+         bs.remove_entry(b, "sparkmink")   # the task would name no entry
+      bs.remove_task(b, "bolts")
+      bs.remove_entry(b, "sparkmink")
+      with self.assertRaisesRegex(DocumentError, "levels must rise"):
+         bs.set_levels(b, [10, 5])
+      bs.set_levels(b, [10])
+      self.assertEqual(b.research_preview("tidepup", {"met": 1}).level, 1)
+      # a research_level condition in a reveal rule
+      self.assertEqual(bs.parse_when("caught, research_level>=1"), ["caught", {"research_level": 1}])
+      self.assertEqual(bs.format_when({"research_level": 2}), "research_level>=2")
+      bs.add_rule(b, ["height"], bs.parse_when("research_level>=1"))
+      self.assertTrue(dict(b.reveal_preview("unseen", {"met": 1}, "tidepup"))["height"])
+      with self.assertRaisesRegex(DocumentError, "no research task 'moon'"):
+         bs.remove_task(b, "moon")
+      # the function: removed (its level condition refused first), added back empty
+      with self.assertRaisesRegex(DocumentError, "no research function"):
+         bs.remove_function(b, "research")
+      for k in reversed(range(len(b.reveal_rules()))):
+         if "research_level" in bs.format_when(b.reveal_rules()[k]["when"]):
+            bs.remove_rule(b, k)
+      bs.remove_function(b, "research")
+      with self.assertRaisesRegex(DocumentError, "no research function"):
+         bs.add_task(b, "t", "seen", "met", [1], 1)
+      bs.add_function(b, bs.DEFAULT_RESEARCH_NAME, bs.RESEARCH_KIND)
+      self.assertEqual(b.research_function(), {"name": "research", "kind": "research", "tasks": [], "levels": []})
+      self.assertEqual(b.research_preview("tidepup").level, 0)
 
    def test_minimap(self) -> None:
       """!core.mapview.minimap(): one pixel per metatile, the backdrop under the layers.
@@ -512,6 +584,53 @@ class SpeciesRenameTests(unittest.TestCase):
             remove_entry(p.battle, "species", "Nightowl")
 
 
+class MoveRenameTests(unittest.TestCase):
+   """!D-52: a move rename in the battle data follows into the game's bestiary research tasks (the map sample)."""
+
+   def setUp(self) -> None:
+      """!The map sample with the Starter inside one game folder, its bestiary given a task counting a move.
+      @return None
+      """
+      ## The game folder.
+      self.game = Path(tempfile.mkdtemp(prefix="capsule_bestiary_moves_"))
+      ## The battle data's file.
+      self.battle = make_field_game(self.game)
+      path = self.game / "data" / "bestiary.json"
+      data = json.loads(path.read_text(encoding="utf-8"))
+      data["parameters"].append({"name": "bolts", "kind": "number", "bits": 8, "storage": "save"})
+      data["functions"].append({"name": "research", "kind": "research", "tasks": [
+         {"name": "bolts", "event": "move_used", "move": "Arc Bolt", "counter": "bolts", "steps": [1], "points": 1}],
+         "levels": [1]})
+      path.write_text(json.dumps(data), encoding="utf-8")
+
+   def tearDown(self) -> None:
+      """!Removes the copy.
+      @return None
+      """
+      shutil.rmtree(self.game, ignore_errors=True)
+
+   def test_rename_follows_and_removal_is_refused(self) -> None:
+      """!The task's move follows in the rename's undo step; removing the move is refused while a task counts it.
+      @return None
+      """
+      p = BattleProject.open(self.battle)
+      self.assertIn("bestiary.json: research task bolts", references(p.battle, "moves", "Arc Bolt"))
+      with p.battle.edit("Rename move"):
+         rename_entry(p.battle, "moves", "Arc Bolt", "Arc Lance")
+      follower = p.follower(self.game / "data" / "bestiary.json", bs.SCHEMA)
+      self.assertEqual(follower.data["functions"][-1]["tasks"][0]["move"], "Arc Lance")
+      p.battle.undo()
+      self.assertEqual(follower.data["functions"][-1]["tasks"][0]["move"], "Arc Bolt")
+      p.battle.redo()
+      p.save_all()
+      saved = json.loads((self.game / "data" / "bestiary.json").read_text(encoding="utf-8"))
+      self.assertEqual(saved["functions"][-1]["tasks"][0]["move"], "Arc Lance")
+      self.assertEqual(bs.move_uses(saved, "bestiary.json", "Arc Bolt"), [])
+      with self.assertRaisesRegex(DocumentError, "still used by"):
+         with p.battle.edit("Remove move"):
+            remove_entry(p.battle, "moves", "Arc Lance")
+
+
 class CommandTests(BestiaryGame):
    """!`capsule-studio bestiary PROJECT ...`."""
 
@@ -612,9 +731,10 @@ class CommandTests(BestiaryGame):
       self.assertIn("tiers: common 60%, uncommon 40%, rare 5%", out)
       self.assertIn("reveal 3: sizes when caught, met>=2", out)
       status, out = run("reveal", "list")
-      self.assertIn("2. height, color, marks, rival, home, held when caught", out)
+      self.assertIn("2. height, marks, rival, home, held when caught", out)
+      self.assertIn("4. color when research_level>=1", out)
       status, out = run("reveal", "preview", "seen")
-      self.assertIn("shown: category, met, habitat", out)
+      self.assertIn("shown: category, met, defeated, habitat, research", out)
       self.assertIn("held", out.split("hidden:")[1])   # the held items function, once caught
       status, out = run("reveal", "preview", "caught", "--counter", "met=2")
       self.assertIn("hidden: -", out)
@@ -630,12 +750,53 @@ class CommandTests(BestiaryGame):
       status, out = run("reveal", "add", "color", "heard")
       self.assertEqual(status, 1)
       self.assertEqual(run("reveal", "remove", "2")[0], 0)
-      self.assertEqual(len(self.saved()["functions"][1]["rules"]), 3)
+      self.assertEqual(len(self.saved()["functions"][1]["rules"]), 4)
       self.assertEqual(run("habitat-tiers", "clear")[1].strip(), "3 tier(s) removed")
       self.assertEqual(run("function", "remove", "reveal")[0], 0)
       self.assertIn("no reveal function", run("reveal", "list")[1])
       self.assertEqual(run("function", "add", "reveal", "--kind", "reveal")[0], 0)
       self.assertIn("no rules: every parameter shows", run("reveal", "list")[1])
+
+   def test_research(self) -> None:
+      """!D-52: research: every action, the preview, refusals with the compiler's message; reveal preview --entry.
+      @return None
+      """
+      run = lambda *a: self.run_cli("bestiary", self.project, *a)   # noqa: E731
+      status, out = run("research", "list")
+      self.assertEqual(status, 0, out)
+      self.assertIn("1. sightings: seen raises met; steps 1, 2, 5; points 10", out)
+      self.assertIn("levels: 20, 40, 60", out)
+      status, out = run("research", "preview", "tidepup", "--counter", "met=2", "--counter", "defeated=1")
+      self.assertEqual(status, 0, out)
+      self.assertIn("sightings: met 2, steps 2/3, 20 points", out)
+      self.assertIn("tidepup: 30 points, level 1 of 3", out)
+      self.assertEqual(run("param", "add", "bolts", "number", "--bits", "8", "--storage", "save")[0], 0)
+      status, out = run("research", "add", "arcs", "move_used", "bolts", "1,3", "5,15", "--move", "Arc Bolt",
+                        "--entries", "voltmink", "--at", "1")
+      self.assertEqual((status, out.strip()), (0, "task 1"))
+      self.assertEqual(self.saved()["functions"][3]["tasks"][0],
+                       {"name": "arcs", "event": "move_used", "counter": "bolts", "steps": [1, 3], "points": [5, 15],
+                        "move": "Arc Bolt", "entries": ["voltmink"]})
+      status, out = run("research", "set", "arcs", "--steps", "3,1")
+      self.assertEqual(status, 1)
+      self.assertIn("steps must rise", out)
+      self.assertEqual(run("research", "set", "arcs", "--name", "bolts", "--move", "-", "--entries", "-",
+                           "--points", "7")[0], 0)
+      self.assertEqual(self.saved()["functions"][3]["tasks"][0],
+                       {"name": "bolts", "event": "move_used", "counter": "bolts", "steps": [1, 3], "points": 7})
+      self.assertEqual(run("research", "move", "bolts", "down")[1].strip(), "task 2")
+      status, out = run("research", "levels", "30,10")
+      self.assertEqual(status, 1)
+      self.assertIn("levels must rise", out)
+      self.assertEqual(run("research", "levels", "5,10")[0], 0)
+      self.assertEqual(self.saved()["functions"][3]["levels"], [5, 10])
+      self.assertEqual(run("research", "remove", "bolts")[0], 0)
+      self.assertIn("research task sightings:", run("show")[1])
+      status, out = run("reveal", "preview", "unseen", "--counter", "met=1", "--entry", "tidepup")
+      self.assertIn("color", out.split("hidden:")[0])   # 10 points: level 1 of the new levels
+      status, out = run("research", "preview", "nobody")
+      self.assertEqual(status, 1)
+      self.assertIn("no entry 'nobody'", out)
 
    def test_lists(self) -> None:
       """!The list actions print what the page shows.
@@ -651,7 +812,7 @@ class CommandTests(BestiaryGame):
       _s, out = self.run_cli("bestiary", self.project, "area", "list")
       self.assertIn("meadow: meadow_east, meadow_west", out)
       _s, out = self.run_cli("bestiary", self.project, "function", "list")
-      self.assertEqual(out.strip(), "habitat: habitat\nreveal: reveal\nheld: held_items")
+      self.assertEqual(out.strip(), "habitat: habitat\nreveal: reveal\nheld: held_items\nresearch: research")
       _s, out = self.run_cli("bestiary", self.project, "area", "maps", "meadow")
       self.assertEqual(out.strip(), "meadow: meadow_east, meadow_west")
 

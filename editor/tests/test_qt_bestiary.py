@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """!Smoke test of the Bestiary page's Qt layer: the bestiary editor's window on a copy of the engine's bestiary
 sandbox (every tab, the entries table's editors per kind, refusals, Undo; the Habitat tab's tiers, rarity column and
-map tint, the Reveal tab's rules and preview), the Studio's World page tab, the empty
+map tint, the Reveal tab's rules and preview; D-52 the Research tab), the Studio's World page tab, the empty
 states (no world, a game without a bestiary: New bestiary...), and the sample plugin's tab and importer (plugin API
 3). Skipped when PySide6 is missing; uses Qt's offscreen platform, so it needs no display.
 """
@@ -24,6 +24,7 @@ try:
 except ImportError:   # the headless toolkit (core only)
    QtWidgets = None
 
+from capsule_studio.core import bestiary as bs  # noqa: E402
 from capsule_studio.plugins.registry import STUDIO_HOSTS  # noqa: E402
 from sample_data import copy_engine_apps  # noqa: E402
 
@@ -113,8 +114,9 @@ class QtBestiaryTests(unittest.TestCase):
       self.assertEqual([p.panel_id for p in w.panels], ["bestiary"])
       p = self.panel(w)
       self.assertEqual([p.tabs.tabText(i) for i in range(p.tabs.count())],
-                       ["Entries", "Dexes", "Parameters", "Areas", "Habitat", "Reveal", "Held items"])
-      self.assertIn("bestiary.json: 8 entries, 2 dexes, 8 parameters, 4 areas", p.heading.text())
+                       ["Entries", "Dexes", "Parameters", "Areas", "Habitat", "Reveal", "Held items",
+                        "Research"])
+      self.assertIn("bestiary.json: 8 entries, 2 dexes, 9 parameters, 4 areas", p.heading.text())
       self.assertEqual(p.problems.text(), "The bestiary compiles.")
       t = p.entries_tab.table
       headers = [t.horizontalHeaderItem(i).text() for i in range(t.columnCount())]
@@ -338,12 +340,13 @@ class QtBestiaryTests(unittest.TestCase):
       p.tabs.setCurrentWidget(p.reveal_tab)
       self.settle()
       r = p.reveal_tab
-      self.assertEqual(r.rules.rowCount(), 3)
+      self.assertEqual(r.rules.rowCount(), 4)
       self.assertEqual(r.rules.item(2, 2).text(), "caught, met>=2")
+      self.assertEqual(r.rules.item(3, 2).text(), "research_level>=1")   # D-52
       self.assertFalse(r.add_fn_button.isVisibleTo(r))
       r.state.setCurrentText("seen")
       self.settle()
-      self.assertIn("Shows: category, met, habitat", r.preview.text())
+      self.assertIn("Shows: category, met, defeated, habitat, research", r.preview.text())
       r.rules.setCurrentCell(0, 0)
       self.settle()
       checked = r.checked()
@@ -363,13 +366,95 @@ class QtBestiaryTests(unittest.TestCase):
       self.assertIn("color", r.preview.text().split("Hides")[0])
       self.assertTrue(r.move_rule(-1))
       self.settle()
-      self.assertEqual(r.chosen(), 2)
+      self.assertEqual(r.chosen(), 3)
       self.assertTrue(r.remove_rule())
       self.settle()
-      self.assertEqual(len(b.reveal_rules()), 3)
+      self.assertEqual(len(b.reveal_rules()), 4)
       w.undo()
       self.settle()
-      self.assertEqual(len(b.reveal_rules()), 4)
+      self.assertEqual(len(b.reveal_rules()), 5)
+      # D-52: the preview's entry gives the counters a research level (color at level 1)
+      r.counter_values.setText("met=2")
+      r.preview_entry.setCurrentText("tidepup")
+      r._fill_preview()
+      self.assertIn("color", r.preview.text().split("Hides")[0])
+
+   def test_research(self) -> None:
+      """!D-52: the Research tab: the tasks, a task's form, add / remove / move, the levels, the preview; refusals say
+      why and leave the data; Undo.
+      @return None
+      """
+      w = self.window(self.world)
+      p = self.panel(w)
+      p.tabs.setCurrentWidget(p.research_tab)
+      self.settle()
+      t = p.research_tab
+      b = p.bestiary()
+      self.assertEqual(t.tasks.rowCount(), 2)
+      self.assertEqual(t.tasks.item(0, 1).text(), "sightings")
+      self.assertEqual(t.levels.text(), "20, 40, 60")
+      self.assertFalse(t.add_fn_button.isVisibleTo(t))
+      self.assertEqual((t.name_box.text(), t.event_box.currentText(), t.counter.currentText(), t.steps.text()),
+                       ("sightings", "seen", "met", "1, 2, 5"))
+      self.assertIn("Arc Bolt", [t.move_box.itemText(i) for i in range(t.move_box.count())])
+      # the preview: Tidepup at met 2 and defeated 1
+      t.preview_entry.setCurrentText("tidepup")
+      t.counter_values.setText("met=2, defeated=1")
+      t._fill_preview()
+      self.assertIn("30 points: level 1 of 3", t.preview.text())
+      # a task: added (on a counter no task uses), changed through the form (a refused change says why), moved,
+      # removed
+      self.assertFalse(t.add_task())   # every counter has a task
+      self.assertFalse(t.add_task(counter="met"))   # the sightings task's counter: refused
+      self.assertTrue(p.run_change("Add counter", lambda b: bs.add_param(b, "foes", "number",
+                                                                          {"bits": 8, "storage": "save"})))
+      self.settle()
+      self.assertTrue(t.add_task())
+      self.settle()
+      self.assertEqual(b.task_names(), ["sightings", "defeats", "task"])
+      self.assertEqual(b.task("task")["counter"], "foes")
+      self.assertEqual(t.chosen(), "task")
+      t.name_box.setText("foes")
+      t.event_box.setCurrentText("defeated")
+      t.counter.setCurrentText("met")
+      t.steps.setText("2, 4")
+      t.points.setText("5, 10")
+      t.entries.setText("tidepup")
+      self.assertFalse(t.apply())   # met is the sightings task's counter on tidepup too
+      self.assertEqual(b.task("task")["steps"], [1])
+      t.steps.setText("4, 2")
+      self.assertFalse(t.apply())
+      t.steps.setText("2, 4")
+      t.counter.setCurrentText("defeated")
+      t.entries.setText("")
+      self.assertFalse(t.apply())   # defeated is the defeats task's
+      t.tasks.setCurrentCell(2, 0)
+      t.name_box.setText("foes")
+      t.event_box.setCurrentText("move_used")
+      t.counter.setCurrentText("foes")
+      t.steps.setText("2, 4")
+      t.points.setText("5, 10")
+      t.move_box.setCurrentText("Arc Bolt")
+      t.entries.setText("voltmink")
+      self.assertTrue(t.apply())
+      self.settle()
+      self.assertEqual(b.task("foes"), {"name": "foes", "event": "move_used", "counter": "foes", "steps": [2, 4],
+                                        "points": [5, 10], "move": "Arc Bolt", "entries": ["voltmink"]})
+      self.assertTrue(t.move_task(-1))
+      self.settle()
+      self.assertEqual(b.task_names(), ["sightings", "foes", "defeats"])
+      self.assertFalse(t.set_levels("30, 10"))
+      self.assertTrue(t.set_levels("15"))
+      self.settle()
+      self.assertEqual(b.research_levels(), [15])
+      self.assertTrue(t.remove_task())
+      self.settle()
+      self.assertEqual(b.task_names(), ["sightings", "defeats"])
+      w.undo()
+      self.settle()
+      self.assertIn("foes", b.task_names())
+      w.save_all()
+      self.assertEqual(self.saved()["functions"][3]["levels"], [15])
 
    def test_studio_page_and_empty_states(self) -> None:
       """!The Studio's World page has the tab; without a world the panel is greyed and says why; a game without a

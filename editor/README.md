@@ -21,8 +21,8 @@ Each editor also runs by itself, from its own launcher:
   - the **bestiary editor** (`./bestiary-editor`): the game's bestiary
     (`capsule.bestiary/1`): entries, dexes, parameters, areas, the
     habitat computed from the world's encounter tables (with its
-    spawn-rarity tiers and a map of the world tinted by them) and the
-    reveal rules;
+    spawn-rarity tiers and a map of the world tinted by them), the
+    reveal rules and the research tasks and levels;
 - the **battle editor** (`./battle-editor`; `./battle-structure` and
   `./battle-logic` open it on those pages) edits battle data
   (`capsule.battle/1`), its ruleset (`capsule.ruleset/2`) and the structure
@@ -692,12 +692,15 @@ names it, both are written by Save all). Its tabs:
   place; Add tier..., Remove, Up, Down, Clear; a share below every tier's
   takes the last).
 - **Reveal**: the reveal rules, which parameters and functions an entry
-  shows once **seen**, once **caught** or once a save counter reaches a
-  value (`met>=2`; conditions joined with `,` must all hold). Rules naming
+  shows once **seen**, once **caught**, once a save counter reaches a
+  value (`met>=2`) or at a research level (`research_level>=2`; conditions
+  joined with `,` must all hold). Rules naming
   one parameter are alternatives; a parameter no rule names always shows.
   Choose a rule to tick what it shows and type its condition (Apply); Add
   rule, Remove, Up, Down. The preview lists what an entry shows when
-  unseen, seen or caught, with counter values (`met=2`). A bestiary without
+  unseen, seen or caught, with counter values (`met=2`) and, for the
+  research level they give, the entry they are of (**Research of**). A
+  bestiary without
   the reveal function gets **Add reveal function** (every parameter shows
   until a rule names it). A parameter or function renamed follows into the
   rules; one removed leaves the rules that show it (removing a counter a
@@ -707,6 +710,22 @@ names it, both are written by Save all). Its tabs:
   data's species (Battle > Species, Held items (unowned)); **Add held items
   function** declares the bestiary's `held_items` function when it has
   none. A reveal rule may name the held items function like a parameter.
+- **Research**: the research function's **tasks**: each counts an event
+  the engine raises (`recruited`, `defeated`: a foe fainted, `transformed`,
+  `form_changed`, `move_used`: optionally one **Move**, `seen`: a foe
+  entered the field) on a **Counter** of the entry (a save number
+  parameter), with **Steps** (the counter's values, rising: `1, 2, 5`)
+  that give **Points** (one number for every step, or one per step) and,
+  optionally, the **Entries** it is one of (empty: every entry). Choose a
+  task to edit it (Apply); Add task (on a counter no task uses yet),
+  Remove, Up, Down. **Levels** are the points each research level needs
+  (`20, 40, 60`; Apply levels); a reveal rule unlocks parameters at a
+  level (`research_level>=1`). The preview shows an entry's tasks (steps
+  reached, points), its points and its level at counter values
+  (`met=2, defeated=1`). Two tasks of one entry never share a counter.
+  **Add research function** declares it. A parameter or entry renamed
+  follows into the tasks; a battle move renamed in the battle data follows
+  into them too, and removing a move a task counts is refused.
 
 Then come the tabs the game's plugins add, and **Import** lists the
 importers they register (plugin API 3, see Extensions). Under the tabs: the
@@ -1198,9 +1217,14 @@ lists load for `import` and `check`):
 ./capsule-studio bestiary GAME habitat-tiers set NAME [--name NEW] [--min MIN] | move NAME up|down
 ./capsule-studio bestiary GAME reveal list | add PARAMS WHEN [--at N] | remove N | move N up|down
 ./capsule-studio bestiary GAME reveal set N [--params a,b] [--when WHEN]
-./capsule-studio bestiary GAME reveal preview unseen|seen|caught [--counter NAME=N ...]
+./capsule-studio bestiary GAME reveal preview unseen|seen|caught [--counter NAME=N ...] [--entry ENTRY]
+./capsule-studio bestiary GAME research list | remove NAME | move NAME up|down | levels a,b,c|-
+./capsule-studio bestiary GAME research add NAME EVENT COUNTER STEPS POINTS [--move MOVE] [--entries a,b] [--at N]
+./capsule-studio bestiary GAME research set NAME [--name NEW] [--event E] [--counter C] [--steps a,b]
+                                            [--points a,b] [--move MOVE|-] [--entries a,b|-]
+./capsule-studio bestiary GAME research preview ENTRY [--counter NAME=N ...]
 ./capsule-studio bestiary GAME held [ENTRY]                # the entries' unowned held items (held_items function)
-./capsule-studio bestiary GAME function list | add NAME [--kind habitat|reveal|held_items] | remove NAME
+./capsule-studio bestiary GAME function list | add NAME [--kind habitat|reveal|held_items|research] | remove NAME
 ./capsule-studio bestiary GAME function rename OLD NEW
 ./capsule-studio bestiary GAME import --list | ID FILE [OPTION ...]   # a plugin's importer
 ```
@@ -1208,9 +1232,11 @@ lists load for `import` and `check`):
 A VALUE is typed for its parameter: a number (decimal or `0x`), a text, a
 choice, a species or an area by name, flags as `a,b`, a list as `1,2` (a
 list of flags: `a+b,c`). A tier's MIN is the least share of a table
-(`20%`, `1/5`, `0.2` or `0`); a reveal rule's WHEN is `seen`, `caught` or
-`COUNTER>=N`, several joined with `,` (all must hold), and N counts the
-rules from 1. A change that makes a compiling bestiary stop
+(`20%`, `1/5`, `0.2` or `0`); a reveal rule's WHEN is `seen`, `caught`,
+`COUNTER>=N` or `research_level>=N`, several joined with `,` (all must
+hold), and N counts the rules from 1. A research task's EVENT is
+`recruited`, `defeated`, `transformed`, `form_changed`, `move_used` or
+`seen`; its STEPS and POINTS are `a,b` (POINTS one number for every step). A change that makes a compiling bestiary stop
 compiling is refused with the compiler's message (status 1) and nothing is
 saved.
 
@@ -1446,6 +1472,7 @@ Battle data (editing commands save only when the result compiles):
 ./capsule-studio battle data/battle.json unowned-items Tidepup              # Mana Drop 50%, Focus Lens 5%
 ./capsule-studio battle data/battle.json unowned-items Emberkit set Tonic 5%   # or remove ITEM | up ITEM | down ITEM
 ./capsule-studio battle data/battle.json unowned-roll --out-of 100 --empty first   # the draw ("default": the lcm)
+./capsule-studio battle data/battle.json unowned-roll --explain        # the effective draw, each species' ranges
 ./capsule-studio battle data/battle.json party "Novice Kit" add Voltmink 8 --moves "Shock Fang,Arc Bolt" --trait Swift
 ./capsule-studio battle data/battle.json party "Novice Kit" remove 2
 ./capsule-studio battle data/battle.json presenter "Scholar Wen" attach Mentor   # at most 2 per party
@@ -1539,7 +1566,11 @@ and a C++ compiler; progress goes to stderr.
 The battle context (Structure > Battle context, engine D-51): the names effect logic compares what a battle is
 about with (`field.encounter_method`, `field.map_kind`, `field.battle_kind`, `field.time_of_day`; a recruit
 device's logic, for example). The encounter methods and map kinds are the world's in its order (the world's build
-checks them); the periods default to the transformation's `time_of_day` values. The Recruit page's preview takes an
+checks them); the periods default to the transformation's `time_of_day` values. A name changed in its place (on the
+page, or `context rename`) is a rename: the effect logic comparing with it (`.ceffect` sources, the items' use
+logic, the manifests' point handlers) and the plugins' data naming it (their rename hooks, with the list as the
+kind: a capture device's conditions) follow in the same undo step; a name still in use cannot be taken out, and
+the refusal says where (`context uses`). The Recruit page's preview takes an
 item's addend to the recruit rate (`recruit holder BONUS rate N;`, the pipeline's `rate_bonus`) in its Rate bonus
 box, which can be changed:
 
@@ -1547,11 +1578,20 @@ box, which can be changed:
 ./capsule-studio battle data/battle.json context show                  # every list (the periods' default too)
 ./capsule-studio battle data/battle.json context set battle_kinds roaming party
 ./capsule-studio battle data/battle.json context clear times_of_day    # back to the transformation's periods
+./capsule-studio battle data/battle.json context rename map_kinds deep abyss   # the logic and plugins' data follow
+./capsule-studio battle data/battle.json context uses battle_kinds unowned     # where a name is used
 ./capsule-studio battle data/battle.json context from-world world.json # the world's methods and map kinds
 ./capsule-studio battle data/battle.json context check world.json      # exit 1 where they differ
 ./capsule-studio battle data/battle.json recruit item "Heavy Orb" 10 --rate 20   # recruit holder 10 rate 20;
 ./capsule-studio battle data/battle.json recruit odds rate_bonus=20 --species Emberkit
 ```
+
+The unowned held items' draw (Structure > Unowned held items): the draw size (Default: the least common multiple of
+the species' chances) and where the share of no item lies (after the items, or before them), with the effective
+draw explained under them: its outcomes and each listing species' outcomes as ranges (`0-44 nothing, 45-94 Mana Drop
+(50%), 95-99 Focus Lens (5%)`; a species whose one item has the whole share holds it without a draw). Each change
+is one undo step; a size a chance is no whole share of is refused. Also `unowned-roll [--out-of N|default]
+[--empty last|first] [--explain]`.
 
 The passive slots per species (Structure > Passive slots):
 

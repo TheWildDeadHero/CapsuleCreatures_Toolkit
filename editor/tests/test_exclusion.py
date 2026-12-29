@@ -2,7 +2,8 @@
 folder (a report merged by the engine's tools/usage.py, the build's suggestion from tools/usage_exclude.py, a check's
 findings, a GBA symbol listing) and a sample project: the tables' rows, the manifest built from choices with its
 reasons, saving it (creating it and naming it in the project, or into the file the project names), a refused
-manifest, and the command's summary and --write. Skipped with an engine before the exclusion manifest."""
+manifest, and the command's summary and --write; engine D-52: the effect VM items (the battle record's uses, the
+suggestion, choosing, keeping an old manifest's). Skipped with an engine before the exclusion manifest."""
 from __future__ import annotations
 
 import io
@@ -22,6 +23,9 @@ from capsule_studio.core import engine, exclusion, project  # noqa: E402
 GAME = "demo"
 ## The scripts' opcodes.
 SCRIPT_OPS = {"End": 2, "Message": 1}
+## The battle data's record (engine D-52): a part of the data, the effect ops, reads and hooks its logic uses.
+BATTLE_USED = {"battle.feature": {"moves": 4}, "effect.op": {"RecruitRate": 1, "Push8": 3},
+               "effect.ref": {"map_kind": 2, "hp": 5}, "effect.hook": {"recruited": 1}}
 ## A GBA symbol listing: one script symbol and one sequence symbol (bytes 0x30 and 0x10).
 NM = "08000000 00000030 T _ZN7capsule6script3runEv\n08000030 00000010 t _ZN7capsule3seq4tickEv\n"
 ## The sequence symbol's bytes.
@@ -57,8 +61,11 @@ class ExclusionTests(unittest.TestCase):
       self.build = root / "build-gba"
       record = self.build / "usage" / GAME / "scripts.json"
       self.usage_tool.write_record(record, GAME, "script", {"script.op": SCRIPT_OPS})
+      battle_record = self.build / "usage" / GAME / "battle.json"
+      self.usage_tool.write_record(battle_record, GAME, "battle", BATTLE_USED)
       report = self.build / "usage" / f"{GAME}.json"
-      self.assertEqual(self.usage_tool.main(["merge", str(record), "--game", GAME, "--out", str(report)]), 0)
+      self.assertEqual(self.usage_tool.main(["merge", str(record), str(battle_record), "--game", GAME, "--out",
+                                             str(report)]), 0)
       self.report = self.usage_tool.read_report(report)
       self.suggestion = self.exclude_tool.generate(self.report, {}, self.exclude_tool.script_ops(), "usage/demo.json")
       (self.build / "usage" / f"{GAME}.exclude.json").write_text(self.exclude_tool.manifest_text(self.suggestion),
@@ -93,6 +100,31 @@ class ExclusionTests(unittest.TestCase):
       usage.suggestion = dict(self.suggestion, modules=[m for m in self.suggestion["modules"] if m["name"] != "seq"])
       self.assertTrue({r.name: r for r in exclusion.module_rows(usage, None)}["seq"].game_code)
 
+   def test_effect_items(self) -> None:
+      """!D-52: the effect items' rows (uses, the build's suggestion, the manifest's), a manifest of chosen ones with
+      the build's reasons, an old manifest's kept when none are chosen, and the summary's lines."""
+      usage = exclusion.read_build(self.build, GAME)
+      lists = exclusion.effect_lists()
+      if not lists:
+         self.skipTest("the engine has no effect VM items to exclude (before D-52)")
+      rows = {r.name: r for r in exclusion.effect_rows(usage, None)}
+      self.assertEqual((rows["RecruitRate"].uses, rows["RecruitRate"].suggested), (1, False))
+      self.assertEqual((rows["map_kind"].key, rows["map_kind"].uses), ("effect_refs", 2))
+      self.assertTrue(rows["TransformsWith"].suggested and not rows["TransformsWith"].excluded)
+      self.assertFalse(rows["recruited"].suggested)
+      manifest = exclusion.build_manifest(usage, [], [], None, {"effect_ops": ["TransformsWith", "KeepItem"],
+                                                              "effect_refs": ["caught"]})
+      self.assertEqual(exclusion.names(manifest, "effect_ops"), ["TransformsWith", "KeepItem"])
+      self.assertEqual(manifest["effect_refs"][0]["reason"], self.exclude_tool.EFFECT_REASON)
+      self.assertEqual(manifest["effect_hooks"], [])
+      kept = exclusion.build_manifest(usage, ["seq"], [], manifest)   # no effect choice: the old manifest's
+      self.assertEqual(exclusion.names(kept, "effect_ops"), ["TransformsWith", "KeepItem"])
+      self.assertTrue({r.name: r for r in exclusion.effect_rows(usage, kept)}["caught"].excluded)
+      text = exclusion.summary(usage, kept)
+      self.assertIn("op TransformsWith: excluded", text)
+      self.assertIn("read map_kind: used 2 time(s)", text)
+      self.assertIn("read encounter_method: can be excluded", text)
+
    def test_save(self) -> None:
       """!The manifest of choices keeps the build's reasons; Save creates reference/exclude.json and names it, then
       writes the file the project names; a manifest that does not validate is refused."""
@@ -125,6 +157,9 @@ class ExclusionTests(unittest.TestCase):
       self.assertEqual(status, 0)
       self.assertIn("the project now names it", out)
       self.assertIn("seq: excluded", out)
+      if exclusion.effect_lists():   # D-52: --write takes the build's effect items too
+         self.assertIn("op TransformsWith: excluded", out)
+         self.assertIn("op RecruitRate: used 1 time(s)", out)
       saved = json.loads(self.project_file.read_text(encoding="utf-8"))
       self.assertEqual(saved[exclusion.EXCLUDE_KEY], exclusion.DEFAULT_MANIFEST)
       status, out = self.run_cli("exclude", self.project_file, "--build", self.build / "nothing")

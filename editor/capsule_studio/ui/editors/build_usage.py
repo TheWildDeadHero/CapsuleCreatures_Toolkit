@@ -8,6 +8,8 @@ manifest and, for a GBA build, the program's symbol listing. The panel shows:
 - the engine modules: what uses each, which the game's own code calls (the build did not offer to exclude them), the
   bytes each links on the GBA, and an Excluded box on the excludable ones (offered where the build suggests it);
 - the script VM's ops: how often the game's scripts emit each, and an Excluded box on those they do not emit;
+- (engine D-52) the excludable effect VM items: the ops, reads and hooks the battle module can compile out, how often
+  the game's battle logic uses each, and an Excluded box on those it does not use;
 - the last build's check, above the tables.
 
 Save writes the game's manifest (the file the project names, or reference/exclude.json, which the project then
@@ -37,8 +39,12 @@ ERRORS = (exclusion.ExclusionError, DocumentError, OSError, engine.EngineNotFoun
 MODULE_COLUMNS = ("Module", "Used by", "Game code", "GBA bytes", "Excluded")
 ## The script ops table's columns.
 OP_COLUMNS = ("Script op", "Emitted", "Excluded")
+## The effect items table's columns (engine D-52).
+EFFECT_COLUMNS = ("Effect item", "Kind", "Uses", "Excluded")
 ## Column of each table's Excluded box.
-MODULE_EXCLUDED, OP_EXCLUDED = len(MODULE_COLUMNS) - 1, len(OP_COLUMNS) - 1
+MODULE_EXCLUDED, OP_EXCLUDED, EFFECT_EXCLUDED = len(MODULE_COLUMNS) - 1, len(OP_COLUMNS) - 1, len(EFFECT_COLUMNS) - 1
+## The effect items table's columns of the kind and the uses.
+EFFECT_KIND, EFFECT_USES = 1, 2
 ## Colours of the findings by level.
 LEVEL_COLORS = {"error": "#c03030", "warning": "#b07000", "note": "#606060"}
 
@@ -67,6 +73,8 @@ class BuildUsagePanel(EditorPanel):
       self.module_rows = []   # type: list[exclusion.ModuleRow]
       ## The op rows shown.
       self.op_rows = []   # type: list[exclusion.OpRow]
+      ## The effect item rows shown (engine D-52).
+      self.effect_rows = []   # type: list[exclusion.EffectRow]
 
       ## The build folder.
       self.folder = QtWidgets.QComboBox()
@@ -89,8 +97,11 @@ class BuildUsagePanel(EditorPanel):
       self.modules = self._table(MODULE_COLUMNS)
       ## The script ops.
       self.ops = self._table(OP_COLUMNS)
+      ## The effect VM items (engine D-52).
+      self.effects = self._table(EFFECT_COLUMNS)
       boxes = []
-      for title, table in (("Engine modules", self.modules), ("Script ops", self.ops)):
+      for title, table in (("Engine modules", self.modules), ("Script ops", self.ops),
+                           ("Effect items", self.effects)):
          box = QtWidgets.QGroupBox(title)
          QtWidgets.QVBoxLayout(box).addWidget(table)
          boxes.append(box)
@@ -98,7 +109,7 @@ class BuildUsagePanel(EditorPanel):
 
       actions = QtWidgets.QHBoxLayout()
       actions.addWidget(button("Exclude all suggested", lambda: self.take_suggestion(),
-                               "Tick every module and op the last build says the game can leave out"))
+                               "Tick every module, op and effect item the last build says the game can leave out"))
       actions.addWidget(button("Clear", lambda: self.clear_choices(), "Exclude nothing"))
       actions.addStretch(1)
       actions.addWidget(button("Save", lambda: self.save(),
@@ -251,12 +262,15 @@ class BuildUsagePanel(EditorPanel):
       try:
          self.module_rows = exclusion.module_rows(usage, self.manifest) if usage is not None else []
          self.op_rows = exclusion.op_rows(usage, self.manifest) if usage is not None else []
+         self.effect_rows = exclusion.effect_rows(usage, self.manifest) if usage is not None else []
       except exclusion.ExclusionError as e:
          self.module_rows = []
          self.op_rows = []
+         self.effect_rows = []
          self.notes.setText(str(e))
       self._fill_modules()
       self._fill_ops()
+      self._fill_effects()
 
    def _box(self, checked: bool, enabled: bool, tip: str) -> QtWidgets.QTableWidgetItem:
       """!An Excluded box.
@@ -306,33 +320,61 @@ class BuildUsagePanel(EditorPanel):
          tip = "the game's scripts emit it" if row.emitted else "no script emits it"
          t.setItem(r, OP_EXCLUDED, self._box(row.excluded, row.excluded or row.emitted == 0, tip))
 
+   def _fill_effects(self) -> None:
+      """!The effect items table (engine D-52).
+      @return None
+      """
+      t = self.effects
+      t.setRowCount(len(self.effect_rows))
+      for r, row in enumerate(self.effect_rows):
+         t.setItem(r, 0, QtWidgets.QTableWidgetItem(row.name))
+         t.setItem(r, EFFECT_KIND, QtWidgets.QTableWidgetItem(exclusion.EFFECT_LIST_TITLES.get(row.key, row.key)))
+         t.setItem(r, EFFECT_USES, QtWidgets.QTableWidgetItem(str(row.uses) if row.uses else ""))
+         tip = "the game's battle logic uses it" if row.uses else "no effect program uses it"
+         t.setItem(r, EFFECT_EXCLUDED, self._box(row.excluded, row.excluded or row.uses == 0, tip))
+
    # -- choosing and saving ---------------------------------------------------------------------------------------
+
+   @staticmethod
+   def _ticked(table: QtWidgets.QTableWidget, column: int) -> list[int]:
+      """!The rows of a table whose Excluded box is ticked.
+      @param table   the table
+      @param column  its Excluded column
+      @return the row numbers
+      """
+      out = []
+      for r in range(table.rowCount()):
+         box = table.item(r, column)
+         if box is not None and box.checkState() == QtCore.Qt.CheckState.Checked:
+            out.append(r)
+      return out
 
    def chosen(self) -> tuple[list[str], list[str]]:
       """!The ticked modules and ops.
       @return (modules, ops)
       """
-      def ticked(table: QtWidgets.QTableWidget, column: int) -> list[str]:
-         """!Names of a table's ticked rows.
-         @param table   the table
-         @param column  its Excluded column
-         @return the names
-         """
-         out = []
-         for r in range(table.rowCount()):
-            box = table.item(r, column)
-            if box is not None and box.checkState() == QtCore.Qt.CheckState.Checked:
-               out.append(table.item(r, 0).text())
-         return out
-      return ticked(self.modules, MODULE_EXCLUDED), ticked(self.ops, OP_EXCLUDED)
+      return ([self.modules.item(r, 0).text() for r in self._ticked(self.modules, MODULE_EXCLUDED)],
+              [self.ops.item(r, 0).text() for r in self._ticked(self.ops, OP_EXCLUDED)])
 
-   def _tick(self, modules: set[str], ops: set[str]) -> None:
-      """!Ticks exactly the named modules and ops (where their box can change).
+   def chosen_effect(self) -> dict[str, list[str]]:
+      """!The ticked effect items by manifest list (engine D-52).
+      @return list key -> names
+      """
+      out: dict[str, list[str]] = {key: [] for key in {row.key for row in self.effect_rows}}
+      for r in self._ticked(self.effects, EFFECT_EXCLUDED):
+         row = self.effect_rows[r]
+         out[row.key].append(row.name)
+      return out
+
+   def _tick(self, modules: set[str], ops: set[str], effect: set[str] | None = None) -> None:
+      """!Ticks exactly the named modules, ops and effect items (where their box can change).
       @param modules  modules to tick
       @param ops      ops to tick
+      @param effect   effect items to tick (their names), or None: none
       @return None
       """
-      for table, column, names in ((self.modules, MODULE_EXCLUDED, modules), (self.ops, OP_EXCLUDED, ops)):
+      for table, column, names in ((self.modules, MODULE_EXCLUDED, modules), (self.ops, OP_EXCLUDED, ops),
+                                   (self.effects, EFFECT_EXCLUDED, effect or set())):
          for r in range(table.rowCount()):
             box = table.item(r, column)
             if box is None or not box.flags() & QtCore.Qt.ItemFlag.ItemIsUserCheckable:
@@ -347,8 +389,10 @@ class BuildUsagePanel(EditorPanel):
       if self.usage is None or self.usage.suggestion is None:
          self.host.show_status("Exclude all suggested: the build folder has no suggestion for this game")
          return False
-      self._tick(set(exclusion.names(self.usage.suggestion, exclusion.MODULES)),
-                 set(exclusion.names(self.usage.suggestion, exclusion.SCRIPT_OPS)))
+      suggestion = self.usage.suggestion
+      self._tick(set(exclusion.names(suggestion, exclusion.MODULES)),
+                 set(exclusion.names(suggestion, exclusion.SCRIPT_OPS)),
+                 {n for key in exclusion.effect_lists() for n in exclusion.names(suggestion, key)})
       return True
 
    def clear_choices(self) -> None:
@@ -365,14 +409,16 @@ class BuildUsagePanel(EditorPanel):
          self.host.show_status("Save: read a build folder that built the game first")
          return False
       modules, ops = self.chosen()
+      effect = self.chosen_effect()
       try:
-         manifest = exclusion.build_manifest(self.usage, modules, ops, self.manifest)
+         manifest = exclusion.build_manifest(self.usage, modules, ops, self.manifest, effect)
          path, added = exclusion.save(self.doc, manifest)
       except ERRORS as e:
          self.host.show_status(f"Save: {e}")
          return False
       self.manifest = manifest
-      self.host.show_status(f"Wrote {path.name}: {len(modules)} modules, {len(ops)} script ops excluded"
+      self.host.show_status(f"Wrote {path.name}: {len(modules)} modules, {len(ops)} script ops, "
+                            f"{sum(len(v) for v in effect.values())} effect items excluded"
                             + ("; the project now names it (save the project)" if added else "")
                             + " - the next build checks it")
       self._fill([])

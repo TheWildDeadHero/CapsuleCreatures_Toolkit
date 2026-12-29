@@ -124,7 +124,7 @@ class QtUnownedItemTests(unittest.TestCase):
       p = next(x for x in w.panels if x.panel_id == "bestiary")
       w.tabs.setCurrentWidget(p)
       self.settle()
-      self.assertEqual(p.tabs.tabText(p.tabs.count() - 1), "Held items")
+      self.assertEqual(p.tabs.tabText(p.tabs.indexOf(p.held_tab)), "Held items")
       self.assertFalse(p.held_button.isVisible())
       tab = p.held_tab
       tab.choose("tidepup")

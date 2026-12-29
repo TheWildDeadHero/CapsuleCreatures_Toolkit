@@ -111,6 +111,8 @@ def register(sub: argparse._SubParsersAction) -> None:
                     "(structure unowned_item_roll)")
    q.add_argument("--out-of", help=f"the draw's outcomes, or {DEFAULT_OUT_OF!r}: the chances' least common multiple")
    q.add_argument("--empty", help="where the share of no item lies: last (default) or first")
+   q.add_argument("--explain", action="store_true",
+                  help="also explain the draw: its outcomes and each species' ranges (the Unowned held items page)")
    q.set_defaults(run=cmd_unowned_roll)
    q = s.add_parser("forget", help="remove a move from a learnset")
    q.add_argument("species")
@@ -420,6 +422,9 @@ def cmd_unowned_roll(args: argparse.Namespace) -> int:
       draw = unowned_items.draw_text(p.battle)
       if draw:
          print(f"({draw})")
+      if args.explain:
+         for line in unowned_items.draw_lines(p.battle):
+            print(line)
       return 0
    out_of = now[unowned_items.OUT_OF_KEY]
    if args.out_of is not None:

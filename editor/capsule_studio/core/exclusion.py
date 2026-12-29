@@ -5,7 +5,8 @@ A build folder holds, for each game it built (the project's "name"):
 
 - `usage/GAME.json`: the usage report (which engine modules and script ops the game's data uses);
 - `usage/GAME.exclude.json`: what the build says the game can exclude (capsule.exclude/1: the excludable modules no
-  record names and no object of the game's code calls, and the script ops its scripts do not emit);
+  record names and no object of the game's code calls, the script ops its scripts do not emit, and (engine D-52)
+  the excludable effect VM items its battle logic does not use: ops, reads and hooks, effect_rows());
 - `usage/GAME.exclude-check.txt`: the last check of the game's own manifest (errors, warnings, notes);
 - for a GBA build, `capsule_GAME.nm`: the program's symbol listing, from which the engine's tools/usage.py tells the
   bytes each module links.
@@ -41,6 +42,8 @@ STUDIO_REASON = "chosen in the studio"
 MODULES, SCRIPT_OPS = "modules", "script_ops"
 ## The usage category of the scripts' opcodes.
 SCRIPT_OP_CATEGORY = "script.op"
+## What an effect list's items are called (the engine's usage_exclude.EFFECT_WORDS; the lists are its EFFECT_LISTS).
+EFFECT_LIST_TITLES = {"effect_ops": "op", "effect_refs": "read", "effect_hooks": "hook"}
 ## The findings' line prefixes (tools/usage_exclude.py findings_text()).
 ERROR_PREFIX, WARNING_PREFIX, NOTE_PREFIX = "error: ", "warning: ", "note: "
 ## The manifest's JSON indent (tools/usage_exclude.py).
@@ -93,6 +96,22 @@ class OpRow:
    name: str
    ## Times the game's scripts emit it.
    emitted: int
+   ## Whether the build offers to exclude it.
+   suggested: bool
+   ## Whether the game's manifest excludes it.
+   excluded: bool
+
+
+@dataclass
+class EffectRow:
+   """!One excludable effect VM item of the Build usage table (engine D-52)."""
+
+   ## The manifest list it is in (effect_ops, effect_refs, effect_hooks).
+   key: str
+   ## The item (an op, a read or a hook, as the effect compiler spells it).
+   name: str
+   ## Times the game's battle logic uses it.
+   uses: int
    ## Whether the build offers to exclude it.
    suggested: bool
    ## Whether the game's manifest excludes it.
@@ -205,10 +224,34 @@ def read_manifest(doc: Document) -> dict[str, Any] | None:
 def names(manifest: dict[str, Any] | None, key: str) -> list[str]:
    """!The names a manifest's list holds.
    @param manifest  the manifest, or None
-   @param key       MODULES or SCRIPT_OPS
+   @param key       MODULES, SCRIPT_OPS or an effect list (effect_lists())
    @return them
    """
    return [item["name"] for item in (manifest or {}).get(key, [])]
+
+
+def effect_lists() -> dict[str, tuple[str, tuple[str, ...]]]:
+   """!The manifest's effect VM item lists (engine D-52): list key -> (its usage category, the excludable names).
+   @return them ({} for an engine before D-52)
+   """
+   _usage, usage_exclude = tools()
+   return dict(getattr(usage_exclude, "EFFECT_LISTS", {}))
+
+
+def effect_rows(usage: BuildUsage, manifest: dict[str, Any] | None) -> list[EffectRow]:
+   """!The effect items table: each list's excludable items, in the engine's order.
+   @param usage     read_build()'s result
+   @param manifest  the game's manifest, or None
+   @return the rows
+   """
+   used = usage.report.get("used", {})
+   rows = []
+   for key, (category, excludable) in effect_lists().items():
+      counts = used.get(category, {})
+      suggested = set(names(usage.suggestion, key))
+      excluded = set(names(manifest, key))
+      rows += [EffectRow(key, n, int(counts.get(n, 0)), n in suggested, n in excluded) for n in excludable]
+   return rows
 
 
 def module_rows(usage: BuildUsage, manifest: dict[str, Any] | None) -> list[ModuleRow]:
@@ -246,12 +289,13 @@ def op_rows(usage: BuildUsage, manifest: dict[str, Any] | None) -> list[OpRow]:
 
 
 def build_manifest(usage: BuildUsage, modules: list[str], ops: list[str],
-                   old: dict[str, Any] | None = None) -> dict[str, Any]:
+                   old: dict[str, Any] | None = None, effect: dict[str, list[str]] | None = None) -> dict[str, Any]:
    """!A manifest of the chosen items, each with its reason: the build's, the old manifest's, else STUDIO_REASON.
    @param usage    read_build()'s result
    @param modules  the modules to exclude
    @param ops      the script ops to exclude
    @param old      the game's manifest before, or None
+   @param effect   the effect items to exclude by list (engine D-52), or None: the old manifest's
    @return the manifest
    """
    _usage, usage_exclude = tools()
@@ -275,8 +319,12 @@ def build_manifest(usage: BuildUsage, modules: list[str], ops: list[str],
       return [{"name": n, "reason": known.get(n) or STUDIO_REASON} for n in dict.fromkeys(chosen)]
 
    generated_from = (usage.suggestion or {}).get("generated_from", f"{USAGE_FOLDER}/{usage.game}.json")
-   return {"schema": usage_exclude.SCHEMA, "game": usage.game, "generated_from": generated_from,
-           MODULES: items(MODULES, modules), SCRIPT_OPS: items(SCRIPT_OPS, ops)}
+   out = {"schema": usage_exclude.SCHEMA, "game": usage.game, "generated_from": generated_from,
+          MODULES: items(MODULES, modules), SCRIPT_OPS: items(SCRIPT_OPS, ops)}
+   for key in effect_lists():   # D-52: kept from the old manifest unless chosen
+      chosen = (effect or {}).get(key, []) if effect is not None else names(old, key)
+      out[key] = items(key, chosen)
+   return out
 
 
 def save(doc: Document, manifest: dict[str, Any]) -> tuple[Path, bool]:
@@ -332,6 +380,13 @@ def summary(usage: BuildUsage, manifest: dict[str, Any] | None) -> str:
    lines.append(f"Script ops: {sum(o.excluded for o in ops)} excluded, "
                 f"{sum(o.suggested and not o.excluded for o in ops)} more can be, "
                 f"{sum(o.emitted > 0 for o in ops)} used by the scripts")
+   effect = effect_rows(usage, manifest)
+   if effect:
+      lines.append("Effect items (excludable):")
+      for r in effect:
+         state = "excluded" if r.excluded else "can be excluded" if r.suggested else \
+            f"used {r.uses} time(s)" if r.uses else "kept"
+         lines.append(f"   {EFFECT_LIST_TITLES.get(r.key, r.key)} {r.name}: {state}")
    if usage.findings:
       lines.append("The last build's check:")
       lines += [f"   {level}: {text}" for level, text in usage.findings]

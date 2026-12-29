@@ -1,7 +1,8 @@
 """!A game's bestiary (capsule.bestiary/1, the engine's capsule::bestiary module): its entries, the dexes that
 number them, the parameters the game declares for every entry, the areas (named groups of the world's maps), the
 functions the engine computes (the habitat, with its spawn-rarity tiers, and the reveal rules; the held items, each
-entry's unowned held items from its species) and the entries' values and habitat overrides.
+entry's unowned held items from its species; D-52 the research tasks and levels) and the entries' values and habitat
+overrides.
 
 The engine's tools/bestiary_compiler.py is the one authority: what a manifest may hold, every check and the
 habitat computed from the world's encounter tables come from its load() and compile_bestiary(); this module only
@@ -20,7 +21,10 @@ followers, edited in the rename's undo step and saved with the battle data); a r
 value names is refused there as a use. The bestiary names no encounter method or condition (the habitat records
 their bits, computed at build time) and the toolkit has no map rename, so nothing else outside follows.
 Areas renamed here follow into the values of area parameters and the habitat overrides; parameters and functions
-renamed or removed here follow into the reveal rules that name them.
+renamed or removed here follow into the reveal rules that name them. D-52: the research function's tasks (an event
+raising a save counter of the entry, steps giving points) and levels: parameter renames follow into the tasks'
+counters, entry renames and removals into their entries, and a battle move rename into their moves
+(follow_moves(), as species renames follow).
 
 Qt-free: the Bestiary page (capsule_studio/extensions/bestiary) and `capsule-studio bestiary` use it.
 """
@@ -88,6 +92,28 @@ DEX_STATES = ("unseen", "seen", "caught")
 HELD_ITEMS_KIND = "held_items"
 ## Name of a held items function the page adds.
 DEFAULT_HELD_ITEMS_NAME = "held_items"
+## D-52: the research function kind (the compiler's RESEARCH_KIND): tasks whose counters events raise, and levels.
+RESEARCH_KIND = "research"
+## D-52: name of a research function the page adds.
+DEFAULT_RESEARCH_NAME = "research"
+## D-52: the research function's task list.
+TASKS_KEY = "tasks"
+## D-52: its level list (the points each level needs).
+LEVELS_KEY = "levels"
+## D-52: a task's event.
+TASK_EVENT = "event"
+## D-52: a task's counter (a save number parameter).
+TASK_COUNTER = "counter"
+## D-52: a task's steps (the counter's values).
+TASK_STEPS = "steps"
+## D-52: a task's points (per step, or one per step).
+TASK_POINTS = "points"
+## D-52: a move_used task's move (optional).
+TASK_MOVE = "move"
+## D-52: the entries a task is one of (optional: every entry).
+TASK_ENTRIES = "entries"
+## D-52: the reveal condition asking the entry's research level ({"research_level": N}; "research_level>=N" in text).
+RESEARCH_LEVEL = "research_level"
 ## Key of a new entry without a species.
 NEW_ENTRY_KEY = "entry"
 ## The keys of a habitat override.
@@ -207,6 +233,38 @@ class HeldItem:
    share: int
    ## The draw's outcomes.
    out_of: int
+
+
+@dataclass
+class TaskProgress:
+   """!D-52: one research task of an entry at some counter values (the Research tab's preview)."""
+   ## The task's name.
+   task: str
+   ## Its counter's name.
+   counter: str
+   ## The counter's value.
+   value: int
+   ## The steps it has reached.
+   reached: int
+   ## Its steps.
+   steps: int
+   ## The points the reached steps give.
+   points: int
+
+
+@dataclass
+class ResearchView:
+   """!D-52: an entry's research at some counter values (the engine's research_points() and research_level())."""
+   ## The entry's key.
+   entry: str
+   ## Its tasks (those of the research's that are the entry's), in the manifest's order.
+   tasks: list[TaskProgress] = field(default_factory=list)
+   ## Its research points.
+   points: int = 0
+   ## Its research level (0: none reached).
+   level: int = 0
+   ## The points each level needs.
+   levels: list[int] = field(default_factory=list)
 
 
 @dataclass
@@ -501,6 +559,86 @@ class Bestiary:
       """
       return [p.get("name") for p in self.params() if p.get("storage") == "save" and p.get("kind") == "number"]
 
+   def research_function(self) -> JsonDict | None:
+      """!D-52: the research function's declaration.
+      @return it (live), or None when the bestiary declares none
+      """
+      return next((f for f in self.functions() if isinstance(f, dict) and f.get("kind") == RESEARCH_KIND), None)
+
+   def research_tasks(self) -> list[JsonDict]:
+      """!D-52: the research function's tasks.
+      @return the tasks as the manifest gives them (a copy; [] without a research function)
+      """
+      f = self.research_function()
+      out = f.get(TASKS_KEY) if f is not None else None
+      return copy.deepcopy(out) if isinstance(out, list) else []
+
+   def research_levels(self) -> list[int]:
+      """!D-52: the points each research level needs.
+      @return the manifest's levels (a copy; [] without a research function)
+      """
+      f = self.research_function()
+      out = f.get(LEVELS_KEY) if f is not None else None
+      return list(out) if isinstance(out, list) else []
+
+   def task_names(self) -> list[str]:
+      """!D-52: the research tasks' names.
+      @return names
+      """
+      return [x.get("name") for x in self.research_tasks() if isinstance(x, dict)]
+
+   def task(self, name: str) -> JsonDict:
+      """!D-52: one research task.
+      @param name  its name
+      @return it (live)
+      @throws DocumentError when there is none
+      """
+      f = self.research_function()
+      for x in (f.get(TASKS_KEY) or []) if f is not None else []:
+         if isinstance(x, dict) and x.get("name") == name:
+            return x
+      raise DocumentError(f"no research task {name!r} (tasks: {', '.join(self.task_names()) or 'none'})")
+
+   def research_preview(self, key: str, counters: dict[str, int] | None = None) -> ResearchView | None:
+      """!D-52: an entry's research at some counter values (as the engine counts it).
+      @param key       the entry
+      @param counters  its save number values by parameter name (absent: 0), or None
+      @return ResearchView, or None when the bestiary does not compile or declares no research function
+      """
+      result = self.compile()[0]
+      if result is None or result.get("research") is None:
+         return None
+      keys = [e["key"] for e in result["entries"]]
+      if key not in keys:
+         raise DocumentError(f"no entry {key!r}")
+      bc = compiler()
+      k = keys.index(key)
+      values = self._counter_values(result, counters)
+      r = result["research"]
+      view = ResearchView(key, levels=list(r["levels"]))
+      for i, x in enumerate(r["tasks"]):
+         if x["entries"] is not None and k not in x["entries"]:
+            continue
+         reached = bc.task_steps(r, i, k, values)
+         view.tasks.append(TaskProgress(x["name"], x["counter_name"], values.get(x["counter"], 0), reached,
+                                        len(x["steps"]), sum(points for _n, points in x["steps"][:reached])))
+      view.points = bc.research_points(r, k, values)
+      view.level = bc.research_level(r, view.points)
+      return view
+
+   def _counter_values(self, result: Compiled, counters: dict[str, int] | None) -> dict[int, int]:
+      """!D-52: counter values by parameter name as the compiler's helpers take them.
+      @param result    compile_bestiary() result
+      @param counters  {parameter name: value}, or None
+      @return {parameter index: value}
+      @throws DocumentError naming a parameter the bestiary does not declare
+      """
+      params = [p["name"] for p in result["params"]]
+      unknown = sorted(set(counters or {}) - set(params))
+      if unknown:
+         raise DocumentError(f"no parameter {', '.join(map(repr, unknown))}")
+      return {params.index(n): v for n, v in (counters or {}).items()}
+
    def held_items_name(self) -> str | None:
       """!The held items function's name.
       @return its name, or None when the bestiary declares none
@@ -691,10 +829,13 @@ class Bestiary:
             out[m] = t if m not in out else (old if t is None else t if old is None else min(old, t))
       return out
 
-   def reveal_preview(self, state: str, counters: dict[str, int] | None = None) -> list[tuple[str, bool]]:
+   def reveal_preview(self, state: str, counters: dict[str, int] | None = None,
+                      entry: str | None = None) -> list[tuple[str, bool]]:
       """!What an entry in a dex state shows (the reveal rules, as the engine's shown() reads them).
       @param state     one of DEX_STATES
       @param counters  the entry's save number values by parameter name (absent: 0), or None
+      @param entry     D-52: the entry whose research level the counters give (its research tasks), or None: the
+                       research tasks of every entry only
       @return [(subject name, shown)] for every subject (subjects()); [] when the bestiary does not compile
       """
       if state not in DEX_STATES:
@@ -704,18 +845,22 @@ class Bestiary:
          return []
       bc = compiler()
       params = [p["name"] for p in result["params"]]
-      unknown = sorted(set(counters or {}) - set(params))
-      if unknown:
-         raise DocumentError(f"no parameter {', '.join(map(repr, unknown))}")
-      values = {params.index(n): v for n, v in (counters or {}).items()}
+      values = self._counter_values(result, counters)
+      level = 0
+      if result.get("research") is not None:   # D-52: the research level the counters give
+         keys = [e["key"] for e in result["entries"]]
+         if entry is not None and entry not in keys:
+            raise DocumentError(f"no entry {entry!r}")
+         k = keys.index(entry) if entry is not None else -1   # -1: no entry a task names
+         level = bc.research_level(result["research"], bc.research_points(result["research"], k, values))
       rules = result["reveal"]["rules"] if result["reveal"] is not None else []
       seen, caught = state != DEX_STATES[0], state == DEX_STATES[-1]
       out = []
       for k, n in enumerate(params):
-         out.append((n, bc.reveal_shown(rules, k, seen, caught, values)))
+         out.append((n, bc.reveal_shown(rules, k, seen, caught, values, level)))
       for k, f in enumerate(result["functions"]):
          if f["kind"] != REVEAL_KIND:
-            out.append((f["name"], bc.reveal_shown(rules, bc.FUNCTION_SUBJECT + k, seen, caught, values)))
+            out.append((f["name"], bc.reveal_shown(rules, bc.FUNCTION_SUBJECT + k, seen, caught, values, level)))
       return out
 
    def held_items(self, key: str) -> list[HeldItem] | None:
@@ -932,7 +1077,8 @@ def add_entry(b: Bestiary, key: str, species: str | None = None, index: int | No
 
 
 def remove_entry(b: Bestiary, key: str) -> None:
-   """!Removes an entry with its values and its place in every dex.
+   """!Removes an entry with its values and its place in every dex (D-52: and in the research tasks that name it; a
+   task left naming none is refused by the compiler until it changes).
    @param b    Bestiary
    @param key  the entry
    @return None
@@ -943,6 +1089,9 @@ def remove_entry(b: Bestiary, key: str) -> None:
       for dx in b.dexes():
          if isinstance(dx.get("entries"), list):
             dx["entries"] = [k for k in dx["entries"] if k != key]
+      for x in _all_tasks(d):
+         if isinstance(x.get(TASK_ENTRIES), list):
+            x[TASK_ENTRIES] = [k for k in x[TASK_ENTRIES] if k != key]
       _values(d).pop(key, None)
 
 
@@ -991,6 +1140,9 @@ def set_entry(b: Bestiary, key: str, new_key: str | None = None, species: str | 
          for dx in b.dexes():
             if isinstance(dx.get("entries"), list):
                dx["entries"] = [new_key if k == key else k for k in dx["entries"]]
+         for x in _all_tasks(d):   # D-52: the research tasks' entries
+            if isinstance(x.get(TASK_ENTRIES), list):
+               x[TASK_ENTRIES] = [new_key if k == key else k for k in x[TASK_ENTRIES]]
          v = _values(d)
          if key in v:
             # keep the values object's order: rebuild it with the new key in the old one's place
@@ -1556,6 +1708,9 @@ def add_function(b: Bestiary, name: str, kind: str = HABITAT_KIND) -> None:
    decl: JsonDict = {"name": name, "kind": kind}
    if kind == REVEAL_KIND:
       decl[RULES_KEY] = []   # every subject shown until a rule names it
+   if kind == RESEARCH_KIND:
+      decl[TASKS_KEY] = []   # D-52: no task and no level yet (everything at level 0)
+      decl[LEVELS_KEY] = []
    with b.change(f"Add function {name}") as d:
       d.setdefault("functions", []).append(decl)
 
@@ -1858,8 +2013,8 @@ def _rules_of(d: JsonDict, fn: str) -> list[JsonDict]:
 
 
 def parse_when(text: str) -> Any:
-   """!A rule's condition from a text field or the command line: "seen", "caught" or "COUNTER>=N", several joined
-   with "," (all must hold).
+   """!A rule's condition from a text field or the command line: "seen", "caught", "COUNTER>=N" or (D-52)
+   "research_level>=N", several joined with "," (all must hold).
    @param text  the text
    @return the manifest's "when": a word, a counter object, or a list of them
    """
@@ -1871,11 +2026,15 @@ def parse_when(text: str) -> Any:
             least = int(n.strip(), 0)
          except ValueError:
             raise DocumentError(f"{part!r}: COUNTER{AT_LEAST_MARK}N takes a whole number") from None
+         if name.strip() == RESEARCH_LEVEL:   # D-52: the entry's research level
+            conds.append({RESEARCH_LEVEL: least})
+            continue
          conds.append({COUNTER_PARAM: name.strip(), COUNTER_AT_LEAST: least})
       elif part in WHEN_WORDS:
          conds.append(part)
       else:
-         raise DocumentError(f"{part!r}: a condition is {' or '.join(WHEN_WORDS)} or COUNTER{AT_LEAST_MARK}N")
+         raise DocumentError(f"{part!r}: a condition is {', '.join(WHEN_WORDS)}, COUNTER{AT_LEAST_MARK}N or "
+                             f"{RESEARCH_LEVEL}{AT_LEAST_MARK}N")
    if not conds:
       raise DocumentError(f"a rule needs a condition: {', '.join(WHEN_WORDS)} or COUNTER{AT_LEAST_MARK}N")
    return conds[0] if len(conds) == 1 else conds
@@ -1888,7 +2047,9 @@ def format_when(when: Any) -> str:
    """
    out = []
    for c in when if isinstance(when, list) else [when]:
-      if isinstance(c, dict):
+      if isinstance(c, dict) and RESEARCH_LEVEL in c:
+         out.append(f"{RESEARCH_LEVEL}{AT_LEAST_MARK}{c.get(RESEARCH_LEVEL)}")
+      elif isinstance(c, dict):
          out.append(f"{c.get(COUNTER_PARAM)}{AT_LEAST_MARK}{c.get(COUNTER_AT_LEAST)}")
       else:
          out.append(str(c))
@@ -1987,8 +2148,21 @@ def move_rule(b: Bestiary, index: int, delta: int) -> int:
    return to
 
 
+def _all_tasks(d: JsonDict) -> list[JsonDict]:
+   """!D-52: every research task of a manifest (live).
+   @param d  the manifest
+   @return the tasks
+   """
+   out = []
+   for f in d.get("functions") or []:
+      if isinstance(f, dict) and f.get("kind") == RESEARCH_KIND and isinstance(f.get(TASKS_KEY), list):
+         out += [x for x in f[TASKS_KEY] if isinstance(x, dict)]
+   return out
+
+
 def _rename_subject(d: JsonDict, old: str, new: str) -> None:
-   """!A renamed parameter or function follows into the reveal rules (what they show, the counters they read).
+   """!A renamed parameter or function follows into the reveal rules (what they show, the counters they read) and
+   (D-52) into the research tasks' counters.
    @param d    the manifest
    @param old  its name
    @param new  the new name
@@ -2006,6 +2180,11 @@ def _rename_subject(d: JsonDict, old: str, new: str) -> None:
          for c in when if isinstance(when, list) else [when]:
             if isinstance(c, dict) and c.get(COUNTER_PARAM) == old:
                c[COUNTER_PARAM] = new
+            if isinstance(c, dict) and RESEARCH_LEVEL in c and c.get("research") == old:
+               c["research"] = new   # D-52: a research_level condition naming the research function
+   for x in _all_tasks(d):   # D-52: the research tasks' counters
+      if x.get(TASK_COUNTER) == old:
+         x[TASK_COUNTER] = new
 
 
 def _drop_subject(d: JsonDict, name: str) -> None:
@@ -2026,6 +2205,245 @@ def _drop_subject(d: JsonDict, name: str) -> None:
                continue
          kept.append(r)
       f[RULES_KEY] = kept
+
+
+# -- research ---------------------------------------------------------------------------------------------------------
+
+def task_events() -> list[str]:
+   """!D-52: what may raise a research task's counter (the compiler's TASK_EVENTS).
+   @return words
+   """
+   return list(compiler().TASK_EVENTS)
+
+
+def _research_fn(b: Bestiary) -> str:
+   """!D-52: the research function's name.
+   @param b  Bestiary
+   @return the name
+   @throws DocumentError when there is none
+   """
+   f = b.research_function()
+   if f is None:
+      raise DocumentError("the bestiary declares no research function (`bestiary PROJECT function add research "
+                          "--kind research`)")
+   return f.get("name")
+
+
+def _tasks_of(d: JsonDict, fn: str) -> list[JsonDict]:
+   """!D-52: the research function's task list in the manifest, created when missing.
+   @param d   the manifest
+   @param fn  the research function's name
+   @return the list (live)
+   """
+   f = next(f for f in d["functions"] if f.get("name") == fn)
+   if not isinstance(f.get(TASKS_KEY), list):
+      f[TASKS_KEY] = []
+   return f[TASKS_KEY]
+
+
+def parse_numbers(text: str, what: str) -> list[int]:
+   """!D-52: whole numbers from a text field or the command line ("1, 2, 5").
+   @param text  the text
+   @param what  what they are (messages)
+   @return the numbers
+   """
+   try:
+      return [int(x, 0) for x in split_names(text)]
+   except ValueError:
+      raise DocumentError(f"{what}: whole numbers joined with ',', got {text!r}") from None
+
+
+def parse_points(text: str) -> int | list[int]:
+   """!D-52: a task's points: one number for every step, or one per step ("10" or "10, 20").
+   @param text  the text
+   @return a number or a list
+   """
+   numbers = parse_numbers(text, "points")
+   if not numbers:
+      raise DocumentError("points: a number, or one number per step")
+   return numbers[0] if len(numbers) == 1 else numbers
+
+
+def format_numbers(value: Any) -> str:
+   """!D-52: a number or a list of numbers as parse_numbers() reads it.
+   @param value  the manifest's value
+   @return text
+   """
+   items = value if isinstance(value, list) else [] if value is None else [value]
+   return f"{LIST_SEPARATOR} ".join(str(x) for x in items)
+
+
+def _task_decl(name: str, event: str, counter: str, steps: Sequence[int], points: int | Sequence[int],
+               move: str | None, entries: Sequence[str] | None) -> JsonDict:
+   """!D-52: a task's manifest object (the optional keys only when given).
+   @param name     its name
+   @param event    what raises it (task_events())
+   @param counter  its counter
+   @param steps    the counter's values
+   @param points   per step, or one per step
+   @param move     move_used: the move, or None (any)
+   @param entries  the entries it is one of, or None (every entry)
+   @return the object
+   """
+   decl: JsonDict = {"name": name, TASK_EVENT: event, TASK_COUNTER: counter, TASK_STEPS: list(steps),
+                     TASK_POINTS: list(points) if isinstance(points, (list, tuple)) else points}
+   if move:
+      decl[TASK_MOVE] = move
+   if entries:
+      decl[TASK_ENTRIES] = list(entries)
+   return decl
+
+
+def add_task(b: Bestiary, name: str, event: str, counter: str, steps: Sequence[int], points: int | Sequence[int],
+             move: str | None = None, entries: Sequence[str] | None = None, index: int | None = None) -> int:
+   """!D-52: adds a research task: the event raises the entry's counter, each step reached gives its points.
+   @param b        Bestiary
+   @param name     its name (unique)
+   @param event    what raises it (task_events())
+   @param counter  a save number parameter
+   @param steps    the counter's values, rising
+   @param points   per step, or one per step
+   @param move     move_used: a battle move, or None (any move)
+   @param entries  the entries it is one of, or None (every entry)
+   @param index    its position (None: the end)
+   @return its index
+   """
+   fn = _research_fn(b)
+   name = _clean(name, "task")
+   if name in b.task_names():
+      raise DocumentError(f"there is a research task {name!r} already")
+   decl = _task_decl(name, event, counter, steps, points, move, entries)
+   with b.change(f"Add research task {name}") as d:
+      tasks = _tasks_of(d, fn)
+      at = len(tasks) if index is None else max(0, min(index, len(tasks)))
+      tasks.insert(at, decl)
+   return at
+
+
+def remove_task(b: Bestiary, name: str) -> None:
+   """!D-52: removes a research task (its counter stays: a parameter of its own).
+   @param b     Bestiary
+   @param name  the task
+   @return None
+   """
+   fn = _research_fn(b)
+   b.task(name)
+   with b.change(f"Remove research task {name}") as d:
+      f = next(f for f in d["functions"] if f.get("name") == fn)
+      f[TASKS_KEY] = [x for x in _tasks_of(d, fn) if not (isinstance(x, dict) and x.get("name") == name)]
+
+
+def set_task(b: Bestiary, name: str, new_name: str | None = None, event: str | None = None,
+             counter: str | None = None, steps: Sequence[int] | None = None,
+             points: int | Sequence[int] | None = None, move: str | None = None,
+             entries: Sequence[str] | None = None) -> None:
+   """!D-52: changes a research task (None keeps a part; move "" or entries [] takes the optional one away).
+   @param b         Bestiary
+   @param name      the task
+   @param new_name  its new name, or None
+   @param event     what raises it now, or None
+   @param counter   its counter now, or None
+   @param steps     its steps now, or None
+   @param points    its points now, or None
+   @param move      its move now ("": any move), or None
+   @param entries   its entries now ([]: every entry), or None
+   @return None
+   """
+   b.task(name)
+   if new_name is not None:
+      new_name = _clean(new_name, "task")
+      if new_name != name and new_name in b.task_names():
+         raise DocumentError(f"there is a research task {new_name!r} already")
+   with b.change(f"Research task {name}"):
+      x = b.task(name)
+      if new_name is not None:
+         x["name"] = new_name
+      for key, value in ((TASK_EVENT, event), (TASK_COUNTER, counter)):
+         if value is not None:
+            x[key] = value
+      if steps is not None:
+         x[TASK_STEPS] = list(steps)
+      if points is not None:
+         x[TASK_POINTS] = list(points) if isinstance(points, (list, tuple)) else points
+      if move is not None:
+         if move:
+            x[TASK_MOVE] = move
+         else:
+            x.pop(TASK_MOVE, None)
+      if entries is not None:
+         if entries:
+            x[TASK_ENTRIES] = list(entries)
+         else:
+            x.pop(TASK_ENTRIES, None)
+
+
+def move_task(b: Bestiary, name: str, delta: int) -> int:
+   """!D-52: moves a research task up or down (BESTIARY_TASK_* follow the order).
+   @param b      Bestiary
+   @param name   the task
+   @param delta  -1 up, 1 down
+   @return its new index
+   """
+   fn = _research_fn(b)
+   b.task(name)
+   names = b.task_names()
+   k = names.index(name)
+   to = max(0, min(k + delta, len(names) - 1))
+   if to != k:
+      with b.change(f"Move research task {name}") as d:
+         tasks = _tasks_of(d, fn)
+         tasks.insert(to, tasks.pop(k))
+   return to
+
+
+def set_levels(b: Bestiary, levels: Sequence[int]) -> None:
+   """!D-52: the points each research level needs (rising; [] none).
+   @param b       Bestiary
+   @param levels  the points of level 1, 2, ...
+   @return None
+   """
+   fn = _research_fn(b)
+   with b.change("Research levels") as d:
+      next(f for f in d["functions"] if f.get("name") == fn)[LEVELS_KEY] = list(levels)
+
+
+def move_uses(data: JsonDict, where: str, name: str, new: str | None = None) -> list[str]:
+   """!D-52: finds (and with new, renames, in place: call inside the Document's edit()) the research tasks of a
+   bestiary manifest naming a battle move.
+   @param data   the manifest
+   @param where  its file's name (labels)
+   @param name   the move
+   @param new    its new name, or None to only look
+   @return "FILE: research task NAME" per place
+   """
+   found = []
+   for x in _all_tasks(data):
+      if x.get(TASK_MOVE) == name:
+         found.append(f"{where}: research task {x.get('name')}")
+         if new is not None:
+            x[TASK_MOVE] = new
+   return found
+
+
+def follow_moves(project: BattleProject | None, name: str, new: str | None, label: str) -> list[str]:
+   """!D-52: the game's bestiary research tasks naming a battle move; with new, renames them in the bestiary opened as
+   one of the battle project's followers (as follow_species()).
+   @param project  BattleProject, or None (nothing to follow)
+   @param name     the move
+   @param new      its new name, or None to only look (a removal is refused while a task names it)
+   @param label    undo label
+   @return the places
+   """
+   if project is None or name == new:
+      return []
+   path = battle_bestiary(project)
+   if path is None:
+      return []
+   doc = project.follower(path, SCHEMA)
+   if new is None or not move_uses(doc.data, path.name, name):
+      return move_uses(doc.data, path.name, name)
+   with doc.edit(label):
+      return move_uses(doc.data, path.name, name, new)
 
 
 # -- renames elsewhere -------------------------------------------------------------------------------------------------

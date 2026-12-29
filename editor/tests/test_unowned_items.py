@@ -53,6 +53,12 @@ class UnownedItemTests(BattleTestCase):
       self.assertEqual(unowned_items.chance_text([1, 3]), "1/3")
       self.assertEqual(unowned_items.max_items(), 4)
       self.assertEqual(unowned_items.empty_places(), ["last", "first"])
+      # the effective draw, explained (the Unowned held items page): the empty share first, then the items in order
+      lines = unowned_items.draw_lines(doc)
+      self.assertIn("0 to 99 (100 outcomes, given)", lines[0])
+      self.assertIn("Tidepup: 0-44 nothing, 45-94 Mana Drop (50%), 95-99 Focus Lens (5%)", lines)
+      self.assertIn("Glimmet: holds Remedy without a draw (its whole share)", lines)
+      self.assertEqual(unowned_items.max_out_of(), 0xFFFF)
 
    def test_edits(self) -> None:
       """!Set (new, then a changed chance), move, remove; an empty list goes; Undo takes a change back."""
@@ -142,6 +148,10 @@ class UnownedItemTests(BattleTestCase):
       code, out = self.run_cli("unowned-roll")
       self.assertEqual((code, out.splitlines()[0]), (0, "out_of default, empty last"))
       self.assertNotEqual(self.run_cli("unowned-roll", "--out-of", "many")[0], 0)
+      code, out = self.run_cli("unowned-roll", "--explain")
+      self.assertEqual(code, 0, out)
+      self.assertIn("(20 outcomes, the least common multiple of the chances)", out)
+      self.assertIn("Glimmet: holds Remedy without a draw", out)
 
 
 class HeldItemsFunctionTests(unittest.TestCase):

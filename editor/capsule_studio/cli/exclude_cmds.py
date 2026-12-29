@@ -6,7 +6,8 @@ core.exclusion; the engine's docs/USAGE.md "Exclusion manifest").
 PROJECT is the game's reference/project.json. DIR is the build folder that built it (default: the first configured
 build folder by the game, GBA ones first, as the project settings window finds them). Prints which excludable engine
 modules the game uses, excludes or could exclude (with the bytes each links on the GBA when the folder has the
-program's symbol listing), the script ops, and the last build's check. --write saves the build's suggestion as the
+program's symbol listing), the script ops, the excludable effect VM items (engine D-52: ops, reads and hooks of the
+battle logic), and the last build's check. --write saves the build's suggestion as the
 game's manifest: the file the project names, or reference/exclude.json, which the project then names.
 """
 from __future__ import annotations
@@ -61,8 +62,10 @@ def cmd_exclude(args: argparse.Namespace) -> int:
          if usage.suggestion is None:
             raise CommandError("the build wrote no suggestion (usage/GAME.exclude.json): build the game with an "
                                "engine that has the exclusion manifest")
+         effect = {key: exclusion.names(usage.suggestion, key) for key in exclusion.effect_lists()}
          manifest = exclusion.build_manifest(usage, exclusion.names(usage.suggestion, exclusion.MODULES),
-                                             exclusion.names(usage.suggestion, exclusion.SCRIPT_OPS), manifest)
+                                             exclusion.names(usage.suggestion, exclusion.SCRIPT_OPS), manifest,
+                                             effect)
          path, added = exclusion.save(doc, manifest)
          if added:
             doc.save()

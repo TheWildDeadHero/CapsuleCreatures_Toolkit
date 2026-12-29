@@ -1,10 +1,11 @@
-"""!The Bestiary panel: a game's bestiary (core.bestiary) in six tabs, Entries (one column per parameter, each
+"""!The Bestiary panel: a game's bestiary (core.bestiary) in its tabs, Entries (one column per parameter, each
 edited with its kind's field), Dexes (each dex's entries in its order), Parameters (the declarations), Areas (the
 world's maps each groups; maps with encounter tables in no area are flagged), Habitat (an entry's habitat computed
 from the world's encounter tables, its override, the result and each area's spawn-rarity tier; the world's maps
 tinted by the entry's tiers; the tiers themselves), Reveal (which parameters and functions an entry shows once seen,
-caught or counted, with a preview) and Held items (an entry's unowned held items, read only: held_items_tab.py),
-then the tabs plugins register (plugin API 3, registry.add_bestiary_tab()).
+caught, counted or at a research level, with a preview), Held items (an entry's unowned held items, read only:
+held_items_tab.py) and Research (D-52: the research tasks and levels, with a preview of an entry's points and level:
+research_tab.py), then the tabs plugins register (plugin API 3, registry.add_bestiary_tab()).
 
 Shown on its own as the bestiary editor app (ui/bestiary_app.py) and as a tab of the Studio's World page. The
 bestiary belongs to the game the open world is in (its reference/project.json "bestiary"); without one the panel
@@ -33,6 +34,7 @@ from capsule_studio.ui.qtimage import to_qimage
 from capsule_studio.ui.widgets import button, set_enabled
 
 from .held_items_tab import HeldItemsTab
+from .research_tab import ResearchTab
 
 if TYPE_CHECKING:
    from capsule_studio.core.document import Document
@@ -71,6 +73,8 @@ RULE_COLUMNS = ["#", "Shows", "When"]
 RULE_SHOWS_COLUMN = RULE_COLUMNS.index("Shows")
 ## Reveal rules table column of its condition.
 RULE_WHEN_COLUMN = RULE_COLUMNS.index("When")
+## D-52: the Reveal preview's entry choice for none (the research tasks of every entry only).
+NO_PREVIEW_ENTRY = "(any entry)"
 ## Colours of the tiers on the map, most common first (repeated past the last).
 TIER_COLORS = [(40, 170, 70), (230, 180, 30), (220, 90, 40), (170, 60, 190), (60, 120, 230)]
 ## Colour of a map in the habitat without a tier (an area the override adds, or no tiers).
@@ -1674,7 +1678,7 @@ class RevealTab(QtWidgets.QWidget):
       self.subjects = QtWidgets.QListWidget()
       ## The chosen rule's condition ("seen", "caught", "COUNTER>=N", joined with ",").
       self.when = QtWidgets.QLineEdit()
-      self.when.setPlaceholderText("seen | caught | COUNTER>=N, joined with ',' (all must hold)")
+      self.when.setPlaceholderText("seen | caught | COUNTER>=N | research_level>=N, joined with ',' (all must hold)")
       ## The counters a condition may read.
       self.counter_note = QtWidgets.QLabel()
       self.counter_note.setWordWrap(True)
@@ -1686,6 +1690,10 @@ class RevealTab(QtWidgets.QWidget):
       self.counter_values = QtWidgets.QLineEdit()
       self.counter_values.setPlaceholderText("COUNTER=N, ...")
       self.counter_values.editingFinished.connect(lambda: self._fill_preview())
+      ## D-52: the preview's entry (its research tasks give the counters a research level), or none: the tasks of
+      ## every entry only.
+      self.preview_entry = QtWidgets.QComboBox()
+      self.preview_entry.currentIndexChanged.connect(lambda _i: self._fill_preview())
       ## What an entry in the preview's state shows and hides.
       self.preview = QtWidgets.QLabel()
       self.preview.setWordWrap(True)
@@ -1703,6 +1711,7 @@ class RevealTab(QtWidgets.QWidget):
       preview = QtWidgets.QFormLayout()
       preview.addRow("Preview: an entry", self.state)
       preview.addRow("Counters", self.counter_values)
+      preview.addRow("Research of", self.preview_entry)
       right.addLayout(preview)
       right.addWidget(self.preview)
       right.addWidget(self.note)
@@ -1740,7 +1749,13 @@ class RevealTab(QtWidgets.QWidget):
          self.rules.setCurrentCell(min(keep, len(rules) - 1) if keep is not None else 0, 0)
       self._filling = False
       counters = b.counters() if b is not None else []
-      self.counter_note.setText("Counters (save numbers): " + (", ".join(map(str, counters)) or "none declared"))
+      self.counter_note.setText("Counters (save numbers): " + (", ".join(map(str, counters)) or "none declared") +
+                                ("; research_level>=N asks the entry's research level" if b is not None and
+                                 b.research_function() is not None else ""))
+      before = self.preview_entry.currentText()
+      self.preview_entry.clear()
+      self.preview_entry.addItems([NO_PREVIEW_ENTRY] + (b.entry_keys() if b is not None else []))
+      self.preview_entry.setCurrentText(before or NO_PREVIEW_ENTRY)
       self.note.setText("" if has or b is None else
                         "The bestiary declares no reveal function: every parameter shows (Add reveal function).")
       self._fill_rule()
@@ -1783,7 +1798,9 @@ class RevealTab(QtWidgets.QWidget):
          self.preview.setText("")
          return
       try:
-         shown = b.reveal_preview(self.state.currentText(), self.counter_values_now())
+         entry = self.preview_entry.currentText()
+         shown = b.reveal_preview(self.state.currentText(), self.counter_values_now(),
+                                  entry if entry and entry != NO_PREVIEW_ENTRY else None)
       except DocumentError as e:
          self.preview.setText(str(e))
          return
@@ -1952,6 +1969,9 @@ class BestiaryPanel(EditorPanel):
       ## The Held items tab (read only: the battle data's unowned held items).
       self.held_tab = HeldItemsTab(self)
       self.tabs.addTab(self.held_tab, "Held items")
+      ## The Research tab (D-52: the research tasks and levels).
+      self.research_tab = ResearchTab(self)
+      self.tabs.addTab(self.research_tab, "Research")
       ## The plugins' tabs: tab id -> widget.
       self.plugin_tabs: dict[str, QtWidgets.QWidget] = {}
       ## The compiler's message and warnings, the plugins' findings.
@@ -2132,7 +2152,7 @@ class BestiaryPanel(EditorPanel):
                               f"{len(b.params())} parameters, {len(b.areas())} areas; species from "
                               f"{battle.name if battle else '(no battle data)'}")
       for tab in (self.entries_tab, self.dexes_tab, self.params_tab, self.areas_tab, self.habitat_tab,
-                  self.reveal_tab, self.held_tab, *self.plugin_tabs.values()):
+                  self.reveal_tab, self.held_tab, self.research_tab, *self.plugin_tabs.values()):
          fn = getattr(tab, "refresh", None)
          if callable(fn):
             try:

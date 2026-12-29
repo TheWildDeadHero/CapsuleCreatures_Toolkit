@@ -275,7 +275,9 @@ class BestiaryImporter:
 @dataclass
 class RenameChange:
    """!An entry of the game being renamed (or removed), as a rename hook sees it (plugin API 3)."""
-   ## The battle list it is in (core.battle KINDS: "species", "moves", "items", "parties", "presenters", ...).
+   ## The battle list it is in (core.battle KINDS: "species", "moves", "items", "parties", "presenters", ...), or one
+   ## of the structure's battle context lists ("encounter_methods", "map_kinds", "battle_kinds", "times_of_day":
+   ## core.structure.battle_context, names effect logic compares with). A hook ignores kinds it does not know.
    kind: str
    ## Its name.
    old: str
@@ -795,10 +797,10 @@ class ExtensionContext:
 
    def add_rename_hook(self, fn: RenameHook) -> None:
       """!Registers a rename hook (plugin API 3): when the battle data renames or removes an entry (a species, a
-      move, an item, a party, a presenter, ...), fn(RenameChange) reports the places in the plugin's own data that
-      name it and, with change.new, renames them inside change.open(path, schema).edit(change.label), so the change
-      is part of the rename's undo step. A removal is refused while a place is reported. A hook that raises refuses
-      the rename, naming the plugin.
+      move, an item, a party, a presenter, ..., or a battle context name: a map kind, ...), fn(RenameChange) reports
+      the places in the plugin's own data that name it and, with change.new, renames them inside
+      change.open(path, schema).edit(change.label), so the change is part of the rename's undo step. A removal is
+      refused while a place is reported. A hook that raises refuses the rename, naming the plugin.
       @param fn  callable(RenameChange) -> iterable of "where" strings
       @return None
       """

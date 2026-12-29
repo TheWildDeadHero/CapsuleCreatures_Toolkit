@@ -90,6 +90,59 @@ class BattleContextTests(BattleTestCase):
       self.assertEqual(battle_context.names(doc, "times_of_day"), battle_context.clock_periods(doc))
       self.assertIsNone(p.error_now())
 
+   def test_renames_follow_into_the_logic(self) -> None:
+      """!A name renamed in its place rewrites the logic naming it and the plugins' data (their rename hooks see the
+      list's key), all one undo step; a used name cannot be taken out; uses() says where.
+      @return None
+      """
+      doc, p = self.project.structure, self.project
+      self.assertTrue(any("Dusk Orb" in w for w in battle_context.uses(doc, "battle_kinds", "unowned")))
+      self.assertEqual(battle_context.uses(doc, "battle_kinds", "rival"), [])
+      seen = []
+
+      def hook(change: object) -> list[str]:
+         """!Records the change, names the place."""
+         seen.append((change.kind, change.old, change.new))
+         return ["notes: kind"] if change.old in ("unowned", "wild") else []
+
+      p.rename_hooks = [("acme.notes", hook)]
+      with doc.edit("Battle context battle_kinds"):
+         followed = battle_context.set_names(doc, "battle_kinds", ["wild", "rival", "exhibition"])
+      self.assertIn(("battle_kinds", "unowned", "wild"), seen)
+      self.assertIn("acme.notes: notes: kind", followed)
+      text = p.effect_source("effects/items.ceffect").text
+      self.assertIn("field.battle_kind == wild", text)
+      self.assertNotIn("field.battle_kind == unowned", text)
+      self.assertIsNone(p.error_now())
+      doc.undo()
+      self.assertEqual(battle_context.names(doc, "battle_kinds"), ["unowned", "rival", "exhibition"])
+      self.assertIn("field.battle_kind == unowned", p.effect_source("effects/items.ceffect").text)
+      # taking a used name out is refused, naming the user; an unused one goes
+      with self.assertRaises(DocumentError) as ctx:
+         with doc.edit("Battle context battle_kinds"):
+            battle_context.set_names(doc, "battle_kinds", ["rival", "exhibition"])
+      self.assertIn("'unowned' is still used by", str(ctx.exception))
+      self.assertIn("Dusk Orb", str(ctx.exception))
+      with self.assertRaises(DocumentError):   # the hook's place counts too
+         with doc.edit("Clear battle context battle_kinds"):
+            battle_context.set_names(doc, "battle_kinds", None)
+      with doc.edit("Battle context battle_kinds"):
+         battle_context.set_names(doc, "battle_kinds", ["unowned", "exhibition"])
+      p.rename_hooks = []
+      # the periods' default: a rename writes the list, and the logic follows
+      with doc.edit("Rename times_of_day evening"):
+         battle_context.rename(doc, "times_of_day", "evening", "dusk")
+      self.assertEqual(doc.data["battle_context"]["times_of_day"], ["morning", "day", "dusk", "night"])
+      self.assertIn("field.time_of_day == dusk", p.effect_source("effects/items.ceffect").text)
+      self.assertIsNone(p.error_now())
+      for bad in (("nope", "x"), ("dusk", ""), ("dusk", "night")):
+         with self.assertRaises(DocumentError):
+            with doc.edit("Rename"):
+               battle_context.rename(doc, "times_of_day", *bad)
+      self.assertEqual(battle_context.renamed_pair(["a", "b"], ["a", "c"]), ("b", "c"))
+      self.assertIsNone(battle_context.renamed_pair(["a", "b"], ["b", "a"]))
+      self.assertIsNone(battle_context.renamed_pair(["a", "b"], ["a"]))
+
    def test_world(self) -> None:
       """!from_world() copies the world's lists in its order; check_world() names a difference.
       @return None
@@ -157,6 +210,19 @@ class BattleContextCommandTests(BattleTestCase):
       code, out = run_cli("battle", b, "context", "show")
       self.assertIn("map_kinds (field.map_kind): none", out)
       self.assertEqual(run_cli("battle", b, "context", "set", "battle_kinds", "x", "x")[0], 1)   # refused
+      # renames follow into the logic; uses says where; a used name cannot go
+      code, out = run_cli("battle", b, "context", "uses", "battle_kinds", "unowned")
+      self.assertEqual(code, 0, out)
+      self.assertIn("Dusk Orb", out)
+      code, out = run_cli("battle", b, "context", "rename", "battle_kinds", "unowned", "wild")
+      self.assertEqual(code, 0, out)
+      self.assertIn("1 place(s) followed", out)
+      self.assertIn("field.battle_kind == wild", (self.dir / "effects" / "items.ceffect").read_text(encoding="utf-8"))
+      code, out = run_cli("battle", b, "context", "set", "battle_kinds", "rival")
+      self.assertEqual(code, 1, out)
+      self.assertIn("'wild' is still used by", out)
+      code, out = run_cli("battle", b, "context", "uses", "battle_kinds", "rival")
+      self.assertIn("nothing uses", out)
       code, out = run_cli("battle", b, "recruit", "item", "Orb", "5", "--rate", "15")
       self.assertEqual(code, 0, out)
       code, out = run_cli("battle", b, "recruit", "show")

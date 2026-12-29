@@ -213,6 +213,26 @@ class CheckResult:
               (f", {len(self.warnings)} warning(s)" if self.warnings else ""))
 
 
+def game_bestiary(manifest: Path) -> Path | None:
+   """!D-52: the bestiary the build gives a scripts manifest (capsule_game() passes --bestiary): the game's, when its
+   reference/project.json names this manifest as its "scripts" and a "bestiary".
+   @param manifest  the scripts manifest
+   @return the bestiary file, or None
+   """
+   from . import codepage   # local: it imports modules that import this one
+   from . import project as project_core
+   from .document import DocumentError
+   found = codepage.find_project(manifest)
+   if found is None:
+      return None
+   try:
+      files = project_core.game_files(project_core.open_project(found))
+   except DocumentError:
+      return None
+   same = "scripts" in files and files["scripts"] == Path(manifest).resolve()
+   return files["bestiary"] if same and "bestiary" in files and files["bestiary"].is_file() else None
+
+
 def _load_world_data(sc: types.ModuleType, comp: Any, world: Path) -> None:
    """!what the engine's compile_file() gives the compiler from the manifest's world besides its map names: the
    maps' script uses, the movement modes and the field data (darkness / flight points / escape, doors override
@@ -531,6 +551,9 @@ class ScriptProject:
       comp = sc.Compiler(self.manifest, base, dict(self.texts), assets, maps)
       if self.manifest.get("world"):
          _load_world_data(sc, comp, base / self.manifest["world"])
+      bestiary = game_bestiary(self.path)
+      if bestiary is not None and hasattr(comp, "bestiary_path"):
+         comp.bestiary_path = bestiary   # D-52: the dex statements name the bestiary's ids, as the build passes it
       comp.run()
       return CheckResult(comp, self.texts)
 

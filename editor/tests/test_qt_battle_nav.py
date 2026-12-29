@@ -40,7 +40,8 @@ class NavigatorTests(QtBattleTestCase):
       self.assertEqual(ids["content"], ["species", "moves", "types", "parties", "presenters", "passives_items",
                                         "test_save", "messages", "data"])
       self.assertEqual(ids["structure"], ["record", "stats", "resources", "passive_slots", "species_fields",
-                                          "pockets", "recruit", "battle_context", "storage", "stages", "categories",
+                                          "pockets", "recruit", "battle_context", "unowned_roll", "storage", "stages",
+                                          "categories",
                                           "chart", "flags",
                                           "conditions", "delayed_hits", "formats", "turn", "progression",
                                           "growth_training", "field_effects",

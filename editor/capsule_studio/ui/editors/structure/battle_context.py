@@ -6,6 +6,10 @@ One row per list: its names in order, comma separated (empty: none; Clear takes 
 back to the transformation's time_of_day values). Copy from a world... fills the encounter methods and map kinds
 from a world manifest (they must be the world's, in its order: the world's compile checks them) and says where they
 differ. Every change is one undo step; the compile result shows at the bottom.
+
+A name changed in its place (one name of a list, the others kept) is a rename: the effect logic comparing with it and
+the plugins' data naming it (a capture device's conditions) follow in the same undo step, and the line under the
+lists says how many places did. Taking out a name the logic still uses is refused, naming where.
 """
 from __future__ import annotations
 
@@ -30,7 +34,8 @@ WORLD_FILTER = "World manifest (world.json *.json);;All files (*)"
 NOTE = ("The game fills a battle's context when it sets the battle up (battle::Setup::context: the encounter method "
         "that started it, the map's kind, its kind of battle); effect logic compares it with these names, a recruit "
         "device's logic for example (`if field.map_kind == deep { recruit holder 35; }`). The time of day is the "
-        "game's clock. Encounter methods and map kinds are the world's, in its order.")
+        "game's clock. Encounter methods and map kinds are the world's, in its order. Changing one name in its place "
+        "renames it: the logic and the plugins' data naming it follow; a name still in use cannot be taken out.")
 
 
 class BattleContextPanel(BattlePanel):
@@ -133,7 +138,13 @@ class BattleContextPanel(BattlePanel):
       if doc is None or (values == context_model.names(doc, key) and
                          (context_model.is_given(doc, key) or not values)):
          return False
-      return self._edit(f"Battle context {key}", lambda: context_model.set_names(doc, key, values))
+      pair = context_model.renamed_pair(context_model.names(doc, key), values)
+      followed = []
+      ok = self._edit(f"Battle context {key}", lambda: followed.extend(context_model.set_names(doc, key, values)))
+      if ok and pair is not None:
+         world = " The world names its own list: rename it there too." if key in context_model.WORLD_LISTS else ""
+         self.check.setText(f"Renamed {pair[0]} to {pair[1]}: {len(followed)} place(s) naming it followed.{world}")
+      return ok
 
    def clear(self, key: str) -> bool:
       """!Takes a list out.

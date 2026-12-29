@@ -16,6 +16,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from capsule_studio.cli.main import main as cli  # noqa: E402
 from capsule_studio.core import engine  # noqa: E402
 from capsule_studio.core import scripts  # noqa: E402
@@ -251,6 +252,43 @@ class CliTests(ScriptData):
       self.assertEqual(status, 0, out)
       status, out = self.run_cli("script", "remove-source", m, "towns/a.cscript")
       self.assertEqual(status, 0, out)
+
+
+class BestiaryNameTests(unittest.TestCase):
+   """!D-52: a game's scripts name its bestiary's ids, as the build gives the compiler the project's bestiary."""
+
+   def setUp(self) -> None:
+      """!Copies the map sample (scripts and a bestiary in one game).
+      @return None
+      """
+      from sample_data import copy_engine_apps   # the tests' helper (the copy keeps the Starter beside the apps)
+      ## Temporary root.
+      self.root = Path(tempfile.mkdtemp(prefix="capsule_scripts_bestiary_"))
+      ## The game folder.
+      self.game = copy_engine_apps(self.root, ["sandbox_map"], ("data", "reference")) / "sandbox_map"
+      ## The game's scripts manifest.
+      self.manifest = self.game / "data" / "scripts" / "scripts.json"
+
+   def tearDown(self) -> None:
+      """!Removes the copy.
+      @return None
+      """
+      shutil.rmtree(self.root, ignore_errors=True)
+
+   def test_check_reads_the_games_bestiary(self) -> None:
+      """!game_bestiary() finds the project's bestiary; check() resolves entry and parameter names through it.
+      @return None
+      """
+      self.assertEqual(scripts.game_bestiary(self.manifest), (self.game / "data" / "bestiary.json").resolve())
+      p = scripts.ScriptProject.open(self.manifest)
+      rel = p.sources[0]
+      p.texts[rel] += "\nvar bestiary_probe : u16;\nscript bestiary_names {\n" \
+                      "    dex param emberkit height -> var(bestiary_probe);\n}\n"
+      r = p.check()
+      self.assertTrue(r.ok, [d.message for d in r.errors])
+      p.texts[rel] += "\nscript bestiary_wrong {\n    dex param emberkit girth -> var(bestiary_probe);\n}\n"
+      self.assertTrue(any("unknown parameter 'girth'" in d.message for d in p.check().errors))
+      self.assertIsNone(scripts.game_bestiary(self.root / "elsewhere.json"))
 
 
 if __name__ == "__main__":
