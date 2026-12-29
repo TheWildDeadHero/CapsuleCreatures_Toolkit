@@ -5,6 +5,19 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
 
 ## Unreleased
 
+- **Bestiary research**: a **Research** tab edits the bestiary's research
+  function: tasks (an event the engine counts, a save counter of the
+  entry, steps giving points, an optional move and entries) and the
+  levels, with a preview of an entry's points and level at counter
+  values; reveal rules take `research_level>=N` and the Reveal preview a
+  research entry. Parameter and entry renames follow into the tasks, and a
+  battle move rename follows into their moves. Command line:
+  `bestiary PROJECT research list|add|remove|set|move|levels|preview`,
+  `function add NAME --kind research`, `reveal preview --entry`.
+- **Scripts name the bestiary**: the script editor's check gives the
+  compiler the game's bestiary (as the build does), so the dex statements
+  may name entries, parameters, areas and dexes.
+
 - **Bestiary**: spawn-rarity tiers on the Habitat tab (the Tiers view edits
   them; the table's Rarity column shows each method's tier and share) and
   the **Map** view: every map of the world as a small picture, those of the
@@ -33,6 +46,16 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
 - **Recruit**: the preview's **Rate bonus** (the pipeline's new `rate_bonus` input; an item's own
   `recruit holder BONUS rate N` fills it); `recruit item ITEM BONUS --rate N`; the items list and `recruit show`
   name each item's rate addend.
+- **Battle context renames**: a name changed in its place on Structure > Battle context (or `battle FILE context
+  rename LIST OLD NEW`) rewrites the effect logic that compares with it and, through the plugins' rename hooks
+  (`RenameChange.kind` is the list, `map_kinds` for example), their data; a name still in use cannot be taken out
+  (the message says where; `context uses LIST NAME`). A rename hook now also gets the battle data's own
+  `--project` manifest as `project_path`.
+- **Unowned held items page** (Structure > Unowned held items): the structure's `unowned_item_roll` (the draw
+  size or Default, where the share of no item lies) with the effective draw explained; `unowned-roll --explain`.
+- **Build usage**: the excludable effect VM items (engine: ops, reads and hooks the battle module compiles out)
+  with how often the game's battle logic uses each and an Excluded box; Save and `exclude --write` keep them in
+  the manifest (an older manifest's are kept when none are chosen).
 - **Panel guards**: a panel can no longer set an attribute that hides one of
   `EditorPanel`'s methods (`self.stop = ...` hid `stop()` and broke Save
   all); it is refused at once with `HiddenMethodError`, naming both. A

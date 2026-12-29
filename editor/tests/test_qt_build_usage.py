@@ -100,13 +100,25 @@ class BuildUsagePanelTests(unittest.TestCase):
       self.assertIn("seq", modules)
       self.assertNotIn("Message", ops)   # emitted by the scripts: its box cannot be ticked
       self.assertIn("Shop", ops)
+      # D-52: the effect items: the battle logic's are counted and cannot be ticked, the suggested ones are ticked
+      effect = panel.chosen_effect()
+      if effect:
+         self.assertIn("TransformsWith", effect["effect_ops"])
+         self.assertNotIn("RecruitRate", effect["effect_ops"])
+         items = [panel.effects.item(r, 0).text() for r in range(panel.effects.rowCount())]
+         recruit = items.index("RecruitRate")
+         self.assertEqual(panel.effects.item(recruit, 2).text(), "1")
+         self.assertFalse(panel.effects.item(recruit, 3).flags() & QtCore.Qt.ItemFlag.ItemIsEnabled)
       self.assertTrue(panel.save())
       self.assertEqual(w.document.data[exclusion.EXCLUDE_KEY], exclusion.DEFAULT_MANIFEST)
       saved = exclusion.read_manifest(w.document)
       self.assertEqual(exclusion.names(saved, exclusion.MODULES), modules)
       self.assertEqual(panel.modules.item(seq, 4).checkState(), QtCore.Qt.CheckState.Checked)
+      if effect:
+         self.assertEqual(exclusion.names(saved, "effect_ops"), effect["effect_ops"])
       panel.clear_choices()
       self.assertEqual(panel.chosen(), ([], []))
+      self.assertFalse(any(panel.chosen_effect().values()))
       w.tabs.setCurrentWidget(panel)
       folder = os.environ.get(SHOTS_ENV)
       if folder:

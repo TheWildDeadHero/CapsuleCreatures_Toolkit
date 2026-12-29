@@ -151,6 +151,47 @@ def draw_text(doc: Document) -> str:
    return f"a draw of {t['out_of']}, nothing {'first' if t['empty_first'] else 'last'}"
 
 
+def max_out_of() -> int:
+   """!The largest draw (the engine's MAX_OUT_OF: a share is 16 bits; battle_compiler re-exports it as U16_MAX).
+   @return outcomes
+   """
+   return int(_bc().U16_MAX)
+
+
+def draw_lines(doc: Document) -> list[str]:
+   """!The effective draw, explained (the Structure > Unowned held items page, CLI `unowned-roll --explain`): its
+   outcomes and where they come from, then each listing species' outcomes as ranges in the draw's order.
+   @param doc  any manifest Document of the battle
+   @return lines (a single line saying why when no species lists items or the lists do not read)
+   """
+   t = table(doc)
+   if t is None:
+      return ["No species lists unowned held items (Content > Species: Unowned items), so a battle draws nothing; "
+              "the layout waits for them."]
+   given = roll(doc)[OUT_OF_KEY]
+   source = "given" if given is not None else "the least common multiple of the chances"
+   where = "before" if t["empty_first"] else "after"
+   out = [f"At a battle's start, each unowned battler holding nothing draws once: 0 to {t['out_of'] - 1} "
+          f"({t['out_of']} outcomes, {source}); the share of no item lies {where} the items' shares."]
+   for name, rows in t["by_species"].items():
+      ranges, at = [], 0
+      empty = t["out_of"] - sum(share for _i, share, _c in rows)
+      if len(rows) == 1 and empty == 0:
+         out.append(f"{name}: holds {t['items'][rows[0][0] - 1]} without a draw (its whole share)")
+         continue
+      parts = [("nothing", empty, None)] if t["empty_first"] else []
+      parts += [(t["items"][ident - 1], share, c) for ident, share, c in rows]
+      parts += [] if t["empty_first"] else [("nothing", empty, None)]
+      for label, share, c in parts:
+         if share == 0:
+            continue
+         odds_text = f" ({chance_text([c.numerator, c.denominator])})" if c is not None else ""
+         ranges.append(f"{at}-{at + share - 1} {label}{odds_text}")
+         at += share
+      out.append(f"{name}: " + ", ".join(ranges))
+   return out
+
+
 # -- editing (inside one edit()) -------------------------------------------------------------------------------------
 
 def _guarded(doc: Document, change: Callable[[], Any]) -> Any:

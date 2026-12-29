@@ -92,6 +92,7 @@ from .editors.structure.storage import StoragePanel
 from .editors.structure.terms import TermsPanel
 from .editors.structure.text import CodePageLinkPanel
 from .editors.structure.transformation import TransformationPanel
+from .editors.structure.unowned_roll import UnownedRollPanel
 from . import profiler
 from .panel import EditorPanel
 from .panes import NARROW, WIDE, fit_panel, splitter
@@ -110,7 +111,8 @@ NAV_GROUPS: list[NavGroup] = [
    ("content", "Content", [SpeciesPanel, MovesPanel, TypesPanel, PartiesPanel, PresentersPanel, PassivesItemsPanel,
                            TestSavePanel, MessagesPanel, DataPanel]),
    ("structure", "Structure", [RecordPanel, StatsPanel, ResourcesPanel, PassiveSlotsPanel, SpeciesFieldsPanel,
-                               PocketsPanel, RecruitPanel, BattleContextPanel, StoragePanel, StagesPanel,
+                               PocketsPanel, RecruitPanel, BattleContextPanel, UnownedRollPanel, StoragePanel,
+                               StagesPanel,
                                CategoriesPanel,
                                TiersChartPanel, FlagsTagsPanel,
                                ConditionsPanel, DelayedHitsPanel, FormatsPanel, TurnPanel, ProgressionPanel,

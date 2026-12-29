@@ -13,6 +13,12 @@ them: from_world() copies them); times_of_day defaults to the transformation's t
 The engine's tools/battlec/context.py is the one authority (re-exported by battle_compiler): the lists, the limits,
 every check (through the whole battle compile). Each editing helper is one change: call it inside one edit() of the
 structure manifest; an edit that stops data that compiled from compiling is refused with the engine's message.
+
+Renames follow (D-52): a name renamed (rename(), or set_names() with one name changed in its place) is rewritten in
+the effect logic that compares with it (core.logic.references(): the .ceffect sources, the items' use logic among
+them, and the manifests' point handler code) and in the plugins' data, through their rename hooks (RenameChange.kind
+is the list's key, "map_kinds" for example: the capture devices' conditions follow so). A name the logic or a
+plugin's data still uses cannot be taken out: the refusal names where it is used.
 """
 from __future__ import annotations
 
@@ -42,6 +48,8 @@ CONTEXT_VALUES_KEY = "context_values"
 ## The read each list names (the Logic page's reads, the report).
 READS = {"encounter_methods": "field.encounter_method", "map_kinds": "field.map_kind",
          "battle_kinds": "field.battle_kind", "times_of_day": "field.time_of_day"}
+## How many places a refused removal names.
+USES_SHOWN = 5
 
 
 def _bc() -> Any:
@@ -131,21 +139,90 @@ def _guarded(doc: Document, change: Callable[[], Any]) -> Any:
    return result
 
 
-def set_names(doc: Document, key: str, values: Sequence[str] | None) -> None:
-   """!Sets a list (None: takes it out; the section goes when it is empty).
+def _follow(doc: Document, key: str, old: str, new: str | None, label: str) -> list[str]:
+   """!The places naming a list's name: the effect logic (core.logic.references()) and the plugins' data (their
+   rename hooks, core.battle.run_rename_hooks(), with the list's key as the kind); with new, renames them inside the
+   edit running now (one undo step).
+   @param doc    any manifest Document of the battle
+   @param key    a list key
+   @param old    the name
+   @param new    its new name, or None to only look
+   @param label  undo label
+   @return "where" strings
+   @throws DocumentError when a source does not parse, or a plugin's hook fails
+   """
+   found = logic.references(doc, (key,), old, new, label)
+   found += battle.run_rename_hooks(logic.project_of(doc), key, old, new, label)
+   return found
+
+
+def uses(doc: Document, key: str, name: str) -> list[str]:
+   """!Where a list's name is used (CLI `context uses`; a removal is refused while there are places).
+   @param doc   any manifest Document of the battle
+   @param key   a list key
+   @param name  the name
+   @return "where" strings
+   @throws DocumentError when a source does not parse
+   """
+   _check_list(key)
+   return _follow(doc, key, name, None, "")
+
+
+def renamed_pair(before: Sequence[str], after: Sequence[str]) -> tuple[str, str] | None:
+   """!The rename a new list makes of an old one: the same length, one name changed in its place (the old name gone,
+   the new one not there before).
+   @param before  the names now
+   @param after   the names wanted
+   @return (old, new), or None when the change is not one rename
+   """
+   if len(before) != len(after):
+      return None
+   changed = [(a, b) for a, b in zip(before, after) if a != b]
+   if len(changed) != 1:
+      return None
+   old, new = changed[0]
+   return (old, new) if old not in after and new not in before else None
+
+
+def _refuse_removed(doc: Document, key: str, removed: Sequence[str]) -> None:
+   """!Refuses taking out names the logic or a plugin's data uses.
+   @param doc      any manifest Document of the battle
+   @param key      a list key
+   @param removed  the names leaving the list
+   @return None
+   @throws DocumentError naming the first used name and where it is used
+   """
+   for name in removed:
+      where = uses(doc, key, name)
+      if where:
+         shown = ", ".join(logic.per_owner(where)[:USES_SHOWN])
+         raise DocumentError(f"{key} {name!r} is still used by: {shown} (rename it in its place instead, or "
+                             "change what uses it first)")
+
+
+def set_names(doc: Document, key: str, values: Sequence[str] | None) -> list[str]:
+   """!Sets a list (None: takes it out; the section goes when it is empty). One name changed in its place is a rename:
+   the logic and the plugins' data naming it follow (renamed_pair()); a name taken out that is still used is refused.
    @param doc     any manifest Document of the battle
    @param key     a list key
    @param values  the names in order, or None
-   @return None
-   @throws DocumentError for a bad name or data the engine then refuses
+   @return the places a rename rewrote ([] for none)
+   @throws DocumentError for a bad name, a used name taken out, or data the engine then refuses
    """
    _check_list(key)
    data = battle.data_of(doc, CONTEXT_KEY)
+   before = names(doc, key)
+   after = [str(v) for v in values] if values is not None else (clock_periods(doc) if key == TIMES_KEY else [])
+   pair = renamed_pair(before, after)
+   _refuse_removed(doc, key, [n for n in before if n not in after and (pair is None or n != pair[0])])
+   followed = []
 
    def change() -> None:
-      """!Writes the list.
+      """!Follows a rename, then writes the list.
       @return None
       """
+      if pair is not None:
+         followed.extend(_follow(doc, key, pair[0], pair[1], f"Rename {key} {pair[0]}"))
       section = data.get(CONTEXT_KEY) if isinstance(data.get(CONTEXT_KEY), dict) else {}
       if values is None:
          section.pop(key, None)
@@ -157,6 +234,30 @@ def set_names(doc: Document, key: str, values: Sequence[str] | None) -> None:
          data.pop(CONTEXT_KEY, None)
 
    _guarded(doc, change)
+   return followed
+
+
+def rename(doc: Document, key: str, old: str, new: str) -> list[str]:
+   """!Renames one of a list's names in its place (times_of_day without a list of its own: the list is written from
+   the transformation's periods); the logic and the plugins' data naming it follow, in the same undo step.
+   @param doc  any manifest Document of the battle
+   @param key  a list key
+   @param old  the name
+   @param new  its new name
+   @return the places rewritten
+   @throws DocumentError for a name the list lacks, an empty or taken new name, or data the engine then refuses
+   """
+   now = names(doc, key)
+   new = new.strip() if isinstance(new, str) else ""
+   if old not in now:
+      raise DocumentError(f"{key} has no {old!r} (names: {', '.join(now) or 'none'})")
+   if not new:
+      raise DocumentError("names can't be empty")
+   if new == old:
+      return []
+   if new in now:
+      raise DocumentError(f"{key} already has {new!r}")
+   return set_names(doc, key, [new if n == old else n for n in now])
 
 
 def world_lists(world: Mapping[str, Any]) -> dict[str, list[str]]:

@@ -200,7 +200,7 @@ The map editor and the world tools, on the game's world:
 | Behaviors | the terrain classes cells use: solid, passable, slide, ledge, push, walls |
 | Doors and draw order | door animations bound to metatiles, and which objects draw in front |
 | Interactions | what pressing A while facing a cell does when no object or sign answers: rules that start a script |
-| Bestiary | the game's bestiary: entries with one column per parameter, dexes (each its own numbering), the parameters the game declares, areas (groups of the world's maps) and each entry's habitat, computed from the encounter tables, with its overrides, its spawn-rarity tiers and the world's maps tinted by them, the reveal rules (what an entry shows once seen, caught or counted) and its held items (the unowned held items of its species; **New bestiary...** for a game without one) |
+| Bestiary | the game's bestiary: entries with one column per parameter, dexes (each its own numbering), the parameters the game declares, areas (groups of the world's maps) and each entry's habitat, computed from the encounter tables, with its overrides, its spawn-rarity tiers and the world's maps tinted by them, the reveal rules (what an entry shows once seen, caught, counted or at a research level), its held items (the unowned held items of its species) and the research tasks (counters the engine raises on events, steps giving points) and levels (**New bestiary...** for a game without one) |
 | Encounters | encounter tables per map and slot, methods, conditions, the world's battle data (**Battle data...**) |
 | Events | warps, triggers, signs and step hooks, and warp transitions |
 | Locations | locations, their name banners and previews |
@@ -298,7 +298,8 @@ game's own words, so a Starter game says Rivals and Talents.
 The project settings: **Build settings** (the engine settings compiled
 into this game: VRAM upload queue sizes, ROM wait states, the screen arena),
 **GBA memory** (a build folder's memory report, from a GBA build),
-**Build usage** (which engine modules and script ops the game uses, the bytes
+**Build usage** (which engine modules, script ops and excludable effect
+items, the battle logic's ops, reads and hooks, the game uses, the bytes
 each module takes on the GBA, and the game's exclusion manifest: tick what
 the build says the game can leave out, then **Save**; the next build checks
 it and does not compile what it excludes), **Code page** (which 8-bit

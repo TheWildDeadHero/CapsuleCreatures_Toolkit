@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """!Smoke tests of the G3 pages: Structure > Recruit (the rules, the status bonuses, the messages, the odds preview),
 Structure > Storage (the boxes, the budget, the save image), the Items tab's Recruit row, Logic > AI's item-use
-rules and the Test save page's Boxes box; D-51: the preview's Rate bonus and Structure > Battle context. Each opens
+rules and the Test save page's Boxes box; D-51: the preview's Rate bonus and Structure > Battle context; D-52:
+Structure > Unowned held items. Each opens
 a copy of the Starter sample laid out as a game and edits through the widgets (one undo step per manifest edit).
 Skipped when PySide6 is missing; uses Qt's offscreen platform. CAPSULE_SHOTS=FOLDER saves a picture of each page
 there.
@@ -40,8 +41,9 @@ class RecruitPagesTests(QtBattleTestCase):
       from capsule_studio.ui.editors.structure.recruit import RecruitPanel
       from capsule_studio.ui.editors.structure.battle_context import BattleContextPanel
       from capsule_studio.ui.editors.structure.storage import StoragePanel
+      from capsule_studio.ui.editors.structure.unowned_roll import UnownedRollPanel
       w = BattleWindow([RecruitPanel, StoragePanel, PassivesItemsPanel, TestSavePanel, AiPanel, EffectsPanel,
-                        BattleContextPanel], self.battle_json)
+                        BattleContextPanel, UnownedRollPanel], self.battle_json)
       panel = w.show_panel(panel_id)
       self.settle()
       return w, panel
@@ -119,7 +121,7 @@ class RecruitPagesTests(QtBattleTestCase):
 
    def test_battle_context_page(self) -> None:
       """!D-51: the Battle context page shows the lists (the periods' default), sets one by typing (undo), clears one
-      and copies a world's lists.
+      and copies a world's lists; a name changed in its place renames it (the logic follows), a used one stays.
       @return None
       """
       import json
@@ -140,6 +142,17 @@ class RecruitPagesTests(QtBattleTestCase):
       self.settle()
       self.assertNotIn("map_kinds", p.structure.data["battle_context"])
       self.assertFalse(panel.set_text("battle_kinds", "a, a"))   # refused: given twice
+      # one name changed in its place renames it: the Dusk Orb's logic follows, one undo step
+      self.assertTrue(panel.set_text("battle_kinds", "wild, rival, exhibition"))
+      self.settle()
+      self.assertIn("Renamed unowned to wild: 1 place(s)", panel.check.text())
+      self.assertIn("field.battle_kind == wild", p.effect_source("effects/items.ceffect").text)
+      w.undo_action.trigger()
+      self.settle()
+      self.assertIn("field.battle_kind == unowned", p.effect_source("effects/items.ceffect").text)
+      self.assertEqual(panel.fields["battle_kinds"].text(), "unowned, rival, exhibition")
+      self.assertFalse(panel.set_text("battle_kinds", "rival, exhibition"))   # refused: the Dusk Orb uses unowned
+      self.assertEqual(battle_context.names(p.structure, "battle_kinds"), ["unowned", "rival", "exhibition"])
       with tempfile.TemporaryDirectory() as tmp:
          world = Path(tmp) / "world.json"
          world.write_text(json.dumps({"encounter_methods": [{"name": "walk"}], "map_kinds": ["square"]}),
@@ -151,6 +164,49 @@ class RecruitPagesTests(QtBattleTestCase):
       self.assertTrue(panel.clear("map_kinds"))
       self.settle()
       self.assertEqual(battle_context.names(p.structure, "map_kinds"), [])
+      self.assertIsNone(p.error_now())
+
+   def test_unowned_roll_page(self) -> None:
+      """!D-52: the Unowned held items page shows the Starter's draw (100, nothing first) and explains it; the size by
+      typing and Default, the empty share's place, each one undo step; a size no chance divides is refused.
+      @return None
+      """
+      from capsule_studio.core import unowned_items
+      w, panel = self.window("unowned_roll")
+      p = w.project
+      self.assertIs(w.document, p.structure)
+      self.assertFalse(panel.default_box.isChecked())
+      self.assertEqual(panel.out_of.value(), 100)
+      self.assertEqual(panel.empty_box.currentText(), "first")
+      self.assertIn("Tidepup: 0-44 nothing, 45-94 Mana Drop (50%), 95-99 Focus Lens (5%)",
+                    panel.draw_view.toPlainText())
+      self.assertIn("Glimmet: holds Remedy without a draw", panel.draw_view.toPlainText())
+      self.shot(w, panel, "unowned_roll")
+      panel.empty_box.setCurrentText("last")
+      self.assertTrue(panel.set_empty("last"))
+      self.settle()
+      self.assertIn("Tidepup: 0-49 Mana Drop (50%), 50-54 Focus Lens (5%), 55-99 nothing",
+                    panel.draw_view.toPlainText())
+      self.assertEqual(w.undo_action.text(), "Undo Unowned item draw empty share")
+      panel.out_of.setValue(200)
+      self.assertTrue(panel.apply_size())
+      self.settle()
+      self.assertEqual(unowned_items.roll(p.structure), {"out_of": 200, "empty": "last"})
+      self.assertIn("0 to 199", panel.draw_view.toPlainText())
+      self.assertFalse(panel.set_size(30))   # 5% is no whole share of 30: refused, the page shows 200 again
+      self.settle()
+      self.assertEqual(panel.out_of.value(), 200)
+      panel.default_box.setChecked(True)   # ticking it writes the default (the section's out_of goes)
+      self.settle()
+      self.assertIsNone(unowned_items.roll(p.structure)["out_of"])
+      self.assertFalse(panel.out_of.isEnabled())
+      self.assertIn("the least common multiple", panel.draw_view.toPlainText())
+      self.assertEqual(panel.out_of.value(), 20)   # the effective draw shows
+      for _step in range(3):
+         w.undo_action.trigger()
+         self.settle()
+      self.assertEqual(unowned_items.roll(p.structure), {"out_of": 100, "empty": "first"})
+      self.assertEqual(panel.empty_box.currentText(), "first")
       self.assertIsNone(p.error_now())
 
    def test_storage_page(self) -> None:

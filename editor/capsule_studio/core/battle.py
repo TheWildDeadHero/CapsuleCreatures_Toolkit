@@ -1337,6 +1337,9 @@ def references(doc: Document, kind: str, name: str, new: str | None = None) -> l
          fix_list(s.get(TEACHABLE_KEY), f"species {s.get('name')} teachable")
       for s in d.get("species", []):   # B1: the species' combine moves
          fix_list(s.get(COMBINE_MOVES_KEY), f"species {s.get('name')} combine_moves")
+      # D-52: the game's bestiary research tasks counting a move (core.bestiary.follow_moves())
+      from . import bestiary   # local: core.bestiary imports core modules this one imports
+      found += bestiary.follow_moves(logic.project_of(doc), name, new, f"Rename move {name}")
    elif kind == "species":
       for label, m in members():
          fix(m, "species", label)
@@ -1423,8 +1426,9 @@ def run_rename_hooks(project: BattleProject | None, kind: str, old: str, new: st
       return []
    from ..plugins.registry import RenameChange   # local: the plugin API, only when a plugin hooks renames
    shared = project.workspace
-   change = RenameChange(kind, old, new, label, project.game_document,
-                         shared.project_path if shared is not None else None)
+   # the game's project manifest: the battle data's own (the command line's --project), else the open game's
+   known = getattr(project, "project_path", None) or (shared.project_path if shared is not None else None)
+   change = RenameChange(kind, old, new, label, project.game_document, Path(known) if known is not None else None)
    found = []
    for plugin_id, hook in hooks:
       try:

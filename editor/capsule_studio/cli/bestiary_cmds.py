@@ -18,10 +18,18 @@ Bestiary page does. PROJECT is the game's reference/project.json (or its game fo
     bestiary PROJECT habitat-tiers list | add NAME MIN [--at N] | remove NAME | set NAME [--name NEW] [--min MIN]
                      | move NAME up|down | clear                 spawn-rarity tiers (MIN: 20%, 1/5, 0.2 or 0)
     bestiary PROJECT reveal list | add PARAMS WHEN [--at N] | remove N | set N [--params a,b] [--when WHEN]
-                     | move N up|down | preview unseen|seen|caught [--counter NAME=N ...]
-        WHEN: seen, caught or COUNTER>=N, several joined with "," (all must hold); N counts rules from 1
+                     | move N up|down | preview unseen|seen|caught [--counter NAME=N ...] [--entry ENTRY]
+        WHEN: seen, caught, COUNTER>=N or research_level>=N, several joined with "," (all must hold); N counts rules
+              from 1
+    bestiary PROJECT research list | add NAME EVENT COUNTER STEPS POINTS [--move MOVE] [--entries a,b] [--at N]
+                     | remove NAME | set NAME [--name NEW] [--event E] [--counter C] [--steps a,b] [--points a,b]
+                       [--move MOVE | --move -] [--entries a,b | --entries -] | move NAME up|down
+                     | levels a,b,c | - | preview ENTRY [--counter NAME=N ...]
+        EVENT: recruited, defeated, transformed, form_changed, move_used, seen; STEPS: the counter's values, a,b;
+        POINTS: one number for every step, or one per step
     bestiary PROJECT held [ENTRY]                                    the entries' unowned held items
-    bestiary PROJECT function list | add NAME [--kind habitat|reveal|held_items] | remove NAME | rename OLD NEW
+    bestiary PROJECT function list | add NAME [--kind habitat|reveal|held_items|research] | remove NAME
+                     | rename OLD NEW
     bestiary PROJECT import --list | ID FILE [OPTION ...]           a plugin's importer (plugin API 3)
 
 A VALUE is typed for its parameter's kind: a number (decimal or 0x), a text, a choice, a species or an area by name,
@@ -94,6 +102,7 @@ def register(sub: argparse._SubParsersAction) -> None:
    q.set_defaults(run=cmd_habitat)
    _register_tiers(a)
    _register_reveal(a)
+   _register_research(a)
    q = a.add_parser("held", help="an entry's unowned held items (the held_items function: its species' "
                     "unowned_items, edited in the battle data)")
    q.add_argument("entry", nargs="?", help="the entry (default: every entry)")
@@ -250,14 +259,15 @@ def _register_functions(a: argparse._SubParsersAction) -> None:
    @param a  the group's subparsers
    @return None
    """
-   f = a.add_parser("function", help="the functions the engine computes (habitat, reveal, held_items)")
+   f = a.add_parser("function", help="the functions the engine computes (habitat, reveal, held_items, research)")
    f = f.add_subparsers(dest="function_command", metavar="ACTION")
    f.required = True
    f.add_parser("list", help="the functions").set_defaults(run=cmd_function_list)
    q = f.add_parser("add", help="declare a function")
    q.add_argument("name")
    q.add_argument("--kind", default=bs.HABITAT_KIND,
-                  help=f"the function kind: {bs.HABITAT_KIND} (default), {bs.REVEAL_KIND} or {bs.HELD_ITEMS_KIND}")
+                  help=f"the function kind: {bs.HABITAT_KIND} (default), {bs.REVEAL_KIND}, {bs.HELD_ITEMS_KIND} or "
+                  f"{bs.RESEARCH_KIND}")
    q.set_defaults(run=cmd_function_add)
    q = f.add_parser("remove", help="remove a function with its overrides")
    q.add_argument("name")
@@ -326,7 +336,54 @@ def _register_reveal(a: argparse._SubParsersAction) -> None:
    q = r.add_parser("preview", help="what an entry in a dex state shows")
    q.add_argument("state", choices=list(bs.DEX_STATES))
    q.add_argument("--counter", action="append", default=[], metavar="NAME=N", help="a save number's value")
+   q.add_argument("--entry", help="the entry whose research tasks the counters give a level (default: tasks of "
+                  "every entry only)")
    q.set_defaults(run=cmd_reveal_preview)
+
+
+def _register_research(a: argparse._SubParsersAction) -> None:
+   """!D-52: adds `research ...`.
+   @param a  the group's subparsers
+   @return None
+   """
+   r = a.add_parser("research", help="the research tasks (counters events raise, steps giving points) and levels")
+   s = r.add_subparsers(dest="research_command", metavar="ACTION")
+   s.required = True
+   s.add_parser("list", help="the tasks and the levels").set_defaults(run=cmd_research_list)
+   q = s.add_parser("add", help="add a task")
+   q.add_argument("name")
+   q.add_argument("event", help="recruited, defeated, transformed, form_changed, move_used or seen")
+   q.add_argument("counter", help="a save number parameter of the entry")
+   q.add_argument("steps", help="the counter's values, rising: a,b")
+   q.add_argument("points", help="one number for every step, or one per step: a,b")
+   q.add_argument("--move", help="move_used: the move it counts (default: every move)")
+   q.add_argument("--entries", help="the entries it is one of, a,b (default: every entry)")
+   q.add_argument("--at", type=int, help="position (1 first; default: the end)")
+   q.set_defaults(run=cmd_research_add)
+   q = s.add_parser("remove", help="remove a task (its counter stays)")
+   q.add_argument("name")
+   q.set_defaults(run=cmd_research_remove)
+   q = s.add_parser("set", help="change a task (--move - / --entries - take one away)")
+   q.add_argument("name")
+   q.add_argument("--name", dest="new_name", help="its new name")
+   q.add_argument("--event")
+   q.add_argument("--counter")
+   q.add_argument("--steps", help="a,b")
+   q.add_argument("--points", help="a or a,b")
+   q.add_argument("--move")
+   q.add_argument("--entries", help="a,b")
+   q.set_defaults(run=cmd_research_set)
+   q = s.add_parser("move", help="move a task up or down")
+   q.add_argument("name")
+   q.add_argument("direction", choices=list(MOVES))
+   q.set_defaults(run=cmd_research_move)
+   q = s.add_parser("levels", help="the points each research level needs, rising: a,b,c (- none)")
+   q.add_argument("levels")
+   q.set_defaults(run=cmd_research_levels)
+   q = s.add_parser("preview", help="an entry's tasks, points and level at some counter values")
+   q.add_argument("entry")
+   q.add_argument("--counter", action="append", default=[], metavar="NAME=N", help="a save number's value")
+   q.set_defaults(run=cmd_research_preview)
 
 
 def _kinds() -> list[str]:
@@ -528,6 +585,10 @@ def cmd_show(args: argparse.Namespace) -> int:
       print("tiers: " + ", ".join(f"{t.get('name')} {bs.format_share(t.get(bs.TIER_MIN))}" for t in b.tiers()))
    for k, r in enumerate(b.reveal_rules(), 1):
       print(f"reveal {k}: {_rule_text(r)}")
+   for x in b.research_tasks():   # D-52
+      print(f"research task {_task_text(x)}")
+   if b.research_function() is not None:
+      print(f"research levels: {bs.format_numbers(b.research_levels()) or '-'}")
    error = b.error()
    if error:
       print(f"error: {error}")
@@ -1015,15 +1076,9 @@ def cmd_reveal_preview(args: argparse.Namespace) -> int:
    @return status (1 when the bestiary does not compile)
    """
    b = _open(args)
-   counters: dict[str, int] = {}
-   for c in args.counter:
-      name, _, n = c.partition("=")
-      try:
-         counters[name.strip()] = int(n, 0)
-      except ValueError:
-         raise CommandError(f"--counter {c!r}: NAME=N with a whole number") from None
+   counters = _counters(args.counter)
    try:
-      shown = b.reveal_preview(args.state, counters)
+      shown = b.reveal_preview(args.state, counters, args.entry)
    except DocumentError as e:
       raise CommandError(str(e)) from None
    if b.error():
@@ -1031,6 +1086,149 @@ def cmd_reveal_preview(args: argparse.Namespace) -> int:
       return PROBLEMS_STATUS
    print(f"shown: {', '.join(n for n, on in shown if on) or '-'}")
    print(f"hidden: {', '.join(n for n, on in shown if not on) or '-'}")
+   return 0
+
+
+def _counters(given: list[str]) -> dict[str, int]:
+   """!--counter NAME=N arguments.
+   @param given  the arguments
+   @return {name: value}
+   """
+   counters: dict[str, int] = {}
+   for c in given:
+      name, _, n = c.partition("=")
+      try:
+         counters[name.strip()] = int(n, 0)
+      except ValueError:
+         raise CommandError(f"--counter {c!r}: NAME=N with a whole number") from None
+   return counters
+
+
+def _task_text(task: dict[str, Any]) -> str:
+   """!D-52: a research task as one line.
+   @param task  the task
+   @return "sightings: seen raises met; steps 1, 2, 5; points 10 [move Strike] [entries a, b]"
+   """
+   text = (f"{task.get('name')}: {task.get(bs.TASK_EVENT)} raises {task.get(bs.TASK_COUNTER)}; steps "
+           f"{bs.format_numbers(task.get(bs.TASK_STEPS))}; points {bs.format_numbers(task.get(bs.TASK_POINTS))}")
+   if task.get(bs.TASK_MOVE):
+      text += f"; move {task.get(bs.TASK_MOVE)}"
+   if task.get(bs.TASK_ENTRIES):
+      text += f"; entries {', '.join(map(str, task.get(bs.TASK_ENTRIES)))}"
+   return text
+
+
+def _numbers(text: str, what: str) -> list[int]:
+   """!D-52: a,b whole numbers.
+   @param text  the argument
+   @param what  what they are
+   @return numbers
+   """
+   try:
+      return bs.parse_numbers(text, what)
+   except DocumentError as e:
+      raise CommandError(str(e)) from None
+
+
+def _points(text: str) -> int | list[int]:
+   """!D-52: a POINTS argument.
+   @param text  the argument
+   @return a number or one per step
+   """
+   try:
+      return bs.parse_points(text)
+   except DocumentError as e:
+      raise CommandError(str(e)) from None
+
+
+def cmd_research_list(args: argparse.Namespace) -> None:
+   """!bestiary research list.
+   @param args  parsed arguments
+   @return None
+   """
+   b = _open(args)
+   if b.research_function() is None:
+      print("no research function (bestiary PROJECT function add research --kind research)")
+      return
+   for k, x in enumerate(b.research_tasks(), 1):
+      print(f"{k}. {_task_text(x)}")
+   if not b.research_tasks():
+      print("no tasks")
+   print(f"levels: {bs.format_numbers(b.research_levels()) or '-'}")
+
+
+def cmd_research_add(args: argparse.Namespace) -> None:
+   """!bestiary research add.
+   @param args  parsed arguments
+   @return None
+   """
+   steps, points = _numbers(args.steps, "steps"), _points(args.points)
+   entries = _names(args.entries) if args.entries is not None else None
+   at = args.at - 1 if args.at is not None else None
+
+   def add(b: bs.Bestiary) -> None:
+      """!Adds the task and prints its number.
+      @param b  Bestiary
+      @return None
+      """
+      print(f"task {bs.add_task(b, args.name, args.event, args.counter, steps, points, args.move, entries, at) + 1}")
+   _change(args, add)
+
+
+def cmd_research_remove(args: argparse.Namespace) -> None:
+   """!bestiary research remove.
+   @param args  parsed arguments
+   @return None
+   """
+   _change(args, lambda b: bs.remove_task(b, args.name))
+
+
+def cmd_research_set(args: argparse.Namespace) -> None:
+   """!bestiary research set.
+   @param args  parsed arguments
+   @return None
+   """
+   steps = _numbers(args.steps, "steps") if args.steps is not None else None
+   points = _points(args.points) if args.points is not None else None
+   move = "" if args.move == REMOVE else args.move
+   entries = None if args.entries is None else [] if args.entries == REMOVE else _names(args.entries)
+   _change(args, lambda b: bs.set_task(b, args.name, args.new_name, args.event, args.counter, steps, points, move,
+                                       entries))
+
+
+def cmd_research_move(args: argparse.Namespace) -> None:
+   """!bestiary research move.
+   @param args  parsed arguments
+   @return None
+   """
+   _change(args, lambda b: print(f"task {bs.move_task(b, args.name, MOVES[args.direction]) + 1}"))
+
+
+def cmd_research_levels(args: argparse.Namespace) -> None:
+   """!bestiary research levels.
+   @param args  parsed arguments
+   @return None
+   """
+   levels = [] if args.levels == REMOVE else _numbers(args.levels, "levels")
+   _change(args, lambda b: bs.set_levels(b, levels))
+
+
+def cmd_research_preview(args: argparse.Namespace) -> int:
+   """!bestiary research preview.
+   @param args  parsed arguments
+   @return status (1 when the bestiary does not compile or declares no research function)
+   """
+   b = _open(args)
+   try:
+      view = b.research_preview(args.entry, _counters(args.counter))
+   except DocumentError as e:
+      raise CommandError(str(e)) from None
+   if view is None:
+      print(f"no research ({b.error() or 'the bestiary declares no research function'})")
+      return PROBLEMS_STATUS
+   for x in view.tasks:
+      print(f"{x.task}: {x.counter} {x.value}, steps {x.reached}/{x.steps}, {x.points} points")
+   print(f"{view.entry}: {view.points} points, level {view.level} of {len(view.levels)}")
    return 0
 
 
