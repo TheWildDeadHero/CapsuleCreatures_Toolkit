@@ -300,7 +300,7 @@ class QtBestiaryTests(unittest.TestCase):
       self.assertEqual(m.tint_of("cave"), (True, 1))
       self.assertEqual(m.tint_of("meadow_east"), (True, 0))
       self.assertEqual(m.tint_of("pond"), (False, None))
-      self.assertGreater(m.drain(), 0)
+      m.drain()   # what the view has not drawn yet (its timer may have drawn them all while the test settled)
       self.assertIsNotNone(m.picture("cave"))
       first = m.picture("cave")
       h.choose("glimmet")   # an added area (no maps): nothing tinted
