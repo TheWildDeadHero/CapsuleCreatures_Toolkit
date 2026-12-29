@@ -15,7 +15,13 @@ Bestiary page does. PROJECT is the game's reference/project.json (or its game fo
     bestiary PROJECT area list | add NAME [--maps a,b] | remove NAME | rename OLD NEW | move NAME up|down
                      | maps NAME [a,b | -] [--add MAP] [--remove MAP]
     bestiary PROJECT habitat ENTRY [--add AREA] [--remove AREA] [--clear AREA] [--hidden on|off]
-    bestiary PROJECT function list | add NAME [--kind habitat] | remove NAME | rename OLD NEW
+    bestiary PROJECT habitat-tiers list | add NAME MIN [--at N] | remove NAME | set NAME [--name NEW] [--min MIN]
+                     | move NAME up|down | clear                 spawn-rarity tiers (MIN: 20%, 1/5, 0.2 or 0)
+    bestiary PROJECT reveal list | add PARAMS WHEN [--at N] | remove N | set N [--params a,b] [--when WHEN]
+                     | move N up|down | preview unseen|seen|caught [--counter NAME=N ...]
+        WHEN: seen, caught or COUNTER>=N, several joined with "," (all must hold); N counts rules from 1
+    bestiary PROJECT held [ENTRY]                                    the entries' unowned held items
+    bestiary PROJECT function list | add NAME [--kind habitat|reveal|held_items] | remove NAME | rename OLD NEW
     bestiary PROJECT import --list | ID FILE [OPTION ...]           a plugin's importer (plugin API 3)
 
 A VALUE is typed for its parameter's kind: a number (decimal or 0x), a text, a choice, a species or an area by name,
@@ -86,6 +92,12 @@ def register(sub: argparse._SubParsersAction) -> None:
    q.add_argument("--clear", action="append", default=[], metavar="AREA", help="the override no longer names it")
    q.add_argument("--hidden", choices=list(SWITCH), help="the game shows the habitat as unknown")
    q.set_defaults(run=cmd_habitat)
+   _register_tiers(a)
+   _register_reveal(a)
+   q = a.add_parser("held", help="an entry's unowned held items (the held_items function: its species' "
+                    "unowned_items, edited in the battle data)")
+   q.add_argument("entry", nargs="?", help="the entry (default: every entry)")
+   q.set_defaults(run=cmd_held)
    _register_functions(a)
    q = a.add_parser("import", help="run an importer a plugin registered")
    q.add_argument("importer", nargs="?", help="its id")
@@ -238,13 +250,14 @@ def _register_functions(a: argparse._SubParsersAction) -> None:
    @param a  the group's subparsers
    @return None
    """
-   f = a.add_parser("function", help="the functions the engine computes (habitat)").add_subparsers(
-      dest="function_command", metavar="ACTION")
+   f = a.add_parser("function", help="the functions the engine computes (habitat, reveal, held_items)")
+   f = f.add_subparsers(dest="function_command", metavar="ACTION")
    f.required = True
    f.add_parser("list", help="the functions").set_defaults(run=cmd_function_list)
    q = f.add_parser("add", help="declare a function")
    q.add_argument("name")
-   q.add_argument("--kind", default=bs.HABITAT_KIND)
+   q.add_argument("--kind", default=bs.HABITAT_KIND,
+                  help=f"the function kind: {bs.HABITAT_KIND} (default), {bs.REVEAL_KIND} or {bs.HELD_ITEMS_KIND}")
    q.set_defaults(run=cmd_function_add)
    q = f.add_parser("remove", help="remove a function with its overrides")
    q.add_argument("name")
@@ -253,6 +266,67 @@ def _register_functions(a: argparse._SubParsersAction) -> None:
    q.add_argument("old")
    q.add_argument("new")
    q.set_defaults(run=cmd_function_rename)
+
+
+def _register_tiers(a: argparse._SubParsersAction) -> None:
+   """!Adds `habitat-tiers ...`.
+   @param a  the group's subparsers
+   @return None
+   """
+   t = a.add_parser("habitat-tiers", help="the habitat's spawn-rarity tiers (most common first)").add_subparsers(
+      dest="tier_command", metavar="ACTION")
+   t.required = True
+   t.add_parser("list", help="the tiers and each entry's per area").set_defaults(run=cmd_tier_list)
+   q = t.add_parser("add", help="add a tier (its min below the tier before's)")
+   q.add_argument("name")
+   q.add_argument("min", help="the least share of a table: 20%%, 1/5, 0.2 or 0")
+   q.add_argument("--at", type=int, help="position (1 the most common; default: the end)")
+   q.set_defaults(run=cmd_tier_add)
+   q = t.add_parser("remove", help="remove a tier")
+   q.add_argument("name")
+   q.set_defaults(run=cmd_tier_remove)
+   q = t.add_parser("set", help="rename a tier or change its min")
+   q.add_argument("name")
+   q.add_argument("--name", dest="new_name", metavar="NEW")
+   q.add_argument("--min", dest="minimum", metavar="MIN")
+   q.set_defaults(run=cmd_tier_set)
+   q = t.add_parser("move", help="move a tier up (more common) or down")
+   q.add_argument("name")
+   q.add_argument("direction", choices=list(MOVES))
+   q.set_defaults(run=cmd_tier_move)
+   t.add_parser("clear", help="take every tier away").set_defaults(run=cmd_tier_clear)
+
+
+def _register_reveal(a: argparse._SubParsersAction) -> None:
+   """!Adds `reveal ...`.
+   @param a  the group's subparsers
+   @return None
+   """
+   r = a.add_parser("reveal", help="the reveal rules: what an entry shows once seen, caught or counted").add_subparsers(
+      dest="reveal_command", metavar="ACTION")
+   r.required = True
+   r.add_parser("list", help="the rules").set_defaults(run=cmd_reveal_list)
+   q = r.add_parser("add", help="add a rule")
+   q.add_argument("params", help="what it shows: parameters and functions, a,b")
+   q.add_argument("when", help="seen, caught or COUNTER>=N; several joined with ',' (all must hold)")
+   q.add_argument("--at", type=int, help="position (1 first; default: the end)")
+   q.set_defaults(run=cmd_reveal_add)
+   q = r.add_parser("remove", help="remove a rule")
+   q.add_argument("number", type=int, help="the rule (1 first)")
+   q.set_defaults(run=cmd_reveal_remove)
+   q = r.add_parser("set", help="change a rule")
+   q.add_argument("number", type=int, help="the rule (1 first)")
+   q.add_argument("--params", help="what it shows now, a,b")
+   q.add_argument("--when", help="its condition now")
+   q.set_defaults(run=cmd_reveal_set)
+   q = r.add_parser("move", help="move a rule up or down")
+   q.add_argument("number", type=int, help="the rule (1 first)")
+   q.add_argument("direction", choices=list(MOVES))
+   q.set_defaults(run=cmd_reveal_move)
+   q = r.add_parser("preview", help="what an entry in a dex state shows")
+   q.add_argument("state", choices=list(bs.DEX_STATES))
+   q.add_argument("--counter", action="append", default=[], metavar="NAME=N", help="a save number's value")
+   q.set_defaults(run=cmd_reveal_preview)
 
 
 def _kinds() -> list[str]:
@@ -312,6 +386,38 @@ def _change(args: argparse.Namespace, fn: Callable[[bs.Bestiary], object]) -> bs
    return b
 
 
+def _print_held(b: bs.Bestiary, key: str) -> None:
+   """!Prints an entry's unowned held items.
+   @param b    Bestiary
+   @param key  the entry
+   @return None
+   """
+   items = b.held_items(key)
+   if items is None:
+      print(f"{key}: no held items ({b.error() or 'the bestiary declares no held_items function'})")
+      return
+   shown = ", ".join(f"{h.item} {h.chance}" for h in items) or "nothing"
+   print(f"{key} holds: {shown}")
+
+
+def cmd_held(args: argparse.Namespace) -> int:
+   """!bestiary held.
+   @param args  parsed arguments
+   @return status (1 when the bestiary declares no held_items function or does not compile)
+   """
+   b = _open(args)
+   if b.held_items_name() is None or b.error() is not None:
+      print(f"no held items ({b.error() or 'the bestiary declares no held_items function'}; add one: "
+            f"bestiary PROJECT function add {bs.DEFAULT_HELD_ITEMS_NAME} --kind {bs.HELD_ITEMS_KIND})")
+      return PROBLEMS_STATUS
+   for k in [args.entry] if args.entry is not None else b.entry_keys():
+      try:
+         _print_held(b, k)
+      except DocumentError as e:
+         raise CommandError(str(e)) from None
+   return 0
+
+
 def _print_habitat(b: bs.Bestiary, key: str, full: bool) -> None:
    """!Prints an entry's habitat.
    @param b     Bestiary
@@ -331,7 +437,10 @@ def _print_habitat(b: bs.Bestiary, key: str, full: bool) -> None:
       """
       parts = []
       for r in records:
-         how = ", ".join(r.methods) or "added"
+         # each method with its tier (and, in full, its share of the area's tables)
+         how = ", ".join(m + (f": {r.tiers[k]}" if r.tiers else "") +
+                         (f" {bs.percent(r.shares[k])}" if full and r.shares else "")
+                         for k, m in enumerate(r.methods)) or "added"
          need = f"; requires {', '.join(r.conditions)}" if r.conditions else ""
          parts.append(f"{r.area} ({how}{need})")
       return ", ".join(parts) or "none"
@@ -415,6 +524,10 @@ def cmd_show(args: argparse.Namespace) -> int:
       print(f"area {a.get('name')}: {', '.join(a.get('maps', [])) or '(no maps)'}")
    for f in b.functions():
       print(f"function {f.get('name')}: {f.get('kind')}")
+   if b.tiers():
+      print("tiers: " + ", ".join(f"{t.get('name')} {bs.format_share(t.get(bs.TIER_MIN))}" for t in b.tiers()))
+   for k, r in enumerate(b.reveal_rules(), 1):
+      print(f"reveal {k}: {_rule_text(r)}")
    error = b.error()
    if error:
       print(f"error: {error}")
@@ -424,6 +537,9 @@ def cmd_show(args: argparse.Namespace) -> int:
    if b.habitat_name() is not None:
       for k in b.entry_keys():
          _print_habitat(b, k, False)
+   if b.held_items_name() is not None:
+      for k in b.entry_keys():
+         _print_held(b, k)
    return 0
 
 
@@ -759,6 +875,163 @@ def cmd_function_rename(args: argparse.Namespace) -> None:
    @return None
    """
    _change(args, lambda b: bs.rename_function(b, args.old, args.new))
+
+
+def _rule_text(rule: dict[str, Any]) -> str:
+   """!A reveal rule as one line.
+   @param rule  the rule
+   @return "a, b when caught, met>=2"
+   """
+   return f"{', '.join(map(str, rule.get(bs.RULE_PARAMS) or []))} when {bs.format_when(rule.get(bs.RULE_WHEN))}"
+
+
+def cmd_tier_list(args: argparse.Namespace) -> None:
+   """!bestiary habitat-tiers list.
+   @param args  parsed arguments
+   @return None
+   """
+   b = _open(args)
+   tiers = b.tiers()
+   for k, t in enumerate(tiers, 1):
+      print(f"{k}. {t.get('name')}: from {bs.format_share(t.get(bs.TIER_MIN))}")
+   if not tiers:
+      print("no tiers (bestiary PROJECT habitat-tiers add NAME MIN)")
+      return
+   names = [t.get("name") for t in tiers]
+   for key in b.entry_keys():
+      areas = b.area_tiers(key)
+      if areas:
+         print(f"{key}: " + ", ".join(f"{a} {names[t] if t is not None else '(added)'}" for a, t in areas.items()))
+
+
+def cmd_tier_add(args: argparse.Namespace) -> None:
+   """!bestiary habitat-tiers add.
+   @param args  parsed arguments
+   @return None
+   """
+   at = args.at - 1 if args.at is not None else None
+   _change(args, lambda b: bs.add_tier(b, args.name, bs.parse_share(args.min), at))
+
+
+def cmd_tier_remove(args: argparse.Namespace) -> None:
+   """!bestiary habitat-tiers remove.
+   @param args  parsed arguments
+   @return None
+   """
+   _change(args, lambda b: bs.remove_tier(b, args.name))
+
+
+def cmd_tier_set(args: argparse.Namespace) -> None:
+   """!bestiary habitat-tiers set.
+   @param args  parsed arguments
+   @return None
+   """
+   minimum = bs.parse_share(args.minimum) if args.minimum is not None else None
+   _change(args, lambda b: bs.set_tier(b, args.name, args.new_name, minimum))
+
+
+def cmd_tier_move(args: argparse.Namespace) -> None:
+   """!bestiary habitat-tiers move.
+   @param args  parsed arguments
+   @return None
+   """
+   _change(args, lambda b: print(f"{args.name} is tier {bs.move_tier(b, args.name, MOVES[args.direction]) + 1}"))
+
+
+def cmd_tier_clear(args: argparse.Namespace) -> None:
+   """!bestiary habitat-tiers clear.
+   @param args  parsed arguments
+   @return None
+   """
+   _change(args, lambda b: print(f"{bs.clear_tiers(b)} tier(s) removed"))
+
+
+def cmd_reveal_list(args: argparse.Namespace) -> None:
+   """!bestiary reveal list.
+   @param args  parsed arguments
+   @return None
+   """
+   b = _open(args)
+   if b.reveal_function() is None:
+      print("no reveal function (bestiary PROJECT function add reveal --kind reveal)")
+      return
+   rules = b.reveal_rules()
+   for k, r in enumerate(rules, 1):
+      print(f"{k}. {_rule_text(r)}")
+   if not rules:
+      print("no rules: every parameter shows")
+
+
+def _when(text: str) -> Any:
+   """!A WHEN argument.
+   @param text  the text
+   @return the manifest's "when"
+   """
+   try:
+      return bs.parse_when(text)
+   except DocumentError as e:
+      raise CommandError(str(e)) from None
+
+
+def cmd_reveal_add(args: argparse.Namespace) -> None:
+   """!bestiary reveal add.
+   @param args  parsed arguments
+   @return None
+   """
+   when = _when(args.when)
+   at = args.at - 1 if args.at is not None else None
+   _change(args, lambda b: print(f"rule {bs.add_rule(b, _names(args.params), when, at) + 1}"))
+
+
+def cmd_reveal_remove(args: argparse.Namespace) -> None:
+   """!bestiary reveal remove.
+   @param args  parsed arguments
+   @return None
+   """
+   _change(args, lambda b: bs.remove_rule(b, args.number - 1))
+
+
+def cmd_reveal_set(args: argparse.Namespace) -> None:
+   """!bestiary reveal set.
+   @param args  parsed arguments
+   @return None
+   """
+   when = _when(args.when) if args.when is not None else None
+   params = _names(args.params) if args.params is not None else None
+   _change(args, lambda b: bs.set_rule(b, args.number - 1, params, when))
+
+
+def cmd_reveal_move(args: argparse.Namespace) -> None:
+   """!bestiary reveal move.
+   @param args  parsed arguments
+   @return None
+   """
+   _change(args, lambda b: print(f"rule {bs.move_rule(b, args.number - 1, MOVES[args.direction]) + 1}"))
+
+
+def cmd_reveal_preview(args: argparse.Namespace) -> int:
+   """!bestiary reveal preview.
+   @param args  parsed arguments
+   @return status (1 when the bestiary does not compile)
+   """
+   b = _open(args)
+   counters: dict[str, int] = {}
+   for c in args.counter:
+      name, _, n = c.partition("=")
+      try:
+         counters[name.strip()] = int(n, 0)
+      except ValueError:
+         raise CommandError(f"--counter {c!r}: NAME=N with a whole number") from None
+   try:
+      shown = b.reveal_preview(args.state, counters)
+   except DocumentError as e:
+      raise CommandError(str(e)) from None
+   if b.error():
+      print(f"error: {b.error()}")
+      return PROBLEMS_STATUS
+   print(f"shown: {', '.join(n for n, on in shown if on) or '-'}")
+   print(f"hidden: {', '.join(n for n, on in shown if not on) or '-'}")
+   return 0
 
 
 def cmd_import(args: argparse.Namespace) -> None:

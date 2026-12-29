@@ -3,7 +3,9 @@ sprites, the learnset, a stat preview from the engine's formulas and (G4) the
 species' Transformations, Forms, Yields and (B1) Combine moves tabs (species_growth.py);
 B1: a species field with named values (an egg group) is a combo of its names.
 B2: the Eggs row (with the structure's eggs) edits the species' hatch cycles
-and egg look fields and shows the steps an egg of it counts from.
+and egg look fields and shows the steps an egg of it counts from. The Held
+items (unowned) row lists the items a creature of the species met without an
+owner holds, with their chances, in the draw's order (core.unowned_items).
 
 Every widget follows the compiled structure (S11, D-22 A15): one type box per
 type a species has (the chart's types_per_species), one base spin per stat,
@@ -24,7 +26,7 @@ from typing import TYPE_CHECKING
 
 from PySide6 import QtWidgets
 
-from ....core import battle, engine
+from ....core import battle, engine, unowned_items
 from ....core.structure import chart, passive_slots, record, species_fields
 from ....core.structure import nursery as nursery_model
 from ....core.structure import stats as stat_model
@@ -170,6 +172,27 @@ class SpeciesPanel(EntryPanel):
       row.addWidget(self.teachable, 1)
       row.addWidget(button("Add move", lambda: self.set_teachable(True), "The learn row's move can be taught"))
       row.addWidget(button("Remove move", lambda: self.set_teachable(False), "The learn row's move cannot"))
+      layout.addLayout(row)
+      # The items a creature of it met without an owner holds (species unowned_items), in the draw's order
+      ## The species' unowned held items, as text (the draw in its tooltip).
+      self.unowned = QtWidgets.QLabel()
+      self.unowned.setWordWrap(True)
+      ## The item to set, take out or move.
+      self.unowned_item = QtWidgets.QComboBox()
+      ## Its chance ("5%", "1/20").
+      self.unowned_chance = QtWidgets.QLineEdit()
+      self.unowned_chance.setPlaceholderText("5%")
+      self.unowned_chance.setToolTip("the chance an unowned creature holds the item: a percentage or a fraction")
+      row = QtWidgets.QHBoxLayout()
+      row.addWidget(QtWidgets.QLabel("Held items (unowned)"))
+      row.addWidget(self.unowned, 1)
+      row.addWidget(self.unowned_item)
+      row.addWidget(self.unowned_chance)
+      row.addWidget(button("Set", lambda: self.set_unowned_item(), "List the item with this chance, or change its "
+                           "chance"))
+      row.addWidget(button("Remove", lambda: self.remove_unowned_item(), "Take the item out of the list"))
+      row.addWidget(button("Up", lambda: self.move_unowned_item(-1), "Earlier in the draw"))
+      row.addWidget(button("Down", lambda: self.move_unowned_item(1), "Later in the draw"))
       layout.addLayout(row)
       # Preview.
       ## Preview level (it starts at the highest: rules.level_max once data is open).
@@ -474,8 +497,10 @@ class SpeciesPanel(EntryPanel):
       set_combo(self.learn_move, p.names("moves") if p else [], keep or None)
       taught = e.get(battle.TEACHABLE_KEY) if isinstance(e.get(battle.TEACHABLE_KEY), list) else None
       self.teachable.setText(", ".join(taught) if taught else "(none listed: any move while no species lists any)")
+      self._fill_unowned(e.get("name") if on and isinstance(e.get("name"), str) else None)
       for w in self.types + self.base + self.passives + [self.growth, self.exp_yield, self.front, self.back,
-                                                          self.learnset, self.learn_move]:
+                                                          self.learnset, self.learn_move, self.unowned_item,
+                                                          self.unowned_chance]:
          set_enabled(w, on)   # the learnset goes read-only and keeps its scroll bars
       self.update_preview()
       self.growth_tabs.fill(e.get("name") if on and isinstance(e.get("name"), str) else None)
@@ -517,6 +542,57 @@ class SpeciesPanel(EntryPanel):
          return False
       doc, name, move = self.battle_doc(), self.selected, self.learn_move.currentText()
       return bool(self.edit("Teachable", lambda: battle.set_teachable(doc, name, move, on)))
+
+   def _fill_unowned(self, species: str | None) -> None:
+      """!Shows a species' unowned held items and the draw a battle's start makes.
+      @param species  the species shown, or None
+      @return None
+      """
+      p = self.project()
+      if p is None or species is None:
+         self.unowned.setText("")
+         return
+      try:
+         shown = unowned_items.describe(p.battle, species)
+      except Exception as e:   # DocumentError, EngineNotFound
+         shown = f"({e})"
+      self.unowned.setText(shown or "(none: an unowned creature holds nothing)")
+      draw = unowned_items.draw_text(p.battle)
+      self.unowned.setToolTip(f"{draw} at the start of a battle" if draw else
+                              "no species lists items: a battle draws nothing")
+      keep = self.unowned_item.currentText()
+      set_combo(self.unowned_item, p.names("items"), keep or None)
+
+   def set_unowned_item(self) -> bool:
+      """!Lists the chosen item with the typed chance, or changes its chance.
+      @return True when it went through
+      """
+      item, chance = self.unowned_item.currentText(), self.unowned_chance.text().strip()
+      if self.selected is None or not item or not chance:
+         return False
+      doc, name = self.battle_doc(), self.selected
+      return bool(self.edit("Unowned held item", lambda: unowned_items.set_item(doc, name, item, chance)))
+
+   def remove_unowned_item(self) -> bool:
+      """!Takes the chosen item out of the species' list.
+      @return True when it went through
+      """
+      item = self.unowned_item.currentText()
+      if self.selected is None or not item:
+         return False
+      doc, name = self.battle_doc(), self.selected
+      return bool(self.edit("Remove unowned held item", lambda: unowned_items.remove_item(doc, name, item)))
+
+   def move_unowned_item(self, offset: int) -> bool:
+      """!Moves the chosen item earlier (-1) or later (+1) in the draw.
+      @param offset  -1 or +1
+      @return True when it went through
+      """
+      item = self.unowned_item.currentText()
+      if self.selected is None or not item:
+         return False
+      doc, name = self.battle_doc(), self.selected
+      return bool(self.edit("Move unowned held item", lambda: unowned_items.move_item(doc, name, item, offset)))
 
    def remove_learn(self) -> None:
       """!Removes the selected learnset rows.

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """!Smoke tests of the G3 pages: Structure > Recruit (the rules, the status bonuses, the messages, the odds preview),
 Structure > Storage (the boxes, the budget, the save image), the Items tab's Recruit row, Logic > AI's item-use
-rules and the Test save page's Boxes box. Each opens a copy of the Starter sample laid out as a game and edits
-through the widgets (one undo step per manifest edit). Skipped when PySide6 is missing; uses Qt's offscreen
-platform. CAPSULE_SHOTS=FOLDER saves a picture of each page there.
+rules and the Test save page's Boxes box; D-51: the preview's Rate bonus and Structure > Battle context. Each opens
+a copy of the Starter sample laid out as a game and edits through the widgets (one undo step per manifest edit).
+Skipped when PySide6 is missing; uses Qt's offscreen platform. CAPSULE_SHOTS=FOLDER saves a picture of each page
+there.
 """
 from __future__ import annotations
 
@@ -37,9 +38,10 @@ class RecruitPagesTests(QtBattleTestCase):
       from capsule_studio.ui.editors.logic.ai_panel import AiPanel
       from capsule_studio.ui.editors.logic.effects_panel import EffectsPanel
       from capsule_studio.ui.editors.structure.recruit import RecruitPanel
+      from capsule_studio.ui.editors.structure.battle_context import BattleContextPanel
       from capsule_studio.ui.editors.structure.storage import StoragePanel
-      w = BattleWindow([RecruitPanel, StoragePanel, PassivesItemsPanel, TestSavePanel, AiPanel, EffectsPanel],
-                       self.battle_json)
+      w = BattleWindow([RecruitPanel, StoragePanel, PassivesItemsPanel, TestSavePanel, AiPanel, EffectsPanel,
+                        BattleContextPanel], self.battle_json)
       panel = w.show_panel(panel_id)
       self.settle()
       return w, panel
@@ -91,6 +93,64 @@ class RecruitPagesTests(QtBattleTestCase):
       w.undo_action.trigger()
       self.settle()
       self.assertNotIn(recruit.keeps()[-1], recruit.section(p.structure)["keep"])
+      self.assertIsNone(p.error_now())
+
+   def test_recruit_rate_preview(self) -> None:
+      """!D-51: the preview's Rate bonus takes the item's own addend and moves the odds; the items list shows it.
+      @return None
+      """
+      w, panel = self.window("recruit")
+      p = w.project
+      with p.battle.edit("Recruit logic"):
+         recruit.set_recruit_logic(p, "Orb", 5, rate=60)
+      panel.refresh()
+      self.settle()
+      panel.item.setCurrentText("Orb")
+      panel.item_changed()   # what choosing it in the combo runs
+      self.settle()
+      self.assertEqual(panel.rate_bonus.value(), 60)
+      self.assertEqual(panel.preview_inputs()[recruit.RATE_BONUS_INPUT], 60)
+      with_rate = panel.odds.text()
+      panel.rate_bonus.setValue(recruit.rate_bonus_range()[0])
+      panel.rate_bonus.editingFinished.emit()
+      self.settle()
+      self.assertNotEqual(panel.odds.text(), with_rate)
+      self.assertIn("Orb (bonus 5, rate 60)", panel.items.text())
+
+   def test_battle_context_page(self) -> None:
+      """!D-51: the Battle context page shows the lists (the periods' default), sets one by typing (undo), clears one
+      and copies a world's lists.
+      @return None
+      """
+      import json
+      import tempfile
+      from capsule_studio.core.structure import battle_context
+      w, panel = self.window("battle_context")
+      p = w.project
+      self.assertEqual(panel.fields["battle_kinds"].text(), "unowned, rival, exhibition")
+      self.assertEqual(panel.fields["times_of_day"].text(), ", ".join(battle_context.clock_periods(p.structure)))
+      self.assertFalse(panel.clears["times_of_day"].isEnabled())
+      self.shot(w, panel, "battle_context")
+      panel.fields["map_kinds"].setText("meadow, deep")
+      self.assertTrue(panel.set_text("map_kinds", panel.fields["map_kinds"].text()))
+      self.settle()
+      self.assertEqual(p.structure.data["battle_context"]["map_kinds"], ["meadow", "deep"])
+      self.assertEqual(w.undo_action.text(), "Undo Battle context map_kinds")
+      w.undo_action.trigger()
+      self.settle()
+      self.assertNotIn("map_kinds", p.structure.data["battle_context"])
+      self.assertFalse(panel.set_text("battle_kinds", "a, a"))   # refused: given twice
+      with tempfile.TemporaryDirectory() as tmp:
+         world = Path(tmp) / "world.json"
+         world.write_text(json.dumps({"encounter_methods": [{"name": "walk"}], "map_kinds": ["square"]}),
+                          encoding="utf-8")
+         self.assertTrue(panel.copy_from_world(str(world)))
+         self.settle()
+      self.assertEqual(battle_context.names(p.structure, "map_kinds"), ["square"])
+      self.assertIn("agrees", panel.check.text())
+      self.assertTrue(panel.clear("map_kinds"))
+      self.settle()
+      self.assertEqual(battle_context.names(p.structure, "map_kinds"), [])
       self.assertIsNone(p.error_now())
 
    def test_storage_page(self) -> None:

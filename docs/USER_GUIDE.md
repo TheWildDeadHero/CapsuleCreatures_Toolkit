@@ -200,7 +200,7 @@ The map editor and the world tools, on the game's world:
 | Behaviors | the terrain classes cells use: solid, passable, slide, ledge, push, walls |
 | Doors and draw order | door animations bound to metatiles, and which objects draw in front |
 | Interactions | what pressing A while facing a cell does when no object or sign answers: rules that start a script |
-| Bestiary | the game's bestiary: entries with one column per parameter, dexes (each its own numbering), the parameters the game declares, areas (groups of the world's maps) and each entry's habitat, computed from the encounter tables, with its overrides (**New bestiary...** for a game without one) |
+| Bestiary | the game's bestiary: entries with one column per parameter, dexes (each its own numbering), the parameters the game declares, areas (groups of the world's maps) and each entry's habitat, computed from the encounter tables, with its overrides, its spawn-rarity tiers and the world's maps tinted by them, the reveal rules (what an entry shows once seen, caught or counted) and its held items (the unowned held items of its species; **New bestiary...** for a game without one) |
 | Encounters | encounter tables per map and slot, methods, conditions, the world's battle data (**Battle data...**) |
 | Events | warps, triggers, signs and step hooks, and warp transitions |
 | Locations | locations, their name banners and previews |
@@ -280,11 +280,14 @@ sources half a second after you stop typing (or at once with **Check**, F7).
 The battle editor, with a navigator of three groups. Page titles use the
 game's own words, so a Starter game says Rivals and Talents.
 
-- **Content**: species, moves, types, parties, presenters, passives and
-  items, messages and more.
+- **Content**: species (with the items a creature met without an owner
+  holds), moves, types, parties, presenters, passives and items, messages
+  and more.
 - **Structure**: the record layout, stats, resources, stages, categories, the
-  type chart, conditions, turn order, growth, pockets, recruiting, storage,
-  field effects and actions, terms and text.
+  type chart, conditions, turn order, growth, pockets, recruiting, the battle
+  context (the names effect logic gives a battle's encounter method, map kind,
+  battle kind and time of day), storage, field effects and actions, terms and
+  text.
 - **Logic**: effect logic, formulas, pipelines and points (with a damage
   calculator), AI, and the **Bench**, which runs battle scenarios through
   the engine's compiled battle and keeps the expected transcripts (it needs

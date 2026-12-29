@@ -1176,6 +1176,10 @@ def name_lists(project: BattleProject) -> dict[str, list[str]]:
    species = d.get("species")
    lists["forms"] = list(bc.form_names_of([s for s in species if isinstance(s, dict)]
                                           if isinstance(species, list) else []))
+   # D-51: the battle context's names (`field.map_kind == NAME`, ...; times_of_day defaults to the clock's periods)
+   from .structure import battle_context   # local: see name_lists()
+   for key in battle_context.lists():
+      lists[key] = battle_context.names(project.battle, key)
    return lists
 
 

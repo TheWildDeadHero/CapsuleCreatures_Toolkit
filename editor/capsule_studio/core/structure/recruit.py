@@ -98,11 +98,17 @@ BATTLER_TARGET = "battler"
 RENAME_LABEL = "Rename"
 ## A percentage.
 PERCENT = 100
+## The recruit_odds input of the logic's addend to the rate (engine D-51: `recruit WHO BONUS rate N`).
+RATE_BONUS_INPUT = "rate_bonus"
+## The keyword of that addend in `recruit WHO BONUS rate N`.
+RATE_WORD = " rate "
 ## The recruit_odds input of the status bonus (a preview without one takes the "none" bonus).
 STATUS_INPUT = "status_bonus"
 ## Inputs of an odds preview when the caller gives none (a healthy level 10 target, turn 1).
 PREVIEW_DEFAULTS = {"target_hp": 1, "target_max_hp": 1, "recruit_rate": 0, "bonus": 0, "status_bonus": 0,
-                    "target_level": 10, "user_level": 10, "turn": 1}
+                    "target_level": 10, "user_level": 10, "turn": 1,
+                    # D-51: the item logic's addend to the rate (`recruit WHO BONUS rate N`)
+                    RATE_BONUS_INPUT: 0}
 
 
 class OddsRow(TypedDict):
@@ -198,6 +204,14 @@ def max_bonus() -> int:
    @return the engine's RECRUIT_MAX_BONUS
    """
    return int(_bc().RECRUIT_MAX_BONUS)
+
+
+def rate_bonus_range() -> tuple[int, int]:
+   """!The range of `recruit WHO BONUS rate N`'s addend (the effect compiler's RECRUIT_RATE_RANGE; D-51).
+   @return (lowest, highest)
+   """
+   lo, hi = engine.tool("effect_compiler").RECRUIT_RATE_RANGE
+   return int(lo), int(hi)
 
 
 def pipeline_name() -> str:
@@ -709,20 +723,41 @@ def odds_text(row: OddsRow) -> str:
 
 # -- items that recruit -----------------------------------------------------------------------------------------------
 
+def _recruit_call(project: BattleProject, item: str) -> tuple[str, str | None] | None:
+   """!The bonus and rate addend texts of an item's first `recruit` call in its use_battle logic.
+   @param project  BattleProject
+   @param item     item name
+   @return (bonus text, rate text or None), or None when its use_battle logic does not recruit
+   """
+   from .. import inventory   # local: core.inventory imports core.structure
+   text = inventory.use_logic(project, item).get(USE_HOOK)
+   for line in (text or "").splitlines():
+      # `recruit WHO BONUS [rate N];`: the primitive, its battler, then the bonus expression (spaces and all)
+      words = line.strip().rstrip(";").split(None, CALL_WORDS - 1)
+      if len(words) == CALL_WORDS and words[0] == PRIMITIVE:
+         bonus, _sep, rate = words[-1].partition(RATE_WORD)
+         return bonus.strip(), (rate.strip() or None)
+   return None
+
+
 def recruit_bonus(project: BattleProject, item: str) -> str | None:
    """!The bonus an item's use_battle logic passes `recruit` (its expression's text), if it recruits.
    @param project  BattleProject
    @param item     item name
    @return the bonus text, or None when its use_battle logic does not recruit
    """
-   from .. import inventory   # local: core.inventory imports core.structure
-   text = inventory.use_logic(project, item).get(USE_HOOK)
-   for line in (text or "").splitlines():
-      # `recruit WHO BONUS;`: the primitive, its battler, then the bonus expression (spaces and all)
-      words = line.strip().rstrip(";").split(None, CALL_WORDS - 1)
-      if len(words) == CALL_WORDS and words[0] == PRIMITIVE:
-         return words[-1]
-   return None
+   call = _recruit_call(project, item)
+   return call[0] if call is not None else None
+
+
+def recruit_rate(project: BattleProject, item: str) -> str | None:
+   """!The addend to the recruit rate an item's use_battle logic passes (`recruit WHO BONUS rate N`; D-51).
+   @param project  BattleProject
+   @param item     item name
+   @return its expression's text, or None (no addend, or no recruit)
+   """
+   call = _recruit_call(project, item)
+   return call[1] if call is not None else None
 
 
 def recruit_items(project: BattleProject) -> list[str]:
@@ -734,20 +769,26 @@ def recruit_items(project: BattleProject) -> list[str]:
    return [n for n in names if recruit_bonus(project, n) is not None]
 
 
-def set_recruit_logic(project: BattleProject, item: str, bonus: int, label: str = "Recruit logic") -> None:
-   """!Makes an item recruit: its use_battle handler becomes `recruit holder BONUS;` (a handler that recruits
-   already gets the new bonus; other code in it stays, the recruit last), its use grows to battle use and its
-   target becomes a battler (inside an edit() of the battle manifest).
+def set_recruit_logic(project: BattleProject, item: str, bonus: int, label: str = "Recruit logic",
+                      rate: int | None = None) -> None:
+   """!Makes an item recruit: its use_battle handler becomes `recruit holder BONUS [rate N];` (a handler that
+   recruits already gets the new bonus; other code in it stays, the recruit last), its use grows to battle use and
+   its target becomes a battler (inside an edit() of the battle manifest).
    @param project  BattleProject
    @param item     item name
    @param bonus    the bonus passed to recruit_odds (0 to max_bonus())
    @param label    undo label of the logic edit
+   @param rate     D-51: an addend to the recruit rate (recruit_odds' rate_bonus; rate_bonus_range()), or None
    @return None
-   @throws DocumentError for a bonus out of range, or data the engine then refuses
+   @throws DocumentError for a bonus or a rate out of range, or data the engine then refuses
    """
    from .. import inventory   # local: as recruit_bonus()
    if not isinstance(bonus, int) or isinstance(bonus, bool) or not 0 <= bonus <= max_bonus():
       raise DocumentError(f"a recruit bonus is 0-{max_bonus()} (got {bonus!r})")
+   lo, hi = rate_bonus_range()
+   if rate is not None and (not isinstance(rate, int) or isinstance(rate, bool) or not lo <= rate <= hi):
+      raise DocumentError(f"a recruit rate addend is {lo} to {hi} (got {rate!r})")
+   call = f"{PRIMITIVE} {RECRUIT_WHO} {bonus}" + (f"{RATE_WORD}{rate}" if rate is not None else "") + ";"
    doc = project.battle
 
    def change() -> None:
@@ -764,7 +805,7 @@ def set_recruit_logic(project: BattleProject, item: str, bonus: int, label: str 
       if not any(r.kind == "item" and r.name == item for r in logic.owners(project, "item")):
          logic.add_owner(project, "item", item, label=label)
       ast = logic.owner_ast(project, ref)
-      statement = logic.parse_statement(f"{PRIMITIVE} {RECRUIT_WHO} {bonus};")
+      statement = logic.parse_statement(call)
       handlers = ast.setdefault("handlers", [])
       h = next((h for h in handlers if h.get("on") == USE_HOOK), None)
       if h is None:

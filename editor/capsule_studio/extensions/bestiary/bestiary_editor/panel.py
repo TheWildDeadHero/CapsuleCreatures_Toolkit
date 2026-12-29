@@ -1,8 +1,10 @@
-"""!The Bestiary panel: a game's bestiary (core.bestiary) in five tabs, Entries (one column per parameter, each
+"""!The Bestiary panel: a game's bestiary (core.bestiary) in six tabs, Entries (one column per parameter, each
 edited with its kind's field), Dexes (each dex's entries in its order), Parameters (the declarations), Areas (the
-world's maps each groups; maps with encounter tables in no area are flagged) and Habitat (an entry's habitat
-computed from the world's encounter tables, its override and the result), then the tabs plugins register (plugin
-API 3, registry.add_bestiary_tab()).
+world's maps each groups; maps with encounter tables in no area are flagged), Habitat (an entry's habitat computed
+from the world's encounter tables, its override, the result and each area's spawn-rarity tier; the world's maps
+tinted by the entry's tiers; the tiers themselves), Reveal (which parameters and functions an entry shows once seen,
+caught or counted, with a preview) and Held items (an entry's unowned held items, read only: held_items_tab.py),
+then the tabs plugins register (plugin API 3, registry.add_bestiary_tab()).
 
 Shown on its own as the bestiary editor app (ui/bestiary_app.py) and as a tab of the Studio's World page. The
 bestiary belongs to the game the open world is in (its reference/project.json "bestiary"); without one the panel
@@ -23,11 +25,14 @@ from typing import TYPE_CHECKING, Any
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from capsule_studio.core import bestiary as bs
-from capsule_studio.core import engine
+from capsule_studio.core import engine, mapview
 from capsule_studio.core.document import DocumentError
 from capsule_studio.ui.panel import EditorPanel
 from capsule_studio.ui.panes import split_box
+from capsule_studio.ui.qtimage import to_qimage
 from capsule_studio.ui.widgets import button, set_enabled
+
+from .held_items_tab import HeldItemsTab
 
 if TYPE_CHECKING:
    from capsule_studio.core.document import Document
@@ -43,7 +48,7 @@ KEY_COLUMN = FIXED_COLUMNS.index("Key")
 ## Entries table column of the species.
 SPECIES_COLUMN = FIXED_COLUMNS.index("Species")
 ## Habitat table columns.
-HABITAT_COLUMNS = ["Area", "Computed from the tables", "Override", "In the habitat"]
+HABITAT_COLUMNS = ["Area", "Computed from the tables", "Override", "In the habitat", "Rarity"]
 ## Habitat table column of the area.
 AREA_COLUMN = HABITAT_COLUMNS.index("Area")
 ## Habitat table column of the computed record.
@@ -52,6 +57,42 @@ COMPUTED_COLUMN = HABITAT_COLUMNS.index("Computed from the tables")
 OVERRIDE_COLUMN = HABITAT_COLUMNS.index("Override")
 ## Habitat table column of the result.
 RESULT_COLUMN = HABITAT_COLUMNS.index("In the habitat")
+## Habitat table column of each method's tier and share.
+RARITY_COLUMN = HABITAT_COLUMNS.index("Rarity")
+## Tiers table columns.
+TIER_COLUMNS = ["Tier", "From (least share of a table)"]
+## Tiers table column of the name.
+TIER_NAME_COLUMN = TIER_COLUMNS.index("Tier")
+## Tiers table column of the least share.
+TIER_MIN_COLUMN = TIER_COLUMNS.index("From (least share of a table)")
+## Reveal rules table columns.
+RULE_COLUMNS = ["#", "Shows", "When"]
+## Reveal rules table column of what a rule shows.
+RULE_SHOWS_COLUMN = RULE_COLUMNS.index("Shows")
+## Reveal rules table column of its condition.
+RULE_WHEN_COLUMN = RULE_COLUMNS.index("When")
+## Colours of the tiers on the map, most common first (repeated past the last).
+TIER_COLORS = [(40, 170, 70), (230, 180, 30), (220, 90, 40), (170, 60, 190), (60, 120, 230)]
+## Colour of a map in the habitat without a tier (an area the override adds, or no tiers).
+LISTED_COLOR = (80, 160, 220)
+## Side of a map's picture on the Habitat tab's map, pixels.
+MAP_ICON = 96
+## Alpha of the tint over a map in the habitat.
+TINT_ALPHA = 110
+## Opacity of a map outside the habitat.
+DIM_OPACITY = 0.35
+## Width of a tinted map's frame, pixels.
+FRAME_WIDTH = 4
+## A map's picture's inset from its icon's edges: the frame on both sides.
+PICTURE_INSET = 2 * FRAME_WIDTH
+## Half of a length (centring a picture, the frame's pen on its line).
+HALF = 2
+## Background of a map's picture.
+ICON_BACKGROUND = (30, 30, 34)
+## Milliseconds between two maps' pictures (drawn one at a time, while the map shows).
+RENDER_INTERVAL_MS = 0
+## Spaces of a legend's colour square.
+LEGEND_SPACES = 3
 ## The override choices of an area, as the combo box shows them (index: none, add, remove).
 OVERRIDE_CHOICES = ["-", "add", "take out"]
 ## OVERRIDE_CHOICES index of "add".
@@ -101,12 +142,31 @@ def _item(text: str, editable: bool = False, tip: str | None = None) -> QtWidget
 
 
 def _record_text(r: bs.HabitatRecord) -> str:
-   """!A habitat record as text: "meadow (walk; requires night)".
+   """!A habitat record as text: "meadow (walk; requires night)", each method with its tier when there are tiers
+   ("walk: common").
    @param r  HabitatRecord
    @return text
    """
    need = f"; requires {', '.join(r.conditions)}" if r.conditions else ""
-   return f"{r.area} ({', '.join(r.methods) or 'added'}{need})"
+   how = ", ".join(m + (f": {r.tiers[k]}" if r.tiers else "") for k, m in enumerate(r.methods))
+   return f"{r.area} ({how or 'added'}{need})"
+
+
+def _rarity_text(r: bs.HabitatRecord) -> str:
+   """!A record's tier and share per method: "walk: common 100%".
+   @param r  HabitatRecord
+   @return text ("" for an added area)
+   """
+   return ", ".join(f"{m}: " + (f"{r.tiers[k]} " if r.tiers else "") + bs.percent(r.shares[k])
+                    for k, m in enumerate(r.methods) if k < len(r.shares))
+
+
+def tier_color(tier: int | None) -> tuple[int, int, int]:
+   """!The colour a tier tints the map with.
+   @param tier  its index (0 the most common), or None (listed without a tier)
+   @return (r, g, b)
+   """
+   return LISTED_COLOR if tier is None else TIER_COLORS[tier % len(TIER_COLORS)]
 
 
 def _ask(parent: QtWidgets.QWidget, title: str, label: str, text: str = "") -> str | None:
@@ -1094,12 +1154,33 @@ class HabitatTab(QtWidgets.QWidget):
       ## Why there is nothing to show.
       self.note = QtWidgets.QLabel()
       self.note.setWordWrap(True)
+      areas = QtWidgets.QWidget()
+      area_box = QtWidgets.QVBoxLayout(areas)
+      area_box.addWidget(QtWidgets.QLabel("Areas: the methods and conditions the world's encounter tables give, the "
+                                          "entry's override (add: gifts, events, roaming; take out), the result and "
+                                          "each method's spawn-rarity tier and share"))
+      area_box.addWidget(self.table, 1)
+      area_box.addWidget(self.hidden)
+      area_box.addWidget(self.result)
+      ## The world's maps, tinted by the chosen entry's tiers.
+      self.map = HabitatMap(self)
+      ## What the map's colours mean.
+      self.legend = QtWidgets.QLabel()
+      self.legend.setWordWrap(True)
+      self.legend.setTextFormat(QtCore.Qt.TextFormat.RichText)
+      maps = QtWidgets.QWidget()
+      map_box = QtWidgets.QVBoxLayout(maps)
+      map_box.addWidget(self.map, 1)
+      map_box.addWidget(self.legend)
+      ## The habitat's spawn-rarity tiers.
+      self.tiers = TiersBox(page)
+      ## Areas, Map and Tiers.
+      self.views = QtWidgets.QTabWidget()
+      self.views.addTab(areas, "Areas")
+      self.views.addTab(maps, "Map")
+      self.views.addTab(self.tiers, "Tiers")
       right = QtWidgets.QVBoxLayout()
-      right.addWidget(QtWidgets.QLabel("Areas: the methods and conditions the world's encounter tables give, the "
-                                       "entry's override (add: gifts, events, roaming; take out) and the result"))
-      right.addWidget(self.table, 1)
-      right.addWidget(self.hidden)
-      right.addWidget(self.result)
+      right.addWidget(self.views, 1)
       right.addWidget(self.note)
       layout = QtWidgets.QHBoxLayout(self)
       for part, stretch in ((left, LIST_STRETCH), (right, DETAIL_STRETCH)):
@@ -1142,6 +1223,7 @@ class HabitatTab(QtWidgets.QWidget):
       self._filling = False
       if keys:
          self.entry_list.setCurrentRow(keys.index(keep) if keep in keys else 0)
+      self.tiers.refresh()
       self._fill()
 
    def _fill(self) -> None:
@@ -1182,6 +1264,7 @@ class HabitatTab(QtWidgets.QWidget):
             combo.activated.connect(lambda i, a=area: self.set_override(a, i))
             self.table.setCellWidget(row, OVERRIDE_COLUMN, combo)
             self.table.setItem(row, RESULT_COLUMN, _item("yes" if area in final else ""))
+            self.table.setItem(row, RARITY_COLUMN, _item(_rarity_text(rec) if rec is not None else ""))
          self.hidden.setChecked(view.hidden)
          maps = [m for a in b.areas() if a.get("name") in final for m in a.get("maps", [])]
          shown = "hidden" if view.hidden else ", ".join(_record_text(r) for r in view.records) or "none"
@@ -1189,7 +1272,25 @@ class HabitatTab(QtWidgets.QWidget):
                                                     if maps and not view.hidden else ""))
       else:
          self.hidden.setChecked(False)
+      self._fill_map(b, key, view)
       self._filling = False
+
+   def _fill_map(self, b: bs.Bestiary | None, key: str | None, view: bs.HabitatView | None) -> None:
+      """!Tints the world's maps by the chosen entry's tiers and writes the legend.
+      @param b     the bestiary, or None
+      @param key   the chosen entry, or None
+      @param view  its habitat, or None
+      @return None
+      """
+      tints = b.map_tints(key) if b is not None and key is not None and view is not None else {}
+      names = [t.get("name") for t in b.tiers()] if b is not None else []
+      self.map.show_tints(b, tints, names)
+      parts = [f"{_square(tier_color(k))} {n}" for k, n in enumerate(names)]
+      parts.append(f"{_square(LISTED_COLOR)} " + ("in the habitat, no tier (added)" if names else "in the habitat"))
+      hidden = view is not None and view.hidden
+      self.legend.setText(("The habitat is hidden: no map is tinted. " if hidden else "") + "&nbsp;&nbsp;".join(parts)
+                          + "<br>A map is tinted by the entry's most common tier among the areas it is in; the "
+                          "others are dimmed.")
 
    def set_override(self, area: str, choice: int) -> bool:
       """!Changes the chosen entry's override of an area.
@@ -1222,6 +1323,567 @@ class HabitatTab(QtWidgets.QWidget):
       if key is None:
          return self.page.why("Hidden habitat", "entry")
       return self.page.run_change(f"{key} habitat", lambda b: bs.set_override(b, key, hidden=on))
+
+
+def _square(rgb: tuple[int, int, int]) -> str:
+   """!A legend's colour square (rich text).
+   @param rgb  the colour
+   @return HTML
+   """
+   r, g, b = rgb
+   return f"<span style='background-color: rgb({r}, {g}, {b});'>{'&nbsp;' * LEGEND_SPACES}</span>"
+
+
+def world_state(b: bs.Bestiary | None) -> Any:
+   """!What the map's pictures depend on: the revisions of the world's documents that changed since they were opened
+   (a document opened while the pictures are drawn is at revision 0 and changes nothing), but the bestiary's own.
+   @param b  the bestiary, or None
+   @return comparable value
+   """
+   if b is None or b.world is None:
+      return None
+   return tuple(sorted((str(d.path), d.revision) for d in b.world.documents()
+                       if d.revision and d is not b.doc and d is not b.project_doc))
+
+
+class HabitatMap(QtWidgets.QListWidget):
+   """!The world's maps as small pictures (core.mapview.minimap(): one pixel per metatile), those in the chosen
+   entry's habitat tinted by its tier there. Light for a large world: a map's picture is drawn only while the map
+   shows, one map at a time (a timer), and kept (only the small picture, not the compiled map) until a document of
+   the world other than the bestiary changes; a new tint repaints the icons without drawing a map again. The list
+   scrolls (icon mode, wrapping)."""
+
+   def __init__(self, tab: HabitatTab) -> None:
+      """!An empty map.
+      @param tab  the Habitat tab
+      """
+      super().__init__()
+      ## The Habitat tab.
+      self.tab = tab
+      self.setViewMode(QtWidgets.QListView.ViewMode.IconMode)
+      self.setResizeMode(QtWidgets.QListView.ResizeMode.Adjust)
+      self.setMovement(QtWidgets.QListView.Movement.Static)
+      self.setWrapping(True)
+      self.setUniformItemSizes(True)
+      self.setIconSize(QtCore.QSize(MAP_ICON, MAP_ICON))
+      self.setSpacing(FRAME_WIDTH)
+      ## Each map's picture: name -> (the world's state it was drawn in, QImage) (dict[str, tuple[Any, QImage]]).
+      self._pictures = {}
+      ## The world's state now (world_state()).
+      self._state = None
+      ## Maps whose picture is still to be checked or drawn.
+      self._queue = []
+      ## The bestiary shown, or None.
+      self._b = None
+      ## Map -> tier index or None (in the habitat); maps left out are dimmed.
+      self._tints = {}
+      ## The tiers' names.
+      self._names = []
+      ## Draws the next queued picture.
+      self._timer = QtCore.QTimer(self)
+      self._timer.setSingleShot(True)
+      self._timer.setInterval(RENDER_INTERVAL_MS)
+      self._timer.timeout.connect(lambda: self._draw_next())
+
+   def show_tints(self, b: bs.Bestiary | None, tints: dict[str, int | None], names: list[str]) -> None:
+      """!Shows the world's maps with a tint.
+      @param b      the bestiary (its world's maps), or None
+      @param tints  map -> tier index, or None (in the habitat, no tier); a map left out is dimmed
+      @param names  the tiers' names
+      @return None
+      """
+      self._b = b
+      self._tints = dict(tints)
+      self._names = list(names)
+      self._state = world_state(b)
+      maps = b.map_names() if b is not None else []
+      if [self.item(i).text() for i in range(self.count())] != maps:
+         self.clear()
+         for m in maps:
+            it = QtWidgets.QListWidgetItem(m)
+            it.setData(QtCore.Qt.ItemDataRole.UserRole, m)
+            self.addItem(it)
+      for i in range(self.count()):
+         self._paint(self.item(i))
+      # the maps without a picture of the world as it is now
+      self._queue = [m for m in maps if m not in self._pictures or self._pictures[m][0] != self._state]
+      if self.isVisible() and self._queue:
+         self._timer.start()
+
+   def showEvent(self, event: QtGui.QShowEvent) -> None:
+      """!Starts drawing the queued pictures when the map shows.
+      @param event  QShowEvent
+      @return None
+      """
+      super().showEvent(event)
+      if self._queue:
+         self._timer.start()
+
+   def tint_of(self, name: str) -> tuple[bool, int | None]:
+      """!How a map is tinted.
+      @param name  the map
+      @return (in the habitat, tier index or None)
+      """
+      return name in self._tints, self._tints.get(name)
+
+   def picture(self, name: str) -> QtGui.QImage | None:
+      """!A map's picture once drawn.
+      @param name  the map
+      @return QImage, or None while it is not drawn yet
+      """
+      got = self._pictures.get(name)
+      return got[1] if got is not None else None
+
+   def drain(self) -> int:
+      """!Draws every queued picture now (tests, and a caller that needs them all).
+      @return how many maps were checked
+      """
+      n = 0
+      while self._queue:
+         self._draw_next(again=False)
+         n += 1
+      return n
+
+   def _draw_next(self, again: bool = True) -> None:
+      """!Draws one queued map's picture (a map that does not compile keeps a blank), then repaints its icon.
+      @param again  schedule the next map (the timer), else leave it to the caller
+      @return None
+      """
+      if not self._queue or self._b is None or self._b.world is None:
+         self._queue = []
+         return
+      name = self._queue.pop(0)
+      mp, _error = self._b.world.compiled_map(name)
+      image = None
+      if mp is not None:
+         w, h, rgba = mapview.minimap(mp)
+         image = to_qimage(w, h, rgba)
+      self._pictures[name] = (self._state, image if image is not None else QtGui.QImage())
+      for i in range(self.count()):
+         if self.item(i).data(QtCore.Qt.ItemDataRole.UserRole) == name:
+            self._paint(self.item(i))
+      if again and self._queue and self.isVisible():
+         self._timer.start()
+
+   def _paint(self, it: QtWidgets.QListWidgetItem) -> None:
+      """!A map's icon: its picture (a blank while not drawn), tinted and framed in its tier's colour when it is in the
+      habitat, else dimmed.
+      @param it  its item
+      @return None
+      """
+      name = it.data(QtCore.Qt.ItemDataRole.UserRole)
+      listed, tier = self.tint_of(name)
+      pix = QtGui.QPixmap(MAP_ICON, MAP_ICON)
+      pix.fill(QtGui.QColor(*ICON_BACKGROUND))
+      painter = QtGui.QPainter(pix)
+      img = self.picture(name)
+      if img is not None and not img.isNull():
+         scaled = img.scaled(MAP_ICON - PICTURE_INSET, MAP_ICON - PICTURE_INSET,
+                             QtCore.Qt.AspectRatioMode.KeepAspectRatio, QtCore.Qt.TransformationMode.FastTransformation)
+         painter.setOpacity(1.0 if listed else DIM_OPACITY)
+         painter.drawImage((MAP_ICON - scaled.width()) // HALF, (MAP_ICON - scaled.height()) // HALF, scaled)
+         painter.setOpacity(1.0)
+      if listed:
+         color = QtGui.QColor(*tier_color(tier))
+         fill = QtGui.QColor(color)
+         fill.setAlpha(TINT_ALPHA)
+         painter.fillRect(0, 0, MAP_ICON, MAP_ICON, fill)
+         pen = QtGui.QPen(color)
+         pen.setWidth(FRAME_WIDTH)
+         painter.setPen(pen)
+         painter.drawRect(FRAME_WIDTH // HALF, FRAME_WIDTH // HALF, MAP_ICON - FRAME_WIDTH, MAP_ICON - FRAME_WIDTH)
+      painter.end()
+      it.setIcon(QtGui.QIcon(pix))
+      what = "not in the habitat"
+      if listed:
+         what = f"tier {self._names[tier]}" if tier is not None and tier < len(self._names) else "in the habitat"
+      it.setToolTip(f"{name}: {what}")
+
+
+class TiersBox(QtWidgets.QWidget):
+   """!The habitat's spawn-rarity tiers, most common first: each a name and the least share of a table it needs (a
+   record's method gets the first tier its share reaches; below every one, the last)."""
+
+   def __init__(self, page: BestiaryPanel) -> None:
+      """!Builds the box.
+      @param page  the Bestiary panel
+      """
+      super().__init__()
+      ## The Bestiary panel.
+      self.page = page
+      ## True while the table is filled.
+      self._filling = False
+      ## One row per tier: its name and its least share (both edited in place).
+      self.table = QtWidgets.QTableWidget(0, len(TIER_COLUMNS))
+      self.table.setHorizontalHeaderLabels(TIER_COLUMNS)
+      self.table.verticalHeader().setVisible(False)
+      self.table.horizontalHeader().setStretchLastSection(True)
+      self.table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows)
+      self.table.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.SingleSelection)
+      self.table.itemChanged.connect(lambda it: self._edited(it))
+      ## Why the tiers cannot be edited, or how they read.
+      self.note = QtWidgets.QLabel()
+      self.note.setWordWrap(True)
+      layout = QtWidgets.QVBoxLayout(self)
+      layout.addWidget(QtWidgets.QLabel("Spawn-rarity tiers, most common first. A species' share of a table is its "
+                                        "weight over the table's (its best over the conditions its entries need; "
+                                        "the best of the area's tables by one method). Shares: 20%, 1/5, 0.2 or 0."))
+      layout.addWidget(self.table, 1)
+      layout.addLayout(_row_buttons([("Add tier...", lambda: self.add_tier(), "A tier after the last (the rarest)"),
+                                     ("Remove", lambda: self.remove_tier(), ""),
+                                     ("Up", lambda: self.move_tier(-1), "More common"),
+                                     ("Down", lambda: self.move_tier(1), "Rarer"),
+                                     ("Clear", lambda: self.clear_tiers(), "No tiers: the records have none")]))
+      layout.addWidget(self.note)
+
+   def chosen(self) -> str | None:
+      """!The chosen tier.
+      @return its name, or None
+      """
+      row = self.table.currentRow()
+      it = self.table.item(row, TIER_NAME_COLUMN) if row >= 0 else None
+      return it.data(QtCore.Qt.ItemDataRole.UserRole) if it is not None else None
+
+   def refresh(self) -> None:
+      """!Fills the table.
+      @return None
+      """
+      b = self.page.bestiary()
+      keep = self.chosen()
+      self._filling = True
+      tiers = b.tiers() if b is not None else []
+      self.table.setRowCount(len(tiers))
+      for row, t in enumerate(tiers):
+         name = _item(str(t.get("name")), editable=True)
+         name.setData(QtCore.Qt.ItemDataRole.UserRole, t.get("name"))
+         name.setBackground(QtGui.QColor(*tier_color(row)))
+         self.table.setItem(row, TIER_NAME_COLUMN, name)
+         self.table.setItem(row, TIER_MIN_COLUMN, _item(bs.format_share(t.get(bs.TIER_MIN)), editable=True))
+         if t.get("name") == keep:
+            self.table.setCurrentCell(row, TIER_NAME_COLUMN)
+      self._filling = False
+      if b is not None and b.habitat_name() is None:
+         self.note.setText("The bestiary declares no habitat function.")
+      else:
+         self.note.setText("" if tiers else "No tiers: the habitat's records carry none (Add tier...).")
+
+   def _edited(self, it: QtWidgets.QTableWidgetItem) -> None:
+      """!A cell was edited: the tier's name or its least share changes.
+      @param it  the cell
+      @return None
+      """
+      if self._filling:
+         return
+      name = self.table.item(it.row(), TIER_NAME_COLUMN).data(QtCore.Qt.ItemDataRole.UserRole)
+      if it.column() == TIER_NAME_COLUMN:
+         self.set_tier(name, new_name=it.text())
+      else:
+         self.set_tier(name, minimum=it.text())
+
+   def set_tier(self, name: str, new_name: str | None = None, minimum: str | None = None) -> bool:
+      """!Renames a tier or changes its least share.
+      @param name      the tier
+      @param new_name  its new name, or None
+      @param minimum   its new least share as text, or None
+      @return True when it went through
+      """
+      def run(b: bs.Bestiary) -> None:
+         """!The change."""
+         bs.set_tier(b, name, new_name, bs.parse_share(minimum) if minimum is not None else None)
+      ok = self.page.run_change(f"Tier {name}", run)
+      if not ok:
+         self.refresh()   # back to the data
+      return ok
+
+   def add_tier(self, name: str | None = None, minimum: str | None = None) -> bool:
+      """!Adds a tier after the last.
+      @param name     its name, or None to ask
+      @param minimum  its least share as text, or None to ask
+      @return True when it went through
+      """
+      name = name or _ask(self, "Add tier", "Tier name:")
+      if name is None:
+         return False
+      minimum = minimum or _ask(self, "Add tier", f"Least share of a table for {name} (20%, 1/5, 0.2 or 0):", "0")
+      if minimum is None:
+         return False
+      return self.page.run_change(f"Add tier {name}", lambda b: bs.add_tier(b, name, bs.parse_share(minimum)))
+
+   def remove_tier(self) -> bool:
+      """!Removes the chosen tier.
+      @return True when it went through
+      """
+      name = self.chosen()
+      if name is None:
+         return self.page.why("Remove tier", "tier")
+      return self.page.run_change(f"Remove tier {name}", lambda b: bs.remove_tier(b, name))
+
+   def move_tier(self, delta: int) -> bool:
+      """!Moves the chosen tier.
+      @param delta  -1 up (more common), 1 down
+      @return True when it went through
+      """
+      name = self.chosen()
+      if name is None:
+         return self.page.why("Move tier", "tier")
+      return self.page.run_change("Move tier", lambda b: bs.move_tier(b, name, delta))
+
+   def clear_tiers(self) -> bool:
+      """!Takes every tier away.
+      @return True when it went through
+      """
+      return self.page.run_change("Clear tiers", lambda b: bs.clear_tiers(b))
+
+
+class RevealTab(QtWidgets.QWidget):
+   """!The reveal rules: which parameters and functions an entry shows, once seen, once caught or once a save counter
+   reaches a value; a parameter no rule names always shows. A preview lists what an entry in a state shows."""
+
+   def __init__(self, page: BestiaryPanel) -> None:
+      """!Builds the tab.
+      @param page  the Bestiary panel
+      """
+      super().__init__()
+      ## The Bestiary panel.
+      self.page = page
+      ## True while the widgets are filled.
+      self._filling = False
+      ## The rule to choose at the next refresh (one just added or moved), or None.
+      self._want = None
+      ## One row per rule: what it shows and when.
+      self.rules = QtWidgets.QTableWidget(0, len(RULE_COLUMNS))
+      self.rules.setHorizontalHeaderLabels(RULE_COLUMNS)
+      self.rules.verticalHeader().setVisible(False)
+      self.rules.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
+      self.rules.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows)
+      self.rules.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.SingleSelection)
+      self.rules.horizontalHeader().setStretchLastSection(True)
+      self.rules.currentCellChanged.connect(lambda *_a: self._rule_chosen())
+      ## Declares the reveal function when the bestiary has none.
+      self.add_fn_button = button("Add reveal function", lambda: self.add_reveal(),
+                                  "Which parameters an entry shows by its dex state and counters")
+      left = QtWidgets.QVBoxLayout()
+      left.addWidget(QtWidgets.QLabel("Rules (one naming a parameter shows it when its condition holds; rules naming "
+                                      "the same one are alternatives)"))
+      left.addWidget(self.rules, 1)
+      left.addLayout(_row_buttons([("Add rule", lambda: self.add_rule(), "Shows the checked parameters once seen"),
+                                   ("Remove", lambda: self.remove_rule(), ""),
+                                   ("Up", lambda: self.move_rule(-1), ""), ("Down", lambda: self.move_rule(1), "")]))
+      left.addWidget(self.add_fn_button)
+      ## The chosen rule's parameters and functions (checked: it shows them).
+      self.subjects = QtWidgets.QListWidget()
+      ## The chosen rule's condition ("seen", "caught", "COUNTER>=N", joined with ",").
+      self.when = QtWidgets.QLineEdit()
+      self.when.setPlaceholderText("seen | caught | COUNTER>=N, joined with ',' (all must hold)")
+      ## The counters a condition may read.
+      self.counter_note = QtWidgets.QLabel()
+      self.counter_note.setWordWrap(True)
+      ## The preview's dex state.
+      self.state = QtWidgets.QComboBox()
+      self.state.addItems(list(bs.DEX_STATES))
+      self.state.currentIndexChanged.connect(lambda _i: self._fill_preview())
+      ## The preview's counter values ("met=2, defeated=3").
+      self.counter_values = QtWidgets.QLineEdit()
+      self.counter_values.setPlaceholderText("COUNTER=N, ...")
+      self.counter_values.editingFinished.connect(lambda: self._fill_preview())
+      ## What an entry in the preview's state shows and hides.
+      self.preview = QtWidgets.QLabel()
+      self.preview.setWordWrap(True)
+      ## Why there is nothing to edit.
+      self.note = QtWidgets.QLabel()
+      self.note.setWordWrap(True)
+      form = QtWidgets.QFormLayout()
+      form.addRow("When", self.when)
+      right = QtWidgets.QVBoxLayout()
+      right.addWidget(QtWidgets.QLabel("The chosen rule shows"))
+      right.addWidget(self.subjects, 1)
+      right.addLayout(form)
+      right.addWidget(self.counter_note)
+      right.addLayout(_row_buttons([("Apply", lambda: self.apply(), "Store the rule's parameters and condition")]))
+      preview = QtWidgets.QFormLayout()
+      preview.addRow("Preview: an entry", self.state)
+      preview.addRow("Counters", self.counter_values)
+      right.addLayout(preview)
+      right.addWidget(self.preview)
+      right.addWidget(self.note)
+      layout = QtWidgets.QHBoxLayout(self)
+      for part, stretch in ((left, LIST_STRETCH), (right, LIST_STRETCH)):
+         box = QtWidgets.QWidget()
+         box.setLayout(part)
+         layout.addWidget(box, stretch)
+      split_box(layout)   # rules | the chosen rule and the preview
+
+   def chosen(self) -> int | None:
+      """!The chosen rule.
+      @return its index (0 first), or None
+      """
+      row = self.rules.currentRow()
+      return row if 0 <= row < self.rules.rowCount() else None
+
+   def refresh(self) -> None:
+      """!Fills the rules, the chosen one and the preview.
+      @return None
+      """
+      b = self.page.bestiary()
+      keep = self._want if self._want is not None else self.chosen()
+      self._want = None
+      self._filling = True
+      rules = b.reveal_rules() if b is not None else []
+      has = b is not None and b.reveal_function() is not None
+      self.add_fn_button.setVisible(b is not None and not has)
+      self.rules.setRowCount(len(rules))
+      for row, r in enumerate(rules):
+         self.rules.setItem(row, 0, _item(str(row + 1)))
+         self.rules.setItem(row, RULE_SHOWS_COLUMN, _item(", ".join(map(str, r.get(bs.RULE_PARAMS) or []))))
+         self.rules.setItem(row, RULE_WHEN_COLUMN, _item(bs.format_when(r.get(bs.RULE_WHEN))))
+      if rules:
+         self.rules.setCurrentCell(min(keep, len(rules) - 1) if keep is not None else 0, 0)
+      self._filling = False
+      counters = b.counters() if b is not None else []
+      self.counter_note.setText("Counters (save numbers): " + (", ".join(map(str, counters)) or "none declared"))
+      self.note.setText("" if has or b is None else
+                        "The bestiary declares no reveal function: every parameter shows (Add reveal function).")
+      self._fill_rule()
+      self._fill_preview()
+
+   def _rule_chosen(self) -> None:
+      """!Another rule was chosen: its form, and no rule waits to be chosen at the next refresh.
+      @return None
+      """
+      if not self._filling:
+         self._want = None
+      self._fill_rule()
+
+   def _fill_rule(self) -> None:
+      """!Shows the chosen rule's parameters and condition.
+      @return None
+      """
+      if self._filling:
+         return
+      b = self.page.bestiary()
+      k = self.chosen()
+      rules = b.reveal_rules() if b is not None else []
+      rule = rules[k] if k is not None and k < len(rules) else {}
+      named = set(rule.get(bs.RULE_PARAMS) or [])
+      self.subjects.clear()
+      for n in b.subjects() if b is not None else []:
+         it = QtWidgets.QListWidgetItem(str(n))
+         it.setFlags(it.flags() | QtCore.Qt.ItemFlag.ItemIsUserCheckable)
+         it.setCheckState(QtCore.Qt.CheckState.Checked if n in named else QtCore.Qt.CheckState.Unchecked)
+         it.setData(QtCore.Qt.ItemDataRole.UserRole, n)
+         self.subjects.addItem(it)
+      self.when.setText(bs.format_when(rule.get(bs.RULE_WHEN)) if rule else "")
+
+   def _fill_preview(self) -> None:
+      """!Lists what an entry in the preview's state shows.
+      @return None
+      """
+      b = self.page.bestiary()
+      if b is None:
+         self.preview.setText("")
+         return
+      try:
+         shown = b.reveal_preview(self.state.currentText(), self.counter_values_now())
+      except DocumentError as e:
+         self.preview.setText(str(e))
+         return
+      self.preview.setText(f"Shows: {', '.join(n for n, on in shown if on) or '-'}\n"
+                           f"Hides: {', '.join(n for n, on in shown if not on) or '-'}")
+
+   def counter_values_now(self) -> dict[str, int]:
+      """!The preview's counter values.
+      @return {counter: value}
+      """
+      out: dict[str, int] = {}
+      for part in bs.split_names(self.counter_values.text()):
+         name, _, n = part.partition("=")
+         try:
+            out[name.strip()] = int(n.strip(), 0)
+         except ValueError:
+            raise DocumentError(f"{part!r}: COUNTER=N with a whole number") from None
+      return out
+
+   def checked(self) -> list[str]:
+      """!The parameters and functions checked for the chosen rule.
+      @return names
+      """
+      return [self.subjects.item(i).data(QtCore.Qt.ItemDataRole.UserRole) for i in range(self.subjects.count())
+              if self.subjects.item(i).checkState() == QtCore.Qt.CheckState.Checked]
+
+   def apply(self) -> bool:
+      """!Stores the chosen rule's checked parameters and its condition.
+      @return True when it went through
+      """
+      k = self.chosen()
+      if k is None:
+         return self.page.why("Reveal rule", "rule")
+      try:
+         when = bs.parse_when(self.when.text())
+      except DocumentError as e:
+         self.page.host.show_status(f"Reveal rule: {e}")
+         return False
+      params = self.checked()
+      return self.page.run_change("Reveal rule", lambda b: bs.set_rule(b, k, params, when))
+
+   def add_rule(self, params: list[str] | None = None, when: str = bs.WHEN_WORDS[0]) -> bool:
+      """!Adds a rule after the last.
+      @param params  what it shows, or None: the checked parameters, else the first one
+      @param when    its condition as text
+      @return True when it went through
+      """
+      b = self.page.bestiary()
+      if b is None or b.reveal_function() is None:
+         return self.page.why("Add rule")
+      shows = params if params is not None else (self.checked() or b.subjects()[:1])
+      try:
+         cond = bs.parse_when(when)
+      except DocumentError as e:
+         self.page.host.show_status(f"Add rule: {e}")
+         return False
+      added: list[int] = []
+      ok = self.page.run_change("Add reveal rule", lambda b: added.append(bs.add_rule(b, shows, cond)))
+      self._choose_later(added)
+      return ok
+
+   def remove_rule(self) -> bool:
+      """!Removes the chosen rule.
+      @return True when it went through
+      """
+      k = self.chosen()
+      if k is None:
+         return self.page.why("Remove rule", "rule")
+      return self.page.run_change("Remove reveal rule", lambda b: bs.remove_rule(b, k))
+
+   def move_rule(self, delta: int) -> bool:
+      """!Moves the chosen rule.
+      @param delta  -1 up, 1 down
+      @return True when it went through
+      """
+      k = self.chosen()
+      if k is None:
+         return self.page.why("Move rule", "rule")
+      moved: list[int] = []
+      ok = self.page.run_change("Move reveal rule", lambda b: moved.append(bs.move_rule(b, k, delta)))
+      self._choose_later(moved)
+      return ok
+
+   def _choose_later(self, rows: list[int]) -> None:
+      """!Chooses a rule a change just placed, now and at the refresh that follows the change.
+      @param rows  [its index], or [] when the change did not go through
+      @return None
+      """
+      if not rows:
+         return
+      if rows[0] < self.rules.rowCount():
+         self.rules.setCurrentCell(rows[0], 0)
+      self._want = rows[0]   # after the choice above: the user's next choice forgets it
+
+   def add_reveal(self) -> bool:
+      """!Declares the reveal function (no rules: every parameter shows).
+      @return True when it went through
+      """
+      return self.page.run_change("Add reveal function",
+                                  lambda b: bs.add_function(b, bs.DEFAULT_REVEAL_NAME, bs.REVEAL_KIND))
 
 
 class BestiaryPanel(EditorPanel):
@@ -1264,6 +1926,10 @@ class BestiaryPanel(EditorPanel):
       top = QtWidgets.QHBoxLayout()
       top.addWidget(self.heading, 1)
       top.addWidget(self.habitat_button)
+      ## Declares the held items function when the bestiary has none.
+      self.held_button = button("Add held items function", lambda: self.add_held_items(),
+                                "Each entry's unowned held items, from its species in the battle data")
+      top.addWidget(self.held_button)
       top.addWidget(self.new_button)
       top.addWidget(self.import_button)
       ## The tabs.
@@ -1278,9 +1944,14 @@ class BestiaryPanel(EditorPanel):
       self.areas_tab = AreasTab(self)
       ## The Habitat tab.
       self.habitat_tab = HabitatTab(self)
+      ## The Reveal tab.
+      self.reveal_tab = RevealTab(self)
       for tab, text in ((self.entries_tab, "Entries"), (self.dexes_tab, "Dexes"), (self.params_tab, "Parameters"),
-                        (self.areas_tab, "Areas"), (self.habitat_tab, "Habitat")):
+                        (self.areas_tab, "Areas"), (self.habitat_tab, "Habitat"), (self.reveal_tab, "Reveal")):
          self.tabs.addTab(tab, text)
+      ## The Held items tab (read only: the battle data's unowned held items).
+      self.held_tab = HeldItemsTab(self)
+      self.tabs.addTab(self.held_tab, "Held items")
       ## The plugins' tabs: tab id -> widget.
       self.plugin_tabs: dict[str, QtWidgets.QWidget] = {}
       ## The compiler's message and warnings, the plugins' findings.
@@ -1449,6 +2120,7 @@ class BestiaryPanel(EditorPanel):
       self.new_button.setVisible(p is not None and b is None)
       set_enabled(self.new_button, p is not None and b is None and self._game_project() is not None)
       self.habitat_button.setVisible(b is not None and b.habitat_name() is None)
+      self.held_button.setVisible(b is not None and b.held_items_name() is None)
       set_enabled(self.import_button, b is not None)
       if p is None:
          self.heading.setText("No world is open: the bestiary belongs to the game the world is in.")
@@ -1460,7 +2132,7 @@ class BestiaryPanel(EditorPanel):
                               f"{len(b.params())} parameters, {len(b.areas())} areas; species from "
                               f"{battle.name if battle else '(no battle data)'}")
       for tab in (self.entries_tab, self.dexes_tab, self.params_tab, self.areas_tab, self.habitat_tab,
-                  *self.plugin_tabs.values()):
+                  self.reveal_tab, self.held_tab, *self.plugin_tabs.values()):
          fn = getattr(tab, "refresh", None)
          if callable(fn):
             try:
@@ -1516,6 +2188,13 @@ class BestiaryPanel(EditorPanel):
       @return True when it went through
       """
       return self.run_change("Add habitat function", lambda b: bs.add_function(b, bs.DEFAULT_HABITAT_NAME))
+
+   def add_held_items(self) -> bool:
+      """!Declares the held items function.
+      @return True when it went through
+      """
+      return self.run_change("Add held items function",
+                             lambda b: bs.add_function(b, bs.DEFAULT_HELD_ITEMS_NAME, bs.HELD_ITEMS_KIND))
 
    def run_import(self, importer_id: str, source: str | None = None, options: list[str] | None = None) -> bool:
       """!Runs a plugin's importer as one undo step.

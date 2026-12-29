@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """!Smoke test of the Bestiary page's Qt layer: the bestiary editor's window on a copy of the engine's bestiary
-sandbox (every tab, the entries table's editors per kind, refusals, Undo), the Studio's World page tab, the empty
+sandbox (every tab, the entries table's editors per kind, refusals, Undo; the Habitat tab's tiers, rarity column and
+map tint, the Reveal tab's rules and preview), the Studio's World page tab, the empty
 states (no world, a game without a bestiary: New bestiary...), and the sample plugin's tab and importer (plugin API
 3). Skipped when PySide6 is missing; uses Qt's offscreen platform, so it needs no display.
 """
@@ -112,7 +113,7 @@ class QtBestiaryTests(unittest.TestCase):
       self.assertEqual([p.panel_id for p in w.panels], ["bestiary"])
       p = self.panel(w)
       self.assertEqual([p.tabs.tabText(i) for i in range(p.tabs.count())],
-                       ["Entries", "Dexes", "Parameters", "Areas", "Habitat"])
+                       ["Entries", "Dexes", "Parameters", "Areas", "Habitat", "Reveal", "Held items"])
       self.assertIn("bestiary.json: 8 entries, 2 dexes, 8 parameters, 4 areas", p.heading.text())
       self.assertEqual(p.problems.text(), "The bestiary compiles.")
       t = p.entries_tab.table
@@ -268,13 +269,107 @@ class QtBestiaryTests(unittest.TestCase):
       self.assertEqual(h.table.item(rows["pond"], 3).text(), "")
       self.assertTrue(h.set_override("pond", 0))
       self.settle()
-      self.assertIn("pond (lure; requires rain)", h.result.text())
+      self.assertIn("pond (lure: rare; requires rain)", h.result.text())
       self.assertTrue(h.set_hidden(True))
       self.settle()
       self.assertTrue(h.hidden.isChecked())
       self.assertIn("Habitat: hidden", h.result.text())
       w.save_all()
       self.assertEqual(self.saved()["values"]["voltmink"]["habitat"], {"hidden": True})
+
+   def test_tiers_map_and_reveal(self) -> None:
+      """!The Habitat tab's rarity column, tiers box and map tint; the Reveal tab's rules and preview.
+      @return None
+      """
+      w = self.window(self.world)
+      p = self.panel(w)
+      b = p.bestiary()
+      p.tabs.setCurrentWidget(p.habitat_tab)
+      h = p.habitat_tab
+      h.choose("duskowl")
+      self.settle()
+      rows = {h.table.item(r, 0).text(): r for r in range(h.table.rowCount())}
+      self.assertEqual(h.table.item(rows["cave"], 4).text(), "walk: uncommon 50%")
+      self.assertEqual(h.table.item(rows["meadow"], 4).text(), "walk: common 100%")
+
+      # the map: duskowl's maps tinted by its tiers, the others dimmed; pictures drawn on demand
+      h.views.setCurrentIndex(1)
+      self.settle()
+      m = h.map
+      self.assertEqual(m.count(), len(b.map_names()))
+      self.assertEqual(m.tint_of("cave"), (True, 1))
+      self.assertEqual(m.tint_of("meadow_east"), (True, 0))
+      self.assertEqual(m.tint_of("pond"), (False, None))
+      m.drain()   # what the view has not drawn yet (its timer may have drawn them all while the test settled)
+      self.assertIsNotNone(m.picture("cave"))
+      first = m.picture("cave")
+      h.choose("glimmet")   # an added area (no maps): nothing tinted
+      self.settle()
+      m.drain()
+      self.assertIs(m.picture("cave"), first)   # kept: its compiled map did not change
+      self.assertFalse(any(m.tint_of(n)[0] for n in b.map_names()))
+      self.assertIn("uncommon", h.legend.text())
+      self.assertTrue(m.verticalScrollBar().isEnabled())   # the map scrolls
+
+      # tiers: edited in place, added, refused when out of order, moved
+      h.views.setCurrentIndex(2)
+      t = h.tiers
+      self.assertEqual(t.table.rowCount(), 3)
+      self.assertTrue(t.set_tier("uncommon", minimum="25%"))
+      self.settle()
+      self.assertEqual(b.tiers()[1], {"name": "uncommon", "min": "25%"})
+      self.assertFalse(t.add_tier("mythic", "50%"))   # above the rare tier's min: refused
+      self.assertIn("min must be below", w.statusBar().currentMessage())
+      self.assertTrue(t.set_tier("rare", minimum="5%"))
+      self.assertTrue(t.add_tier("mythic", "0"))
+      self.settle()
+      self.assertFalse(t.add_tier("never", "0"))
+      t.table.setCurrentCell(3, 0)
+      self.assertTrue(t.remove_tier())
+      self.settle()
+      self.assertEqual([x["name"] for x in b.tiers()], ["common", "uncommon", "rare"])
+      h.choose("voltmink")
+      self.settle()
+      self.assertEqual(h.map.tint_of("meadow_west"), (True, 1))   # 2/7 is past 25% now: uncommon
+      w.save_all()
+      self.assertEqual(self.saved()["functions"][0]["tiers"][1]["min"], "25%")
+
+      # reveal: rules, a rule's subjects and condition, the preview
+      p.tabs.setCurrentWidget(p.reveal_tab)
+      self.settle()
+      r = p.reveal_tab
+      self.assertEqual(r.rules.rowCount(), 3)
+      self.assertEqual(r.rules.item(2, 2).text(), "caught, met>=2")
+      self.assertFalse(r.add_fn_button.isVisibleTo(r))
+      r.state.setCurrentText("seen")
+      self.settle()
+      self.assertIn("Shows: category, met, habitat", r.preview.text())
+      r.rules.setCurrentCell(0, 0)
+      self.settle()
+      checked = r.checked()
+      self.assertEqual(checked, ["category", "habitat"])
+      r.when.setText("caught")
+      self.assertTrue(r.apply())
+      self.settle()
+      self.assertEqual(b.reveal_rules()[0], {"params": ["category", "habitat"], "when": "caught"})
+      self.assertIn("Hides: category", r.preview.text())
+      r.when.setText("heard")
+      self.assertFalse(r.apply())
+      self.assertTrue(r.add_rule(["color"], "seen, met>=1"))
+      self.settle()
+      self.assertEqual(b.reveal_rules()[-1]["when"], ["seen", {"param": "met", "at_least": 1}])
+      r.counter_values.setText("met=1")
+      r._fill_preview()
+      self.assertIn("color", r.preview.text().split("Hides")[0])
+      self.assertTrue(r.move_rule(-1))
+      self.settle()
+      self.assertEqual(r.chosen(), 2)
+      self.assertTrue(r.remove_rule())
+      self.settle()
+      self.assertEqual(len(b.reveal_rules()), 3)
+      w.undo()
+      self.settle()
+      self.assertEqual(len(b.reveal_rules()), 4)
 
    def test_studio_page_and_empty_states(self) -> None:
       """!The Studio's World page has the tab; without a world the panel is greyed and says why; a game without a
