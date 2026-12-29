@@ -236,8 +236,9 @@ class TextTablesPanel(EditorPanel):
          holder.setLayout(part)
          layout.addWidget(holder, stretch)
       split_box(layout)   # [RZ] tables | editor | preview: the user drags the boundaries
-      ## Commits typing as one undo step after a pause.
-      self.commit = Debounce(lambda: self._commit(), DEBOUNCE_MS, self)
+      ## Commits typing as one undo step after a pause (named so that it does not hide
+      ## EditorPanel.commit()).
+      self.typing = Debounce(lambda: self._commit(), DEBOUNCE_MS, self)
       ## Re-checks the table after edits.
       self.recount = Debounce(lambda: self._count_table(), DEBOUNCE_MS, self)
 
@@ -595,7 +596,7 @@ class TextTablesPanel(EditorPanel):
       """
       if self._filling:
          return
-      self.commit.flush()
+      self.typing.flush()
       data = self.table.currentData()
       self.table_path = Path(data) if data else None
       self.key = None
@@ -617,7 +618,7 @@ class TextTablesPanel(EditorPanel):
       @param key  its key
       @return None
       """
-      self.commit.flush()
+      self.typing.flush()
       self.key = key
       self._fill_text()
 
@@ -628,7 +629,7 @@ class TextTablesPanel(EditorPanel):
       if self._filling:
          return
       self._update_fit()
-      self.commit.poke()
+      self.typing.poke()
 
    def _commit(self) -> None:
       """!Writes the typed text.
@@ -655,7 +656,7 @@ class TextTablesPanel(EditorPanel):
       if self._filling or doc is None or key is None:
          return
       mode = self.wrap.currentText()
-      self.commit.flush()
+      self.typing.flush()
       self._edit("Wrap", lambda: text_tables.set_wrap(doc, key, mode))
       self._update_fit()
 
@@ -667,7 +668,7 @@ class TextTablesPanel(EditorPanel):
       if self._filling or doc is None or key is None:
          return
       font = self.font_box.currentText()
-      self.commit.flush()
+      self.typing.flush()
       self._edit("Font", lambda: text_tables.set_text_font(doc, key, None if font == BOX_FONT else font))
       self._update_fit()
 
@@ -732,7 +733,7 @@ class TextTablesPanel(EditorPanel):
       doc = self.table_doc()
       if doc is None:
          return
-      self.commit.flush()
+      self.typing.flush()
       if key is None:
          key, ok = QtWidgets.QInputDialog.getText(self, "New text", "Key:", text="text:NEW")
          if not ok:
@@ -751,7 +752,7 @@ class TextTablesPanel(EditorPanel):
       doc, old = self.table_doc(), self.key
       if doc is None or old is None:
          return
-      self.commit.flush()
+      self.typing.flush()
       if new is None:
          new, ok = QtWidgets.QInputDialog.getText(self, "Rename text", "Key:", text=old)
          if not ok:
@@ -769,7 +770,7 @@ class TextTablesPanel(EditorPanel):
       doc, key = self.table_doc(), self.key
       if doc is None or key is None:
          return
-      self.commit.flush()
+      self.typing.flush()
       if self._edit("Remove text", lambda: text_tables.remove_text(doc, key)):
          self.key = None
          self._fill_list()
@@ -778,7 +779,13 @@ class TextTablesPanel(EditorPanel):
       """!Writes pending typing.
       @return None
       """
-      self.commit.flush()
+      self.typing.flush()
+
+   def commit(self) -> None:
+      """!Writes pending typing before the host saves or asks about unsaved changes.
+      @return None
+      """
+      self.typing.flush()
 
    # -- S4: languages ----------------------------------------------------------------------------------------------
 

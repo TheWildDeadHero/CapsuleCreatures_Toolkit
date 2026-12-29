@@ -3,6 +3,18 @@
 All notable changes to the CapsuleCreatures Toolkit. Versions are calendar
 versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
 
+## Unreleased
+
+- **Panel guards**: a panel can no longer set an attribute that hides one of
+  `EditorPanel`'s methods (`self.stop = ...` hid `stop()` and broke Save
+  all); it is refused at once with `HiddenMethodError`, naming both. A
+  plugin panel whose hooks raise (`refresh()`, `extra_documents()`, `stop()`
+  ...) is reported in the status bar and the plugin's errors, and its page
+  goes on.
+- **Text, text tables and credits editors**: their typing debouncer hid
+  `commit()`; it is `typing` now, and `commit()` writes pending typing as
+  hosts expect.
+
 ## 2026.12.28.1297
 
 - **Upgrade prompt**: a game made with an older release is offered an

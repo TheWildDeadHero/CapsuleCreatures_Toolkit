@@ -384,7 +384,7 @@ class TextPanelTests(QtBattleTestCase):
       panel.key = "text:HELLO"
       panel.refresh()
       panel.edit.setPlainText("h" + UNMAPPED + "llo")
-      panel.commit.flush()
+      panel.commit()
       self.settle()
       self.assertEqual(w.document.find("text:HELLO")["text"], "h" + UNMAPPED + "llo")
       self.assertIn(repr(UNMAPPED), panel.checks.text())

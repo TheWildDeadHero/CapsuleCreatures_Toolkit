@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING
 from PySide6 import QtWidgets
 
 from ..plugins import loader
+from .panel import guard_plugin_panel
 from .panes import fit_panel
 
 if TYPE_CHECKING:
@@ -104,6 +105,7 @@ class PluginTabs:
          except Exception as e:   # a broken plugin panel must not stop the page
             self.registry.errors.append((spec.plugin, f"panel {pid}: {e}"))
             continue
+         guard_plugin_panel(panel, spec.plugin, self.registry.errors)   # its hooks' errors reported, not raised
          fit_panel(panel)   # [RZ] scroll bars instead of a page larger than the screen
          panel.title = spec.title   # pages that relabel their navigator (the Battle page) read the panel's title
          if self._add(panel, spec.title) is False:

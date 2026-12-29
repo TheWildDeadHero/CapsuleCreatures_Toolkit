@@ -1785,6 +1785,26 @@ a presenter, ...), the rename follows, in the same undo step, into
 The Battle page and `capsule-studio --project ... battle ...` run the game's
 hooks.
 
+### When a plugin panel goes wrong
+
+Two guards keep one panel's mistake from breaking its page:
+
+- A panel may not set an instance attribute named like one of
+  `EditorPanel`'s methods or properties (`stop`, `commit`, `refresh`,
+  `extra_documents`, `doc`, ...). `self.stop = QCheckBox("Stop")` would
+  hide `stop()`, which the page calls before it saves. It raises
+  `HiddenMethodError` at once, naming the class and the method, and the page
+  leaves the panel out with that message (the plugin-panel launcher prints
+  it). Give such widgets another name (`self.stop_box`).
+- The hooks a page calls on a plugin panel (`current_document()`,
+  `extra_documents()`, `document_replaced()`, `refresh()`,
+  `reports_changed()`, `stop()`, `commit()`, `open_file()`) are guarded:
+  when one raises, the page reports it (the status bar each time, the
+  plugin's errors and stderr once per hook) and goes on with what
+  `EditorPanel` would have returned, so Save all still saves the other
+  files. A failing `extra_documents()` means that panel's files are not
+  saved; the message says which plugin to fix.
+
 ### Plugins on their own
 
 A plugin panel does not need the Studio. The **plugin-panel** launcher

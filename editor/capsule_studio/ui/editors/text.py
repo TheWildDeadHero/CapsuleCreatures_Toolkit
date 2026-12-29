@@ -186,8 +186,9 @@ class TextPanel(EditorPanel):
          box.setLayout(part)
          layout.addWidget(box, stretch)
       split_box(layout)   # [RZ] texts | editor | preview: the user drags the boundaries
-      ## Applies typing as one undo step after a pause.
-      self.commit = Debounce(self._commit, DEBOUNCE_MS, self)
+      ## Applies typing as one undo step after a pause (named so that it does not hide
+      ## EditorPanel.commit()).
+      self.typing = Debounce(self._commit, DEBOUNCE_MS, self)
 
    def setup(self) -> tuple[Any, Any]:
       """!The code page and font texts are checked and previewed with (read again when the page file changes).
@@ -246,7 +247,7 @@ class TextPanel(EditorPanel):
       @param key  text key, or None
       @return None
       """
-      self.commit.flush()
+      self.typing.flush()
       self.key = key
       self.refresh()
 
@@ -257,7 +258,7 @@ class TextPanel(EditorPanel):
       if self._filling:
          return
       self._update_preview()
-      self.commit.poke()
+      self.typing.poke()
 
    def _commit(self) -> None:
       """!Writes the edited text to the document.
@@ -295,7 +296,7 @@ class TextPanel(EditorPanel):
       @return None
       """
       doc = self.doc
-      self.commit.flush()
+      self.typing.flush()
       key, ok = QtWidgets.QInputDialog.getText(self, "New text", "Key:", text="text:NEW TEXT")
       if ok and key.strip():
          done = self.host.run_edit("New text", lambda: doc.add_asset(
@@ -309,7 +310,7 @@ class TextPanel(EditorPanel):
       @return None
       """
       doc = self.doc
-      self.commit.flush()
+      self.typing.flush()
       if self.key is None:
          return
       new, ok = QtWidgets.QInputDialog.getText(self, "Rename text", "Key:", text=self.key)
@@ -325,7 +326,7 @@ class TextPanel(EditorPanel):
       @return None
       """
       doc = self.doc
-      self.commit.flush()
+      self.typing.flush()
       if self.key is not None:
          key = self.key
          done = self.host.run_edit("Delete text", lambda: doc.remove_asset(key))
@@ -337,4 +338,10 @@ class TextPanel(EditorPanel):
       """!Writes pending typing.
       @return None
       """
-      self.commit.flush()
+      self.typing.flush()
+
+   def commit(self) -> None:
+      """!Writes pending typing before the host saves or asks about unsaved changes.
+      @return None
+      """
+      self.typing.flush()

@@ -129,7 +129,7 @@ class ImportedContentQtTests(unittest.TestCase):
       self.assertIn("wider than the box", tables.verdict.text())
       self.shot(w, "text_tables_fit_warning")
       tables.edit.setPlainText(text)   # back as it was: nothing to save
-      tables.commit.flush()
+      tables.commit()
       w.tabs.setCurrentWidget(fonts)
       paths = [fonts.font_combo.itemData(i) for i in range(fonts.font_combo.count())]
       fonts.font_combo.setCurrentIndex(next((i for i, p in enumerate(paths) if Path(p).name == FONT_NAME), 0))
