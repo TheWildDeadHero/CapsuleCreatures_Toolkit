@@ -99,8 +99,9 @@ class CreditsPanel(EditorPanel):
          layout.addWidget(box, stretch)
       layout.addWidget(self.view, PREVIEW_STRETCH)
       split_box(layout)   # [RZ] pages | fields | preview: the user drags the boundaries
-      ## Writes typing as one undo step after a pause.
-      self.commit = Debounce(self._commit, DEBOUNCE_MS, self)
+      ## Writes typing as one undo step after a pause (named so that it does not hide
+      ## EditorPanel.commit()).
+      self.typing = Debounce(self._commit, DEBOUNCE_MS, self)
 
    def prefix_text(self) -> str:
       """!The key prefix in use.
@@ -118,7 +119,7 @@ class CreditsPanel(EditorPanel):
       """!Re-reads the pages from the document, keeping the current page.
       @return None
       """
-      self.commit.flush()
+      self.typing.flush()
       row = max(0, self.current())
       self._loaded_prefix = self.prefix_text()
       self.pages = [list(p) for p in texts.credits_pages(self.doc, self._loaded_prefix)]
@@ -180,7 +181,7 @@ class CreditsPanel(EditorPanel):
          if item is not None:
             item.setText(f"{i + 1:02d}  {self.pages[i][0] or '(no heading)'}")
       self._update_preview()
-      self.commit.poke()
+      self.typing.poke()
 
    def _update_preview(self) -> None:
       """!Redraws the preview and checks the current page.
@@ -219,7 +220,7 @@ class CreditsPanel(EditorPanel):
       @param row    page to select
       @return None
       """
-      self.commit.flush()
+      self.typing.flush()
       self._commit(label)
       self.pages = [list(p) for p in texts.credits_pages(self.doc, self._loaded_prefix)]
       self._fill_list(row)
@@ -228,7 +229,7 @@ class CreditsPanel(EditorPanel):
       """!Adds a page after the current one.
       @return None
       """
-      self.commit.flush()
+      self.typing.flush()
       at = self.current() + 1 if self.current() >= 0 else len(self.pages)
       self.pages.insert(at, ["HEADING", "Name"])
       self._structural("Add credits page", at)
@@ -237,7 +238,7 @@ class CreditsPanel(EditorPanel):
       """!Removes the current page.
       @return None
       """
-      self.commit.flush()
+      self.typing.flush()
       i = self.current()
       if 0 <= i < len(self.pages):
          del self.pages[i]
@@ -248,7 +249,7 @@ class CreditsPanel(EditorPanel):
       @param delta  -1 up, 1 down
       @return None
       """
-      self.commit.flush()
+      self.typing.flush()
       i = self.current()
       j = i + delta
       if 0 <= i < len(self.pages) and 0 <= j < len(self.pages):
@@ -259,7 +260,7 @@ class CreditsPanel(EditorPanel):
       """!Replaces the pages from a text file.
       @return None
       """
-      self.commit.flush()
+      self.typing.flush()
       path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Import credits", "", "Text (*.txt);;All files (*)")
       if not path:
          return
@@ -277,7 +278,7 @@ class CreditsPanel(EditorPanel):
       """!Writes the pages to a text file.
       @return None
       """
-      self.commit.flush()
+      self.typing.flush()
       path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Export credits", "credits.txt", "Text (*.txt)")
       if path:
          try:
@@ -292,4 +293,10 @@ class CreditsPanel(EditorPanel):
       """!Writes pending typing.
       @return None
       """
-      self.commit.flush()
+      self.typing.flush()
+
+   def commit(self) -> None:
+      """!Writes pending typing before the host saves or asks about unsaved changes.
+      @return None
+      """
+      self.typing.flush()

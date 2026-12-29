@@ -43,7 +43,7 @@ from .editors.tileset import TilesetPanel
 from .editors.world_doors import WorldDoorsPanel
 from .editors.world_interactions import InteractionsPanel
 from . import background, profiler
-from .panel import EditorPanel
+from .panel import EditorPanel, guard_plugin_panel
 from .panes import fit_panel
 from .widgets import START_TITLE_EXTRA_POINTS, STATUS_MS, StartPage, button, file_toolbar, remember_file, \
    report_failure
@@ -244,6 +244,7 @@ class WorldWindow(QtWidgets.QMainWindow):
          except Exception as e:   # a broken extension panel must not stop the editor
             self.extensions.errors.append((spec.plugin, f"panel {pid}: {e}"))
             continue
+         guard_plugin_panel(panel, spec.plugin, self.extensions.errors)   # its hooks' errors reported, not raised
          fit_panel(panel)
          self._ext_panels[pid] = panel
          self.panels.append(panel)

@@ -289,7 +289,8 @@ class QtPluginPagesTests(unittest.TestCase):
       # the panel's current document (the file it opened itself) is one the window saves
       from capsule_studio.core.document import Document
       own = Document({"schema": "capsule.bestiary/1", "entries": []}, self.root / "own.json", "capsule.bestiary/1")
-      w.panels[0].current_document = lambda: own
+      # past EditorPanel's attribute guard (a test stand-in for the panel's own method)
+      QtWidgets.QWidget.__setattr__(w.panels[0], "current_document", lambda: own)
       self.assertIn(own, w.documents())
       w.close()
 

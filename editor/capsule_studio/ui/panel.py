@@ -38,12 +38,24 @@ itself with widgets.set_enabled(self, False), which keeps its scroll bars.
 [S2] A panel that edits files besides the host's Document (the text tables
 and fonts an asset manifest names) lists them in extra_documents(); the
 scene editor saves them with its manifest and counts them as unsaved changes.
+
+Two guards keep one panel's mistake from breaking its host:
+  - a panel may not set an instance attribute named like one of
+    EditorPanel's methods (self.stop = QCheckBox() would hide stop(), which
+    the host calls before saving): it raises HiddenMethodError at once, so
+    the host refuses the panel with a message naming it;
+  - a plugin panel's host hooks (HOST_HOOKS) are guarded by
+    guard_plugin_panel(): an exception in one is reported (status bar, the
+    registry's errors, stderr) and the hook gives EditorPanel's default,
+    instead of stopping the page or a save.
 """
 from __future__ import annotations
 
+import functools
+import sys
 from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from PySide6 import QtWidgets
 
@@ -87,6 +99,10 @@ class PanelHost(Protocol):
       """
 
 
+class HiddenMethodError(TypeError):
+   """!A panel set an instance attribute named like one of EditorPanel's methods (it would hide the method)."""
+
+
 class EditorPanel(QtWidgets.QWidget):
    """!Base class of every editor panel."""
 
@@ -104,6 +120,18 @@ class EditorPanel(QtWidgets.QWidget):
       ## The PanelHost this panel belongs to.
       self.host = host
       install_wheel_guard()   # the wheel scrolls the panel's pages over its fields (widgets.WheelGuard)
+
+   def __setattr__(self, name: str, value: Any) -> None:
+      """!Refuses an instance attribute that would hide one of EditorPanel's methods (protected_names()).
+      @param name   the attribute
+      @param value  its value
+      @return None
+      @throws HiddenMethodError naming the panel class and the method
+      """
+      if name in protected_names():
+         raise HiddenMethodError(f"{type(self).__name__} sets self.{name}, which would hide EditorPanel.{name}() "
+                                 f"(the host calls it); give the attribute another name")
+      super().__setattr__(name, value)
 
    def host_project(self) -> Project | None:
       """!The host's world Project, for world panels.
@@ -184,6 +212,58 @@ class EditorPanel(QtWidgets.QWidget):
       @return True when it opened (the panel reports a failure itself, in the host's status bar)
       """
       return False
+
+
+## The panel methods hosts call (ui/*_shell.py, plugin_tabs.py, panel_window.py): guarded on plugin panels.
+HOST_HOOKS = ("current_document", "extra_documents", "document_replaced", "refresh", "reports_changed", "stop",
+              "commit", "open_file")
+
+
+@functools.cache
+def protected_names() -> frozenset[str]:
+   """!The names a panel may not set as instance attributes: EditorPanel's own methods and properties.
+   @return the names
+   """
+   return frozenset(n for n, v in vars(EditorPanel).items()
+                    if not n.startswith("_") and (callable(v) or isinstance(v, property)))
+
+
+def guard_plugin_panel(panel: EditorPanel, plugin: str, errors: list[tuple[str, str]] | None = None) -> None:
+   """!Guards a plugin panel's host hooks: an exception in one is reported once (the registry's errors, stderr) and
+   in the status bar each time, and the hook gives EditorPanel's default result, so the page and its saves go on.
+   @param panel   the plugin panel
+   @param plugin  its plugin's id (named in the reports)
+   @param errors  the registry's errors list (plugin, message), or None
+   @return None
+   """
+   reported: set[str] = set()
+
+   def guarded(name: str, method: Callable[..., Any]) -> Callable[..., Any]:
+      """!One hook, guarded.
+      @param name    the hook
+      @param method  the panel's bound method
+      @return the guarded method
+      """
+      @functools.wraps(method)
+      def call(*args: Any, **kwargs: Any) -> Any:
+         try:
+            return method(*args, **kwargs)
+         except Exception as e:   # a plugin's bug: reported, the host goes on with the default
+            message = f"panel {getattr(panel, 'title', type(panel).__name__)}: {name}() failed: {type(e).__name__}: {e}"
+            if name not in reported:
+               reported.add(name)
+               if errors is not None:
+                  errors.append((plugin, message))
+               print(f"capsule-studio: plugin {plugin}: {message}", file=sys.stderr)
+            show = getattr(panel.host, "show_status", None)
+            if callable(show):
+               show(f"Plugin {plugin}: {message}")
+            return getattr(EditorPanel, name)(panel, *args, **kwargs)
+      return call
+
+   for name in HOST_HOOKS:
+      # Set past EditorPanel.__setattr__: the guarded hook is the panel's own method, wrapped.
+      QtWidgets.QWidget.__setattr__(panel, name, guarded(name, getattr(panel, name)))
 
 
 def report_for(host: PanelHost, key: str | None) -> AssetReport | None:

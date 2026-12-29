@@ -24,6 +24,7 @@ from PySide6 import QtGui, QtWidgets
 from ..core import project as project_core
 from ..core.document import Document, DocumentError
 from ..core.workspace import Workspace
+from .panel import guard_plugin_panel
 from .panes import fit_panel
 from .widgets import STATUS_MS, report_failure
 
@@ -68,6 +69,7 @@ class PanelWindow(QtWidgets.QMainWindow):
          panel = spec.factory(self)
       except Exception as e:   # a broken plugin panel: say so instead of a crash
          raise DocumentError(f"panel {spec.panel_id} ({spec.plugin}): {type(e).__name__}: {e}") from e
+      guard_plugin_panel(panel, spec.plugin, registry.errors)   # its hooks' errors reported, not raised
       panel.title = spec.title
       fit_panel(panel)
       ## The hosted panel (a list, as every host has).
