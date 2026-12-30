@@ -14,13 +14,15 @@ The list shows each method; the tabs edit the selected one:
   group a pair gives (empty: none).
 - Rules: the ordered result rules (recipe, table with its pick, expression; none matching: refused), each with an
   optional `when` and an optional chance (how many times in how many it counts; the next rules come otherwise).
+  Results says what several matches do: the first gives the result, or every one is offered and the player, a draw by
+  each rule's weight or the highest weight picks; a table's pick may then give every member.
 - Moves: who picks the result's moves (ordered, random, the player), how many, and the move sources (C9: each
   source's From, the one slot role it reads, and whether the chosen moves are pushed after the result's own).
 - Messages: the battle message at each moment (unfit, refused, combined, no room ...).
 Below the tabs: a preview of what the method gives (the engine's Python mirror, no random parts) for typed species
-and levels or for a test save's boxed creatures (an item slot's input: the item and how many the bag holds). Add /
-Remove / Rename / Up / Down edit the list (a method the effect logic or the scripts name is not removed; a rename
-follows both). Every choice list is the engine's (core.structure.combination).
+and levels or for a test save's boxed creatures (an item slot's input: the item and how many the bag holds); it lists
+every result a method offers. Add / Remove / Rename / Up / Down edit the list (a method the effect logic or the scripts
+name is not removed; a rename follows both). Every choice list is the engine's (core.structure.combination).
 """
 from __future__ import annotations
 
@@ -42,8 +44,9 @@ if TYPE_CHECKING:
 ## What the page says above the list.
 NOTE = ("A combination method makes one creature out of others, items from the bag, or both: a script runs it "
         "(`combine open NAME`), the player picks the inputs, each slot's requirement must hold, then the first result "
-        "rule that matches names the result (none: refused). Its level, its moves and what the inputs leave it (the "
-        "`on combine` logic: inherit ...) follow; consumed inputs go once it is placed.")
+        "rule that matches names the result (none: refused; or one is picked among all that match). Its level, its "
+        "moves and what the inputs leave it (the `on combine` logic: inherit ...) follow; consumed inputs go once it "
+        "is placed.")
 ## Starting width of the method list, pixels.
 LIST_WIDTH = 180
 ## What a preview input shows when it is empty.
@@ -276,6 +279,12 @@ class CombinationPanel(BattlePanel):
       @return the tab
       """
       w = QtWidgets.QWidget()
+      ## Who picks when several rules match.
+      self.result_chooser = QtWidgets.QComboBox()
+      self.result_chooser.setToolTip("first: the first rule that matches gives the result; player: a menu of every "
+                                     "match; random: a draw by weight; best: the highest weight")
+      self.result_chooser.activated.connect(
+         lambda _i: self._set(lambda d, n: cb_model.set_result_chooser(d, n, self.result_chooser.currentText())))
       ## The rules, in order.
       self.rules = QtWidgets.QListWidget()
       self.rules.currentRowChanged.connect(lambda _r: None if self._filling else self._fill_rule())
@@ -287,6 +296,11 @@ class CombinationPanel(BattlePanel):
       self.rule_out_of = QtWidgets.QSpinBox()
       self.rule_out_of.setRange(1, cb_model.out_of_limits()[1])
       self.rule_out_of.editingFinished.connect(lambda: self.apply_chance())
+      ## The selected rule's weight among the results offered.
+      self.rule_weight = self._expr_edit(f"({cb_model.DEFAULT_WEIGHT}) e.g. 3, result.level",
+                                         lambda t: self.apply_weight(t))
+      self.rule_weight.setToolTip("How much the rule counts when a draw or the highest weight picks "
+                                  "(0: it is left out)")
       ## The selected table rule's pick: which members.
       self.pick_where = self._expr_edit("(any member)", lambda _t: self.apply_pick())
       ## The pick's order.
@@ -301,6 +315,7 @@ class CombinationPanel(BattlePanel):
       form.addRow("When", self.rule_when)
       form.addRow("Chance", self.rule_chance)
       form.addRow("Out of", self.rule_out_of)
+      form.addRow("Weight", self.rule_weight)
       form.addRow("Pick where", self.pick_where)
       form.addRow("Pick order", self.pick_order)
       form.addRow("Pick", self.pick_choose)
@@ -314,7 +329,10 @@ class CombinationPanel(BattlePanel):
       row.addWidget(button("Up", lambda: self.move_rule(-1)))
       row.addWidget(button("Down", lambda: self.move_rule(1)))
       row.addStretch(1)
+      top = QtWidgets.QFormLayout()
+      top.addRow("Results", self.result_chooser)
       lay = QtWidgets.QVBoxLayout(w)
+      lay.addLayout(top)
       lay.addWidget(self.rules, 1)
       lay.addLayout(row)
       lay.addLayout(form)
@@ -569,6 +587,7 @@ class CombinationPanel(BattlePanel):
       @param m  the method
       @return None
       """
+      set_combo(self.result_chooser, cb_model.result_choosers(), cb_model.result_chooser_of(m))
       row = self.rules.currentRow()
       self.rules.blockSignals(True)
       self.rules.clear()
@@ -580,7 +599,7 @@ class CombinationPanel(BattlePanel):
       self._fill_rule()
 
    def _fill_rule(self) -> None:
-      """!Shows the selected rule's when, chance and pick.
+      """!Shows the selected rule's when, chance, weight and pick.
       @return None
       """
       m, k = self.current(), self.rules.currentRow()
@@ -597,6 +616,9 @@ class CombinationPanel(BattlePanel):
       self.rule_out_of.blockSignals(True)
       self.rule_out_of.setValue(out_of if isinstance(out_of, int) else cb_model.out_of_limits()[0])
       self.rule_out_of.blockSignals(False)
+      offers = m is not None and cb_model.offers_results(m)
+      self.rule_weight.setEnabled(rule is not None and offers)   # only a method that offers its results takes one
+      self.rule_weight.setText(str(rule.get("weight", "")) if rule else "")
       is_table = rule is not None and cb_model.rule_kind(rule) == "table"
       p = rule.get("pick") if is_table else None
       p = {"where": p} if isinstance(p, str) else p if isinstance(p, dict) else {}
@@ -604,7 +626,7 @@ class CombinationPanel(BattlePanel):
          w.setEnabled(is_table)
       self.pick_where.setText(str(p.get("where", "")))
       self.pick_order.setText(str(p.get("order", "")))
-      set_combo(self.pick_choose, cb_model.pick_choices(), p.get("choose", cb_model.pick_choices()[0]))
+      set_combo(self.pick_choose, cb_model.pick_choices(offers), p.get("choose", cb_model.pick_choices()[0]))
       set_combo(self.pick_else, cb_model.pick_fallbacks(), p.get("else", cb_model.pick_fallbacks()[0]))
 
    def _fill_moves(self, m: dict[str, Any]) -> None:
@@ -1036,6 +1058,14 @@ class CombinationPanel(BattlePanel):
          return False
       value, out_of = self.rule_chance.text().strip(), self.rule_out_of.value()
       return self._set(lambda d, n: cb_model.set_chance(d, n, k, value, out_of), "Combination rule")
+
+   def apply_weight(self, text: str) -> bool:
+      """!States the selected rule's weight.
+      @param text  a number or an expression ("": 1)
+      @return True when it went through
+      """
+      k = self.rules.currentRow()
+      return k >= 0 and self._set(lambda d, n: cb_model.set_weight(d, n, k, text), "Combination rule")
 
    def apply_pick(self) -> bool:
       """!States the selected table rule's pick from the editors.
