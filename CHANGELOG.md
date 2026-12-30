@@ -5,6 +5,17 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
 
 ## Unreleased
 
+- **Several combination results**: Structure > Combination's **Rules** tab
+  has **Results** (first, player, random, best): the first rule that matches
+  gives the result, or every match is offered and the player, a draw by
+  weight or the highest weight picks one. Each rule has a **Weight**, and a
+  table's pick may give `every` member. The preview lists the results with
+  their fees and weights. Renames follow into weights and into the scripts'
+  `combine options NAME` and `combine option NAME`. Command line:
+  `combine set NAME result_chooser WHO`, `combine rule NAME weight K EXPR`,
+  `combine rule NAME add ... --weight EXPR`, `--choose every`. Needs the
+  engine of the same release.
+
 - **Combination ingredients**: Structure > Combination's **Slots** tab has
   **Items**, **Quantity** and **Afterwards** for each slot: a slot takes a
   creature or a quantity of an item from the bag, and says what happens to

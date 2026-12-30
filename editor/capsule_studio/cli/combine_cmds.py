@@ -8,7 +8,9 @@
     battle FILE combine rename OLD NEW                effect logic and the game's scripts follow
     battle FILE combine move NAME up|down
     battle FILE combine set NAME KEY VALUE            label | kind | delivery | afterwards | held_items | allow_eggs |
-                                                      level | odds | fee (odds / fee "": none)
+                                                      level | odds | fee (odds / fee "": none) | result_chooser
+                                                      (first: the first rule that matches; player, random or best:
+                                                      every match is offered and one is picked)
     battle FILE combine count NAME MIN [MAX]          the inputs (slots added or dropped at the end)
     battle FILE combine slot NAME K [--role R] [--requires EXPR | --no-requires] [--item ITEM,... | --record]
                                   [--quantity N] [--afterwards kept|consumed|changed|method]
@@ -19,12 +21,14 @@
     battle FILE combine table NAME add T KEY | remove T | rename T NEW | key T KEY | symmetric T on|off |
                                    cell T A B [VALUE] (no VALUE: the cell goes)
     battle FILE combine rule NAME add recipe A,B,... RESULT | add table T | add expression EXPR
-                                  [--when E] [--chance E] [--out-of N] [--where E] [--order F] [--choose C]
-                                  [--else E]
+                                  [--when E] [--chance E] [--out-of N] [--weight E] [--where E] [--order F]
+                                  [--choose C] [--else E]
     battle FILE combine rule NAME remove K | move K up|down | when K EXPR | chance K EXPR [--out-of N] |
-                                  pick K [--where ...]
+                                  weight K EXPR | pick K [--where ...]
                                                       chance: the rule counts EXPR times in N (100 without --out-of;
-                                                      "": always)
+                                                      "": always); weight: how much it counts when the method
+                                                      offers its results ("": 1; 0 leaves it out); --choose every:
+                                                      each member is offered
     battle FILE combine moves NAME [--limit N] [--chooser C] [--fill on|off] [--push on|off]
                                                       --push: the chosen moves after the result's own ones
     battle FILE combine source NAME KIND on|off|remove [--limit N] [--all] [--from ROLE]
@@ -34,8 +38,8 @@
     battle FILE combine preview NAME SPECIES[:LEVEL] | item=ITEM[:HELD] ... [--context N=V] [--save SAVE --slots S,S]
                                                       N: a context value, flag.NAME or var.NAME;
                                                       HELD: how many the bag holds (enough without it);
-                                                      "A + B -> C" without the random parts (a test save's boxed
-                                                      creatures by slot)
+                                                      "A + B -> C" without the random parts, with every result a
+                                                      method offers (--save: a test save's boxed creatures by slot)
 
 A recipe's matchers are species names, any (every input), FIELD=VALUE (a species field value), type=TYPE, item=ITEM (an
 item slot's input) or when=EXPR (a condition over that input's record, e.g. "when=level >= 10 && knows.tap"). Editing
@@ -54,7 +58,8 @@ from .main import CommandError
 ## `move` directions and their deltas.
 MOVES = {"up": -1, "down": 1}
 ## The method keys `set` writes.
-SET_KEYS = ["label", "kind", "delivery", "afterwards", "held_items", "allow_eggs", "level", "odds", "fee"]
+SET_KEYS = ["label", "kind", "delivery", "afterwards", "held_items", "allow_eggs", "level", "odds", "fee",
+            "result_chooser"]
 ## The words of on / off arguments.
 ON_OFF = {"on": True, "off": False}
 ## A preview record's separator (SPECIES:LEVEL).
@@ -133,11 +138,12 @@ def register_actions(s: argparse._SubParsersAction) -> None:
    r.set_defaults(run=cmd_table)
    r = a.add_parser("rule", help="a method's result rules")
    r.add_argument("name")
-   r.add_argument("action", choices=["add", "remove", "move", "when", "chance", "pick"])
+   r.add_argument("action", choices=["add", "remove", "move", "when", "chance", "weight", "pick"])
    r.add_argument("args", nargs="*")
    r.add_argument("--when")
    r.add_argument("--chance", help="how many times the rule counts (an expression)")
    r.add_argument("--out-of", type=int, help="in how many (100)")
+   r.add_argument("--weight", help="how much the rule counts among the results offered (a number or an expression)")
    r.add_argument("--where")
    r.add_argument("--order")
    r.add_argument("--choose", choices=combination.pick_choices())
@@ -253,7 +259,8 @@ def cmd_set(args: argparse.Namespace) -> int:
    doc, name, key, value = p.structure, args.name, args.key, args.value
    setters = {"label": combination.set_label, "kind": combination.set_kind,
               "delivery": combination.set_delivery, "afterwards": combination.set_afterwards,
-              "held_items": combination.set_held_items, "level": combination.set_level}
+              "held_items": combination.set_held_items, "level": combination.set_level,
+              "result_chooser": combination.set_result_chooser}
    with doc.edit(f"Combination {key}"):
       if key in setters:
          setters[key](doc, name, value)
@@ -379,6 +386,9 @@ def cmd_rule(args: argparse.Namespace) -> int:
             rule["when"] = args.when
          if args.chance:
             rule["chance"] = {"value": args.chance, **({} if args.out_of is None else {"out_of": args.out_of})}
+         weight = combination.parse_weight(args.weight)
+         if weight is not None:
+            rule["weight"] = weight
          combination.add_rule(doc, name, rule)
       elif args.action == "remove":
          combination.remove_rule(doc, name, int(rest[0]) if rest else -1)
@@ -394,6 +404,10 @@ def cmd_rule(args: argparse.Namespace) -> int:
          if len(rest) != RULE_INDEX_ARGS:
             raise CommandError('rule chance K EXPR [--out-of N] ("" always)')
          combination.set_chance(doc, name, int(rest[0]), rest[1], args.out_of)
+      elif args.action == "weight":
+         if len(rest) != RULE_INDEX_ARGS:
+            raise CommandError('rule weight K EXPR ("" 1)')
+         combination.set_weight(doc, name, int(rest[0]), rest[1])
       else:
          if len(rest) != 1:
             raise CommandError("rule pick K [--where E] [--order F] [--choose C] [--else E]")

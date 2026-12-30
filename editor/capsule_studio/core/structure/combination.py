@@ -11,7 +11,9 @@ The engine has no idea of breeding, fusion or synthesis: N ingredients go in (re
 one item from the bag; each slot's input kept, consumed or changed), the method's result rules (recipes, tables
 with a pick, expressions; the first that matches wins, one with a chance only that often) choose a species, the `on
 combine` effect logic builds the result (the inheritance primitives) and the engine delivers it
-(tools/battlec/combine.py is the authority: every choice list, limit and check here is its). The expressions are the
+(tools/battlec/combine.py is the authority: every choice list, limit and check here is its). A method with a
+`result_chooser` offers every rule that matches instead, and the player, a draw by the rules' `weight` or the highest
+weight picks one; a pick may then choose `every` member of its group. The expressions are the
 ruleset language over the inputs by slot role (ROLE.level, ROLE.species, ROLE.base, ROLE.type, ROLE.FIELD, ROLE.R,
 ROLE.stat.STAT, ROLE.knows.MOVE, ROLE.has_type.TYPE, ROLE.passive, a list's ROLE.R.0), the scripts' flag.NAME /
 var.NAME, the aggregates (count, level_avg, ...), the context values, the words sp.NAME / type.NAME / FIELD.VALUE, a
@@ -90,6 +92,10 @@ RECIPE_KEY, RESULT_KEY, TABLE_KEY, PICK_KEY, EXPRESSION_KEY, WHEN_KEY = ("recipe
                                                                          "expression", "when")
 ## A rule's chance ({"value": EXPR, "out_of": N}).
 CHANCE_KEY, OUT_OF_KEY = "chance", "out_of"
+## Who picks among a method's results, and a rule's weight in that.
+RESULT_CHOOSER_KEY, WEIGHT_KEY = "result_chooser", "weight"
+## The weight of a rule that states none.
+DEFAULT_WEIGHT = 1
 ## A matcher's separator as text (FIELD=VALUE, type=TYPE, when=EXPR).
 MATCH_SEP = "="
 ## The brackets that keep a comma inside one matcher's text.
@@ -132,6 +138,10 @@ DEFAULT_COUNT = 2
 CELL_LENGTH = 3
 ## Suffixes of a wide role's two inputs (battlec/growth.py WhenScope: NAME_hi / NAME_lo).
 HALF_SUFFIXES = ("_hi", "_lo")
+## The places of the weighted draw and of the highest weight in result_choosers().
+RANDOM_CHOOSER, BEST_CHOOSER = 2, 3
+## How a preview says who picks, in the order of result_choosers() after the first.
+OFFER_WORDS = ("the player picks one", "a draw picks one", "the highest weight")
 ## The record fields a preview record takes.
 SPECIES_FIELD, LEVEL_FIELD = "species", "level"
 
@@ -240,11 +250,20 @@ def rule_kinds() -> list[str]:
    return list(_bc().COMBINE_RULE_KINDS)
 
 
-def pick_choices() -> list[str]:
+def pick_choices(offers: bool = True) -> list[str]:
    """!A pick's choices (COMBINE_PICK_CHOICES).
+   @param offers  False: without `every`, which only a method takes that offers its results
    @return names
    """
-   return list(_bc().COMBINE_PICK_CHOICES)
+   bc = _bc()
+   return [c for c in bc.COMBINE_PICK_CHOICES if offers or c != bc.COMBINE_EVERY]
+
+
+def result_choosers() -> list[str]:
+   """!Who picks among the results a method gives (COMBINE_RESULT_CHOOSERS; the first: nobody, the first match).
+   @return names
+   """
+   return list(_bc().COMBINE_RESULT_CHOOSERS)
 
 
 def pick_fallbacks() -> list[str]:
@@ -279,7 +298,7 @@ def limits(platform: str | None = None) -> dict[str, int]:
    """!The engine's limits (COMBINE_MAX_*; the inputs per platform: build_settings max_combine_inputs).
    @param platform  a platform name, or None (the strictest, the GBA's)
    @return {"methods", "rules", "tables", "cells", "sources", "candidates", "label", "inputs", "min_inputs",
-           "combine_moves"}
+           "combine_moves", "options", "weight"}
    """
    bc = _bc()
    inputs = engine.tool("build_settings").platform_limits(platform)["max_combine_inputs"]
@@ -287,7 +306,8 @@ def limits(platform: str | None = None) -> dict[str, int]:
            "tables": int(bc.COMBINE_MAX_TABLES), "cells": int(bc.COMBINE_MAX_CELLS),
            "sources": int(bc.COMBINE_MAX_SOURCES), "candidates": int(bc.COMBINE_MAX_CANDIDATES),
            "label": int(bc.COMBINE_MAX_LABEL), "inputs": int(inputs), "min_inputs": int(bc.COMBINE_MIN_INPUTS),
-           "combine_moves": int(bc.MAX_COMBINE_MOVES)}
+           "combine_moves": int(bc.MAX_COMBINE_MOVES), "options": int(bc.COMBINE_MAX_OPTIONS),
+           "weight": int(bc.COMBINE_MAX_WEIGHT)}
 
 
 def expression_words() -> dict[str, list[str]]:
@@ -444,6 +464,22 @@ def rules_of(m: Mapping[str, Any]) -> list[JsonDict]:
    return [x for x in r if isinstance(x, dict)] if isinstance(r, list) else []
 
 
+def result_chooser_of(m: Mapping[str, Any]) -> str:
+   """!Who picks among a method's results.
+   @param m  the method
+   @return one of result_choosers()
+   """
+   return str(m.get(RESULT_CHOOSER_KEY, result_choosers()[0]))
+
+
+def offers_results(m: Mapping[str, Any]) -> bool:
+   """!Whether a method offers every result rule that matches (else the first one gives the result).
+   @param m  the method
+   @return true with a chooser of its own
+   """
+   return result_chooser_of(m) != result_choosers()[0]
+
+
 def rule_kind(rule: Mapping[str, Any]) -> str:
    """!A rule's kind.
    @param rule  the rule
@@ -564,6 +600,7 @@ def rule_text(rule: Mapping[str, Any]) -> str:
    kind = rule_kind(rule)
    when = f" when {rule[WHEN_KEY]}" if isinstance(rule.get(WHEN_KEY), str) else ""
    when += f" chance {chance_text(rule)}" if chance_text(rule) else ""
+   when += f" weight {rule[WEIGHT_KEY]}" if WEIGHT_KEY in rule else ""
    if kind == RECIPE_KEY:
       parts = [m if isinstance(m, str) else ", ".join(f"{k} {v}" for k, v in m.items())
                if isinstance(m, dict) else str(m) for m in rule[RECIPE_KEY] or []]
@@ -617,6 +654,9 @@ def show_lines(doc: Document, name: str) -> list[str]:
             out.append(f"    {cell}")
    for k, r in enumerate(rules_of(m)):
       out.append(f"  rule {k}: {rule_text(r)}")
+   if RESULT_CHOOSER_KEY in m:
+      out.append(f"  results: every match, picked by {m[RESULT_CHOOSER_KEY]}" if offers_results(m) else
+                 "  results: the first match")
    out.append(f"  level {m.get(LEVEL_KEY, _bc().COMBINE_DEFAULT_LEVEL)}")
    mv = m.get(MOVES_KEY) if isinstance(m.get(MOVES_KEY), dict) else {}
    srcs = [f"{s.get(SOURCE_KIND_KEY)}" + (f" (limit {s[LIMIT_KEY]})" if s.get(LIMIT_KEY) else "") +
@@ -726,7 +766,7 @@ def script_users(doc: Document, name: str) -> list[str]:
    manifest = project.scripts_manifest() if project is not None else None
    if manifest is None:
       return []
-   kinds_ = "|".join(engine.tool("script_compiler").COMBINE_KINDS)
+   kinds_ = "|".join(engine.tool("script_compiler").COMBINE_WORDS)
    pattern = re.compile(rf"\b{SCRIPT_WORD}\s+({kinds_})\s+{re.escape(name)}\b")
    out = []
    for path in sorted(manifest.parent.rglob("*.cscript")):
@@ -793,7 +833,7 @@ def follow_scripts(doc: Document, old: str, new: str) -> list[str]:
    from .. import scripts
    project = logic.project_of(doc)
    manifest = project.scripts_manifest() if project is not None else None
-   kinds_ = list(engine.tool("script_compiler").COMBINE_KINDS)
+   kinds_ = list(engine.tool("script_compiler").COMBINE_WORDS)
    return [f"scripts: {p}" for p in scripts.follow_rename(manifest, SCRIPT_WORD, kinds_, old, new, [])]
 
 
@@ -903,6 +943,17 @@ def set_held_items(doc: Document, name: str, where: str) -> None:
    @return None
    """
    _set(doc, name, HELD_ITEMS_KEY, _choice(where, held_items_choices(), "held items"), held_items_choices()[0])
+
+
+def set_result_chooser(doc: Document, name: str, who: str) -> None:
+   """!Sets who picks among the results (the first of result_choosers(): the first match gives the result; refused
+   while a rule has a weight or picks every member, which only the others take).
+   @param doc   any manifest Document of the battle
+   @param name  method name
+   @param who   one of result_choosers()
+   @return None
+   """
+   _set(doc, name, RESULT_CHOOSER_KEY, _choice(who, result_choosers(), "result chooser"), result_choosers()[0])
 
 
 def set_allow_eggs(doc: Document, name: str, on: bool) -> None:
@@ -1360,7 +1411,7 @@ def _rule(m: JsonDict, k: int) -> JsonDict:
 
 def add_rule(doc: Document, name: str, rule: JsonDict, at: int | None = None) -> None:
    """!Adds a result rule (one of rule_kinds(): {"recipe": [...], "result": S}, {"table": T, "pick": ...},
-   {"expression": E}; "when" and "chance" optional).
+   {"expression": E}; "when", "chance" and "weight" optional).
    @param doc   any manifest Document of the battle
    @param name  method name
    @param rule  the rule
@@ -1417,8 +1468,9 @@ def move_rule(doc: Document, name: str, k: int, delta: int) -> None:
 
 
 def set_rule(doc: Document, name: str, k: int, **parts: Any) -> None:
-   """!Changes parts of a rule: when (None or "": none), chance ({value, out_of}; None: always), recipe (matchers),
-   result, table, pick (an expression or {where, order, choose, else}; None: none), expression.
+   """!Changes parts of a rule: when (None or "": none), chance ({value, out_of}; None: always), weight (a number or an
+   expression; None: 1), recipe (matchers), result, table, pick (an expression or {where, order, choose, else}; None:
+   none), expression.
    @param doc    any manifest Document of the battle
    @param name   method name
    @param k      its index
@@ -1427,7 +1479,7 @@ def set_rule(doc: Document, name: str, k: int, **parts: Any) -> None:
    """
    m = method(doc, name)
    r = _rule(m, k)
-   known = {WHEN_KEY, CHANCE_KEY, RECIPE_KEY, RESULT_KEY, TABLE_KEY, PICK_KEY, EXPRESSION_KEY}
+   known = {WHEN_KEY, CHANCE_KEY, WEIGHT_KEY, RECIPE_KEY, RESULT_KEY, TABLE_KEY, PICK_KEY, EXPRESSION_KEY}
    unknown = set(parts) - known
    if unknown:
       raise DocumentError(f"unknown rule part(s) {', '.join(sorted(unknown))}")
@@ -1458,6 +1510,27 @@ def set_chance(doc: Document, name: str, k: int, value: str | None, out_of: int 
    if out_of is not None and out_of != _bc().COMBINE_DEFAULT_OUT_OF:
       chance[OUT_OF_KEY] = out_of
    set_rule(doc, name, k, chance=chance)
+
+
+def parse_weight(text: str | None) -> int | str | None:
+   """!A rule's weight from text.
+   @param text  a number or an expression
+   @return the manifest's value, or None for no text or DEFAULT_WEIGHT (the key is left out)
+   """
+   value = _number_or_name(text.strip()) if text is not None and text.strip() else DEFAULT_WEIGHT
+   return None if value == DEFAULT_WEIGHT else value
+
+
+def set_weight(doc: Document, name: str, k: int, value: str | None) -> None:
+   """!Sets a rule's weight among the results a method offers.
+   @param doc    any manifest Document of the battle
+   @param name   method name
+   @param k      the rule's index
+   @param value  a number or an expression (it reads the result too: result.FIELD, result.level; 0: the result is
+                 left out), or None or "": 1
+   @return None
+   """
+   set_rule(doc, name, k, weight=parse_weight(value))
 
 
 # -- moves and messages ------------------------------------------------------------------------------------------------
@@ -1657,7 +1730,7 @@ def _expressions(m: JsonDict) -> Iterator[tuple[JsonDict, str, str]]:
    if isinstance(m.get(LEVEL_KEY), str):
       yield m, LEVEL_KEY, f"{METHODS_KEY} {name}: {LEVEL_KEY}"
    for k, r in enumerate(rules_of(m)):
-      for key in (WHEN_KEY, EXPRESSION_KEY):
+      for key in (WHEN_KEY, EXPRESSION_KEY, WEIGHT_KEY):
          if isinstance(r.get(key), str):
             yield r, key, f"{METHODS_KEY} {name}: rule {k} {key}"
       chance = r.get(CHANCE_KEY)
@@ -1979,7 +2052,8 @@ def preview(project: BattleProject, name: str, records: Sequence[Mapping[str, An
                    slot's {"item", "held" (how many the bag holds; absent: enough)}
    @param context  context value name -> value or value name
    @param game     "flag.NAME" / "var.NAME" -> value (absent: 0)
-   @return the engine's preview dict plus "moves" (the candidates) and "group_name" (a random pick's group)
+   @return the engine's preview dict plus "moves" (the candidates), "group_name" (a random pick's group; each of its
+           "options" has one too) and "chooser" (who picks among those: result_chooser_of())
    @throws DocumentError when the data does not compile or the method is unknown
    """
    compiled, error = project.compile()
@@ -1992,13 +2066,26 @@ def preview(project: BattleProject, name: str, records: Sequence[Mapping[str, An
       out["moves"] = bc.combine_move_candidates(compiled, name, out["species"], recs) if out["species"] else []
    except (bc.ManifestError, KeyError, ValueError) as e:
       raise DocumentError(str(e)) from None
-   out["group_name"] = None
-   if out.get("group") is not None and out.get("rule") is not None:
-      _i, m = bc.combine_method_of(compiled, name)
-      table = list(m["tables"].values())[m["rules"][out["rule"]]["table"]]
-      names = key_values(project.structure, table["key"])
-      out["group_name"] = names[out["group"]] if out["group"] < len(names) else str(out["group"])
+   _i, m = bc.combine_method_of(compiled, name)
+   out["chooser"] = result_chooser_of(method(project.structure, name))
+   out["options"] = [dict(option) for option in out.get("options", ())]
+   for given in (out, *out["options"]):
+      given["group_name"] = _group_name(project.structure, m, given)
    return out
+
+
+def _group_name(doc: Document, m: Mapping[str, Any], given: Mapping[str, Any]) -> str | None:
+   """!The name of a random pick's group.
+   @param doc    any manifest Document of the battle
+   @param m      the compiled method
+   @param given  a preview, or one of its options ("group", "rule")
+   @return the name, or None when no group is drawn from
+   """
+   if given.get("group") is None or given.get("rule") is None:
+      return None
+   table = list(m["tables"].values())[m["rules"][given["rule"]]["table"]]
+   names = key_values(doc, table["key"])
+   return names[given["group"]] if given["group"] < len(names) else str(given["group"])
 
 
 def is_item_input(given: Mapping[str, Any]) -> bool:
@@ -2027,11 +2114,50 @@ def item_choices(doc: Document, slot: Mapping[str, Any]) -> list[str]:
    return item_names(doc) if given == [any_word()] else given
 
 
+def _result_text(given: Mapping[str, Any]) -> str:
+   """!What a preview or one of its options gives.
+   @param given  the preview or the option
+   @return a species, or the group a random pick draws from
+   """
+   return str(given["species"]) if given["species"] is not None else f"a random member of {given.get('group_name')}"
+
+
+def option_text(option: Mapping[str, Any], p: Mapping[str, Any]) -> str:
+   """!One result a method offers.
+   @param option  one of the preview's options
+   @param p       preview()
+   @return e.g. "Owlseer (rule 0, fee 100, weight 3 of 7)"
+   """
+   parts = [f"rule {option['rule']}"]
+   if option.get("fee"):
+      parts.append(f"fee {option['fee']}")
+   if p["chooser"] == _bc().COMBINE_RESULT_CHOOSERS[RANDOM_CHOOSER]:
+      parts.append(f"weight {option[WEIGHT_KEY]} of {sum(o[WEIGHT_KEY] for o in p['options'])}")
+   elif p["chooser"] == _bc().COMBINE_RESULT_CHOOSERS[BEST_CHOOSER]:
+      parts.append(f"weight {option[WEIGHT_KEY]}")
+   if option.get("chance"):
+      parts.append("by chance")
+   return f"{_result_text(option)} ({', '.join(parts)})"
+
+
+def _offer_text(p: Mapping[str, Any]) -> str:
+   """!The results a method offers.
+   @param p  preview() of a method that offers them
+   @return "; the player picks one of 2: A (rule 0), B (rule 1)", or "" when only one can come
+   """
+   options = p["options"]
+   if len(options) <= 1 and p["species"] is not None:
+      return ""
+   who = dict(zip(result_choosers()[1:], OFFER_WORDS)).get(p["chooser"], p["chooser"])
+   return f"; {who} of {len(options)}: {', '.join(option_text(o, p) for o in options)}"
+
+
 def preview_text(p: Mapping[str, Any], records: Sequence[Mapping[str, Any]]) -> str:
    """!A preview as a line ("A + B -> C (level 6)").
    @param p        preview()
    @param records  the inputs
-   @return the text ("a chance may change it" when a rule with a chance could come first)
+   @return the text ("a chance may change it" when a rule with a chance could come first; the results in order when a
+           method offers several)
    """
    takes = [*p.get("quantities", ()), *([0] * len(records))]   # a refusal may leave the later ones out
    head = " + ".join(f"{n or 1} {r[ITEM_KEY]}" if is_item_input(r) else
@@ -2039,15 +2165,17 @@ def preview_text(p: Mapping[str, Any], records: Sequence[Mapping[str, Any]]) -> 
    if p["status"] != "ok":
       slot = f" (slot {p['slot']})" if p.get("slot") is not None else ""
       return f"{head} -> refused: {p['status']}{slot}"
-   if p["species"] is not None:
-      result = p["species"]
-   elif p.get("rule") is None:
-      result = "only by chance"
+   offers = offers_results({RESULT_CHOOSER_KEY: p["chooser"]}) if "chooser" in p else False
+   if p["species"] is None and p.get("rule") is None:
+      result = "not known yet" if offers else "only by chance"
    else:
-      result = f"a random member of {p.get('group_name')}"
+      result = _result_text(p)
    extra = f", fee {p['fee']}" if p.get("fee") else ""
    moves = f"; moves {', '.join(p['moves'])}" if p.get("moves") else ""
-   unsure = f"; by chance rule {', '.join(str(k) for k in p['chances'])} instead" if p.get("chances") else ""
+   if offers:
+      unsure = _offer_text(p)   # it names the ones that come by chance
+   else:
+      unsure = f"; by chance rule {', '.join(str(k) for k in p['chances'])} instead" if p.get("chances") else ""
    rule = f", rule {p['rule']}" if p.get("rule") is not None else ""
    return f"{head} -> {result} (level {p['level']}{rule}, odds {p['odds']}{extra}){moves}{unsure}"
 
