@@ -17,7 +17,9 @@ The list shows each method; the tabs edit the selected one:
   Results says what several matches do: the first gives the result, or every one is offered and the player, a draw by
   each rule's weight or the highest weight picks; a table's pick may then give every member.
 - Moves: who picks the result's moves (ordered, random, the player), how many, and the move sources (C9: each
-  source's From, the one slot role it reads, and whether the chosen moves are pushed after the result's own).
+  source's From, the one slot role it reads, and whether the chosen moves are pushed after the result's own). Its
+  "Other lists" are what the result inherits by choice besides its moves: any list the creatures store, each with who
+  picks, how many, the input it reads and how much of an entry carries over.
 - Messages: the battle message at each moment (unfit, refused, combined, no room ...).
 Below the tabs: a preview of what the method gives (the engine's Python mirror, no random parts) for typed species
 and levels or for a test save's boxed creatures (an item slot's input: the item and how many the bag holds); it lists
@@ -83,6 +85,10 @@ SOURCE_ON_COLUMN, SOURCE_LIMIT_COLUMN, SOURCE_ALL_COLUMN, SOURCE_FROM_COLUMN = 0
 SOURCE_COLUMNS = 4
 ## The From column's choice for a source reading every input.
 ANY_INPUT_TEXT = "every input"
+## The pages inside the Moves tab.
+MOVES_PAGE, LISTS_PAGE = "Moves", "Other lists"
+## The amounts chooser's choice for a list of values without amounts.
+NO_AMOUNTS = "(none)"
 ## Height of the grids, pixels.
 GRID_HEIGHT = 170
 
@@ -113,6 +119,8 @@ class CombinationPanel(BattlePanel):
       self.selected = None
       ## The selected table's name, or None.
       self.table_name = None
+      ## The selected list's role, or None (it stays selected when the lists are filled again).
+      self.list_role = None
       ## The methods.
       self.list = QtWidgets.QListWidget()
       self.list.currentTextChanged.connect(lambda text: self._picked(text))
@@ -339,8 +347,87 @@ class CombinationPanel(BattlePanel):
       return w
 
    def _moves_tab(self) -> QtWidgets.QWidget:
-      """!The move chooser and the sources.
+      """!What the result inherits by choice: its moves, and any other list a creature stores.
       @return the tab
+      """
+      ## The moves' page and the other lists' one.
+      self.inherited = QtWidgets.QTabWidget()
+      self.inherited.addTab(self._moves_page(), MOVES_PAGE)
+      self.inherited.addTab(self._lists_page(), LISTS_PAGE)
+      return self.inherited
+
+   def _lists_page(self) -> QtWidgets.QWidget:
+      """!The lists besides the moves and the selected one's parts.
+      @return the page
+      """
+      w = QtWidgets.QWidget()
+      ## The lists, in the order they are chosen in.
+      self.lists = QtWidgets.QListWidget()
+      self.lists.currentRowChanged.connect(lambda _r: None if self._filling else self._list_picked())
+      ## What the role holds.
+      self.list_entries = QtWidgets.QComboBox()
+      self.list_entries.setToolTip("values: a list of values, 0 is an empty one; places: one amount per place")
+      self.list_entries.activated.connect(lambda _i: self.set_list(entries=self.list_entries.currentText()))
+      ## The role with an amount beside each value.
+      self.list_amounts = QtWidgets.QComboBox()
+      self.list_amounts.activated.connect(lambda _i: self.set_list(amounts=self._chosen(self.list_amounts, NO_AMOUNTS)))
+      ## The one input it reads.
+      self.list_from = QtWidgets.QComboBox()
+      self.list_from.activated.connect(
+         lambda _i: self.set_list(**{"from": self._chosen(self.list_from, ANY_INPUT_TEXT)}))
+      ## Who picks.
+      self.list_chooser = QtWidgets.QComboBox()
+      self.list_chooser.activated.connect(lambda _i: self.set_list(chooser=self.list_chooser.currentText()))
+      ## How many (0: as many as the role has).
+      self.list_limit = QtWidgets.QSpinBox()
+      self.list_limit.setSpecialValueText("as many as fit")
+      self.list_limit.editingFinished.connect(
+         lambda: None if self._filling else self.set_list(limit=self.list_limit.value()))
+      ## The result's own entries stay.
+      self.list_fill = QtWidgets.QCheckBox("The result's own entries stay in the room left")
+      self.list_fill.clicked.connect(lambda on: self.set_list(fill=bool(on)))
+      ## How much of an entry carries over.
+      self.list_amount = self._expr_edit("(entry.best) e.g. (entry.sum + result.level) / 2",
+                                         lambda t: self.set_list(amount=t.strip()))
+      self.list_amount.setToolTip("Reads " + ", ".join(f"entry.{part}" for part in
+                                                       cb_model.expression_words()["entry"]) +
+                                  " besides the inputs and the result; 0 or less leaves a value out")
+      ## What menus call the entries.
+      self.list_names = self._expr_edit(f"{', '.join(cb_model.list_name_words())}, or names, comma separated",
+                                        lambda t: self.set_list(names=cb_model.parse_names(t)))
+      row = QtWidgets.QHBoxLayout()
+      row.addWidget(button("Add...", lambda: self.add_list(), "Another list the creatures store"))
+      row.addWidget(button("Remove", lambda: self.remove_list(), "The result keeps its own entries"))
+      row.addWidget(button("Up", lambda: self.move_list(-1)))
+      row.addWidget(button("Down", lambda: self.move_list(1)))
+      row.addStretch(1)
+      form = QtWidgets.QFormLayout()
+      form.addRow("Holds", self.list_entries)
+      form.addRow("Amounts beside", self.list_amounts)
+      form.addRow("From", self.list_from)
+      form.addRow("Chooser", self.list_chooser)
+      form.addRow("Limit", self.list_limit)
+      form.addRow("", self.list_fill)
+      form.addRow("Amount", self.list_amount)
+      form.addRow("Names", self.list_names)
+      lay = QtWidgets.QVBoxLayout(w)
+      lay.addWidget(self.lists, 1)
+      lay.addLayout(row)
+      lay.addLayout(form)
+      return w
+
+   @staticmethod
+   def _chosen(box: QtWidgets.QComboBox, none: str) -> str | None:
+      """!A chooser's choice.
+      @param box   the combo box
+      @param none  its choice for nothing
+      @return the choice, or None
+      """
+      return None if box.currentText() == none else box.currentText()
+
+   def _moves_page(self) -> QtWidgets.QWidget:
+      """!The move chooser and the sources.
+      @return the page
       """
       w = QtWidgets.QWidget()
       ## Who picks.
@@ -501,6 +588,7 @@ class CombinationPanel(BattlePanel):
       self._fill_tables(m)
       self._fill_rules(m)
       self._fill_moves(m)
+      self._fill_lists(m)
       choices = [NO_MESSAGE, *cb_model.message_choices(doc)]
       msgs = m.get("messages") if isinstance(m.get("messages"), dict) else {}
       for moment, c in self.messages.items():
@@ -667,6 +755,63 @@ class CombinationPanel(BattlePanel):
          set_combo(role, [ANY_INPUT_TEXT, *roles], (s or {}).get("from") or ANY_INPUT_TEXT)
          role.setEnabled(s is not None)
       self.sources.blockSignals(False)
+
+   def _fill_lists(self, m: dict[str, Any]) -> None:
+      """!Fills the lists besides the moves.
+      @param m  the method
+      @return None
+      """
+      given = cb_model.lists_of(m)
+      roles = [str(x.get("role")) for x in given]
+      self.lists.blockSignals(True)
+      self.lists.clear()
+      self.lists.addItems([cb_model.list_text(x) for x in given])
+      if roles:
+         self.lists.setCurrentRow(roles.index(self.list_role) if self.list_role in roles else 0)
+      self.lists.blockSignals(False)
+      self._list_picked()
+
+   def _list_picked(self) -> None:
+      """!Another list was picked.
+      @return None
+      """
+      x = self._current_list()
+      self.list_role = str(x.get("role")) if x is not None else None
+      self._fill_list()
+
+   def _current_list(self) -> dict[str, Any] | None:
+      """!The selected list (live).
+      @return the list, or None
+      """
+      m, k = self.current(), self.lists.currentRow()
+      given = cb_model.lists_of(m) if m is not None else []
+      return given[k] if 0 <= k < len(given) else None
+
+   def _fill_list(self) -> None:
+      """!Shows the selected list's parts.
+      @return None
+      """
+      doc, m, x = self.battle_doc(), self.current(), self._current_list()
+      for w in (self.list_entries, self.list_amounts, self.list_from, self.list_chooser, self.list_limit,
+                self.list_fill, self.list_amount, self.list_names):
+         w.setEnabled(x is not None)
+      if x is None or m is None or doc is None:
+         return
+      role = str(x.get("role"))
+      amounts = cb_model.amount_roles(doc, role)
+      values, places = cb_model.list_entry_choices()
+      by_place = cb_model.is_per_stat(role)   # its places are its stats: nothing to say
+      set_combo(self.list_entries, [places] if by_place else [values, places],
+                x.get("entries", places if by_place else values))
+      set_combo(self.list_amounts, [NO_AMOUNTS, *amounts], x.get("amounts", NO_AMOUNTS))
+      self.list_amounts.setEnabled(bool(amounts) and self.list_entries.currentText() == values)
+      set_combo(self.list_from, [ANY_INPUT_TEXT, *cb_model.record_roles(m)], x.get("from", ANY_INPUT_TEXT))
+      set_combo(self.list_chooser, cb_model.choosers(), x.get("chooser", cb_model.choosers()[0]))
+      set_spin_max(self.list_limit, cb_model.list_roles(doc).get(role, x.get("limit", 0)))
+      set_spin(self.list_limit, x.get("limit", 0))
+      set_check(self.list_fill, x.get("fill", True))
+      self.list_amount.setText(str(x.get("amount", "")))
+      self.list_names.setText(cb_model.names_text(x.get("names")))
 
    def _fields(self) -> list[dict[str, Any]]:
       """!The species fields.
@@ -1113,6 +1258,58 @@ class CombinationPanel(BattlePanel):
       if present:
          return self._set(lambda d, n: cb_model.remove_source(d, n, kind), "Combination source")
       return False
+
+   def set_list(self, **parts: Any) -> bool:
+      """!Changes the selected list.
+      @param parts  combination.set_list()'s parts
+      @return True when it went through
+      """
+      x = self._current_list()
+      if x is None:
+         return False
+      role = str(x.get("role"))
+      return self._set(lambda d, n: cb_model.set_list(d, n, role, **parts), "Combination list")
+
+   def add_list(self, role: str | None = None) -> bool:
+      """!Adds a list the result inherits.
+      @param role  the record role, or None to ask
+      @return True when added
+      """
+      doc, m = self.battle_doc(), self.current()
+      if doc is None or m is None:
+         return False
+      if role is None:
+         used = {x.get(key) for x in cb_model.lists_of(m) for key in ("role", "amounts")}
+         roles = [r for r in cb_model.list_roles(doc) if r not in used]
+         role, ok = QtWidgets.QInputDialog.getItem(self, "Add list", "What the creatures store:", roles, 0, False)
+         if not ok or not role:
+            return False
+      if not self._set(lambda d, n: cb_model.add_list(d, n, role), "Add combination list"):
+         return False
+      self.list_role = role
+      self.host.changed()
+      return True
+
+   def remove_list(self) -> bool:
+      """!Removes the selected list.
+      @return True when removed
+      """
+      x = self._current_list()
+      if x is None:
+         return False
+      role = str(x.get("role"))
+      return self._set(lambda d, n: cb_model.remove_list(d, n, role), "Remove combination list")
+
+   def move_list(self, delta: int) -> bool:
+      """!Moves the selected list.
+      @param delta  -1 up, +1 down
+      @return True when it went through
+      """
+      x = self._current_list()
+      if x is None:
+         return False
+      role = str(x.get("role"))
+      return self._set(lambda d, n: cb_model.move_list(d, n, role, delta), "Move combination list")
 
    def apply_message(self, moment: str, key: str) -> bool:
       """!Sets a moment's message.
