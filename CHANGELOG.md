@@ -5,6 +5,22 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
 
 ## Unreleased
 
+- **Combination ingredients**: Structure > Combination's **Slots** tab has
+  **Items**, **Quantity** and **Afterwards** for each slot: a slot takes a
+  creature or a quantity of an item from the bag, and says what happens to
+  its own input (kept, consumed, changed). The **Method** tab has **Their
+  held items** (lost, bag, result) and takes one input or more; recipes take
+  `item=ITEM`; the preview's item inputs have the item and how many the bag
+  holds. Item renames follow into slots, recipes and quantities, a slot's
+  and a method's into `field.combine_item(ROLE)`, and removals are refused
+  while one is read. Command line:
+  `combine slot NAME K --item ITEM,... --quantity N --afterwards WHAT`
+  (`--record` for a creature again), `combine set NAME held_items WHERE`,
+  `combine preview NAME ... item=ITEM:HELD`. Needs the engine of the same
+  release.
+- **Fixed**: the effect logic page reported `input.METHOD.ROLE` as unknown,
+  though the engine takes it.
+
 - **Combination conditions**: Structure > Combination's **Rules** tab has
   **Chance** and **Out of** for each result rule, recipes take `any` and
   `when=CONDITION` inputs, and the preview has a line for context values,

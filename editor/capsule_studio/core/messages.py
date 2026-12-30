@@ -123,14 +123,17 @@ def kind_of(key: str) -> str:
    return OPTIONAL if key in bc.OPTIONAL_MESSAGES else GAME
 
 
-def args_of(key: str) -> list[str]:
+def args_of(key: str, doc: Document | None = None) -> list[str]:
    """!The placeholders a message takes: {user} and {target}, and the value an engine message carries
-   (MESSAGE_ARGS: {move}, {value}, ...).
+   (MESSAGE_ARGS: {move}, {value}, ...); a message of a combination method that takes items also {item}.
    @param key  the key
+   @param doc  any manifest Document of the battle, or None (the engine's names alone)
    @return names, sorted
    """
+   from .structure import combination   # local: core.structure imports core modules this one imports
    bc = _bc()
-   return sorted(set(bc.MESSAGE_BASE_ARGS) | set(bc.MESSAGE_ARGS.get(key, set())))
+   items = combination.message_args(doc).get(key, set()) if doc is not None else set()
+   return sorted(set(bc.MESSAGE_BASE_ARGS) | set(bc.MESSAGE_ARGS.get(key, set())) | items)
 
 
 def rows(doc: Document) -> list[MessageRow]:
@@ -144,7 +147,7 @@ def rows(doc: Document) -> list[MessageRow]:
    out = []
    for i, key in enumerate(engine_keys() + game_keys(doc)):
       out.append({"key": key, "kind": kind_of(key), "id": i if ids[i] is not None else None, "given": key in msgs,
-                  "text": msgs.get(key), "args": args_of(key)})
+                  "text": msgs.get(key), "args": args_of(key, doc)})
    return out
 
 
@@ -176,7 +179,7 @@ def text_problem(doc: Document, key: str, text: Any) -> str | None:
    except bc.ManifestError:
       terms = bc.compile_terms({}, "terms")
    try:
-      bc.encode(text, f"messages.{key}", set(args_of(key)), page, terms)
+      bc.encode(text, f"messages.{key}", set(args_of(key, doc)), page, terms)
    except bc.ManifestError as e:
       return str(e)
    return None
