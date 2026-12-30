@@ -34,6 +34,13 @@
     battle FILE combine source NAME KIND on|off|remove [--limit N] [--all] [--from ROLE]
                                                       --from: the one slot role it reads (its moves in slot
                                                       order); without it every input
+    battle FILE combine lists NAME add ROLE | remove ROLE | move ROLE up|down | set ROLE [--entries values|places]
+                                   [--amounts ROLE2] [--from SLOT] [--limit N] [--chooser C] [--fill on|off]
+                                   [--amount EXPR] [--names WORD|A,B,...]
+                                                      what the result inherits besides its moves: a stored list of
+                                                      values (with the amounts beside them) or one amount per place;
+                                                      --amount: how much of an entry carries over (entry.best without
+                                                      it); "" (--limit 0) puts a part back to its default
     battle FILE combine message NAME MOMENT [KEY]     the battle message at a moment (no KEY: none)
     battle FILE combine preview NAME SPECIES[:LEVEL] | item=ITEM[:HELD] ... [--context N=V] [--save SAVE --slots S,S]
                                                       N: a context value, flag.NAME or var.NAME;
@@ -84,7 +91,7 @@ def register_actions(s: argparse._SubParsersAction) -> None:
    @return None
    """
    q = s.add_parser("combine", help="combination methods: list | show | add | remove | rename | move | set | count | "
-                                    "slot | table | rule | moves | source | message | preview")
+                                    "slot | table | rule | moves | source | lists | message | preview")
    a = q.add_subparsers(dest="combine_command", metavar="ACTION")
    a.required = True
    a.add_parser("list", help="every method").set_defaults(run=cmd_list)
@@ -164,6 +171,20 @@ def register_actions(s: argparse._SubParsersAction) -> None:
    r.add_argument("--all", action="store_true")
    r.add_argument("--from", dest="role", help="the one slot role the source reads")
    r.set_defaults(run=cmd_source)
+   r = a.add_parser("lists", help="the lists a result inherits besides its moves")
+   r.add_argument("name")
+   r.add_argument("action", choices=["add", "remove", "move", "set"])
+   r.add_argument("role", help="the list's record role")
+   r.add_argument("direction", nargs="?", choices=list(MOVES))
+   r.add_argument("--entries", choices=combination.list_entry_choices())
+   r.add_argument("--amounts", help="the role with an amount beside each value")
+   r.add_argument("--from", dest="source", help="the one slot role it reads")
+   r.add_argument("--limit", type=int, help="how many entries carry over (0: as many as fit)")
+   r.add_argument("--chooser", choices=combination.choosers())
+   r.add_argument("--fill", choices=list(ON_OFF), help="the result's own entries stay in the room left")
+   r.add_argument("--amount", help="how much of an entry carries over (an expression)")
+   r.add_argument("--names", help=f"what menus call the entries: {', '.join(combination.list_name_words())}, or names")
+   r.set_defaults(run=cmd_lists)
    r = a.add_parser("message", help="the battle message at a moment")
    r.add_argument("name")
    r.add_argument("moment", choices=combination.moments())
@@ -440,6 +461,42 @@ def cmd_source(args: argparse.Namespace) -> int:
       else:
          combination.set_source(p.structure, args.name, args.kind, ON_OFF[args.state], args.limit, args.all,
                                 args.role)
+   return save_if_valid(p)
+
+
+def _list_parts(args: argparse.Namespace) -> dict[str, Any]:
+   """!A list's parts from the options.
+   @param args  parsed arguments
+   @return combination.set_list()'s parts (the ones given)
+   """
+   given = {"entries": args.entries, "amounts": args.amounts, "from": args.source, "limit": args.limit,
+            "chooser": args.chooser, "fill": None if args.fill is None else ON_OFF[args.fill], "amount": args.amount}
+   parts = {k: v for k, v in given.items() if v is not None}
+   if args.names is not None:
+      parts["names"] = combination.parse_names(args.names)
+   return parts
+
+
+def cmd_lists(args: argparse.Namespace) -> int:
+   """!Adds, removes, moves or changes a list the result inherits.
+   @param args  parsed arguments
+   @return 0 or 1
+   """
+   p = open_project(args)
+   doc, name, role, parts = p.structure, args.name, args.role, _list_parts(args)
+   if (args.action == "move") != (args.direction is not None):
+      raise CommandError("lists move ROLE up|down")
+   if parts and args.action not in ("add", "set"):
+      raise CommandError(f"lists {args.action} takes no options")
+   with doc.edit(f"Combination list {args.action}"):
+      if args.action == "add":
+         combination.add_list(doc, name, role)
+      if args.action == "remove":
+         combination.remove_list(doc, name, role)
+      elif args.action == "move":
+         combination.move_list(doc, name, role, MOVES[args.direction])
+      else:
+         combination.set_list(doc, name, role, **parts)
    return save_if_valid(p)
 
 

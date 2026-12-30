@@ -5,6 +5,19 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
 
 ## Unreleased
 
+- **Choosable inheritance**: Structure > Combination's **Moves** tab has a
+  second page, **Other lists**: up to four lists of the creatures' record
+  that the result inherits besides its moves (a custom role of several
+  elements, `stat_genes`, ...). Each has who picks (ordered, random,
+  player), a limit, the one input it reads, the role of the amounts beside
+  its values, an expression for how much of an entry carries over
+  (`entry.best`, `entry.sum`, ...), whether the result's own entries stay,
+  and what menus call the entries. The preview shows what each list offers.
+  Renames of slot and record roles follow into them, and a record role a
+  list uses is not removed. Command line: `combine lists NAME add ROLE`,
+  `set ROLE --limit N --amount EXPR ...`, `move`, `remove`. Needs the engine
+  of the same release.
+
 - **Several combination results**: Structure > Combination's **Rules** tab
   has **Results** (first, player, random, best): the first rule that matches
   gives the result, or every match is offered and the player, a draw by

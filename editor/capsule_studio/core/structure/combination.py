@@ -36,6 +36,12 @@ engine's effect compiler takes them: unambiguous), and a bare `input.ROLE` only 
 name (else the bare read is the other method's too and stays). A method's rename follows its qualified reads; its
 removal is refused while any are read. Move sources take `from` (one slot role; set_source(role=)) and the moves
 section `push` (set_moves(push=)).
+
+A method's "lists" are what its result inherits by choice besides its moves: any stored custom or per-stat role of
+several elements, each with who picks, how many, the one input it reads (`from`), and an expression for how much of an
+entry carries over (it reads `entry.best`, `entry.sum`, ...). Each role is in one list of a method, so the helpers name
+a list by its role (add_list(), set_list(), move_list(), remove_list()). A slot role's or a record role's rename
+follows into them.
 """
 from __future__ import annotations
 
@@ -110,6 +116,13 @@ LEVEL_KEY = "level"
 MOVES_KEY, SOURCES_KEY, LIMIT_KEY, CHOOSER_KEY, FILL_KEY = "moves", "sources", "limit", "chooser", "fill"
 ## A move source's parts (C9: from, the one slot role it reads).
 SOURCE_KIND_KEY, SOURCE_ON_KEY, SOURCE_ALL_KEY, SOURCE_FROM_KEY = "kind", "on", "all", "from"
+## The lists a result inherits besides its moves.
+LISTS_KEY = "lists"
+## What a list has that the moves section has not: what its role holds, the role of the amounts beside it, how much of
+## an entry carries over, what menus call the entries.
+ENTRIES_KEY, AMOUNTS_KEY, AMOUNT_KEY, NAMES_KEY = "entries", "amounts", "amount", "names"
+## The parts set_list() writes.
+LIST_PARTS = (ENTRIES_KEY, AMOUNTS_KEY, SOURCE_FROM_KEY, LIMIT_KEY, CHOOSER_KEY, FILL_KEY, AMOUNT_KEY, NAMES_KEY)
 ## C9: the moves section's push flag (the chosen moves learned after the result's own ones).
 PUSH_KEY = "push"
 ## What happens to the inputs, the delivery, the eggs seam, the messages.
@@ -243,6 +256,51 @@ def move_sources() -> list[str]:
    return list(_bc().COMBINE_MOVE_SOURCES)
 
 
+def list_entry_choices() -> list[str]:
+   """!What a list's role holds (COMBINE_LIST_ENTRIES): values, or one amount per place.
+   @return names
+   """
+   return list(_bc().COMBINE_LIST_ENTRIES)
+
+
+def list_name_words() -> list[str]:
+   """!What a list's entries may be called besides names of their own (COMBINE_LIST_NAMES).
+   @return words
+   """
+   bc = _bc()
+   return [w for w in bc.COMBINE_LIST_NAMES if w != bc.COMBINE_OWN_NAMES]
+
+
+def list_roles(doc: Document) -> dict[str, int]:
+   """!The record roles a list can inherit (combine_list_roles()).
+   @param doc  any manifest Document of the battle
+   @return role -> its elements ({} while the data does not compile)
+   """
+   project = logic.project_of(doc)
+   compiled = project.compile()[0] if project is not None else None
+   return dict(_bc().combine_list_roles(compiled["layout"])) if compiled is not None else {}
+
+
+def is_per_stat(role: str) -> bool:
+   """!Whether a record role has one element per stat (a list of it holds one amount per place).
+   @param role  the role
+   @return true for one of the engine's COMBINE_PER_STAT_ROLES
+   """
+   return role in _bc().COMBINE_PER_STAT_ROLES
+
+
+def amount_roles(doc: Document, role: str) -> list[str]:
+   """!The roles that can hold the amounts beside a list's values: the other custom ones of as many elements.
+   @param doc   any manifest Document of the battle
+   @param role  the list's role
+   @return roles
+   """
+   if is_per_stat(role):
+      return []
+   roles = list_roles(doc)
+   return [r for r, count in roles.items() if r != role and count == roles.get(role) and not is_per_stat(r)]
+
+
 def rule_kinds() -> list[str]:
    """!The result rule kinds (COMBINE_RULE_KINDS).
    @return names
@@ -298,7 +356,7 @@ def limits(platform: str | None = None) -> dict[str, int]:
    """!The engine's limits (COMBINE_MAX_*; the inputs per platform: build_settings max_combine_inputs).
    @param platform  a platform name, or None (the strictest, the GBA's)
    @return {"methods", "rules", "tables", "cells", "sources", "candidates", "label", "inputs", "min_inputs",
-           "combine_moves", "options", "weight"}
+           "combine_moves", "options", "weight", "lists"}
    """
    bc = _bc()
    inputs = engine.tool("build_settings").platform_limits(platform)["max_combine_inputs"]
@@ -307,21 +365,22 @@ def limits(platform: str | None = None) -> dict[str, int]:
            "sources": int(bc.COMBINE_MAX_SOURCES), "candidates": int(bc.COMBINE_MAX_CANDIDATES),
            "label": int(bc.COMBINE_MAX_LABEL), "inputs": int(inputs), "min_inputs": int(bc.COMBINE_MIN_INPUTS),
            "combine_moves": int(bc.MAX_COMBINE_MOVES), "options": int(bc.COMBINE_MAX_OPTIONS),
-           "weight": int(bc.COMBINE_MAX_WEIGHT)}
+           "weight": int(bc.COMBINE_MAX_WEIGHT), "lists": int(bc.COMBINE_MAX_LISTS)}
 
 
 def expression_words() -> dict[str, list[str]]:
    """!The fixed words of the expressions (the editor's completion): aggregates, the input parts, the prefixes, and
-   what follows a slot role besides its parts, roles and fields.
-   @return {"aggregates", "parts", "prefixes", "reads"}
+   what follows a slot role besides its parts, roles and fields, and what follows a list's `entry`.
+   @return {"aggregates", "parts", "prefixes", "reads", "entry"}
    """
    bc = _bc()
    reads = [str(bc.STAT_PREFIX), str(bc.field_action_move_word("x")), str(bc.combine_has_type_word("x")),
             str(bc.field_action_passive_word("x"))]
    return {"aggregates": [bc.COMBINE_COUNT_INPUT, *bc.COMBINE_AGGREGATES], "parts": list(bc.COMBINE_INPUT_PARTS),
-           "prefixes": [bc.COMBINE_CANDIDATE, bc.COMBINE_RESULT, bc.COMBINE_SPECIES_WORD.rstrip("."),
+           "prefixes": [bc.COMBINE_CANDIDATE, bc.COMBINE_RESULT, bc.COMBINE_ENTRY,
+                        bc.COMBINE_SPECIES_WORD.rstrip("."),
                         bc.COMBINE_TYPE_WORD.rstrip("."), *(p.rstrip(".") for p in GAME_PREFIXES)],
-           "reads": [r.partition(".")[0] for r in reads]}
+           "reads": [r.partition(".")[0] for r in reads], "entry": list(bc.COMBINE_ENTRY_PARTS)}
 
 
 # -- reading -----------------------------------------------------------------------------------------------------------
@@ -462,6 +521,52 @@ def rules_of(m: Mapping[str, Any]) -> list[JsonDict]:
    """
    r = m.get(RESULTS_KEY)
    return [x for x in r if isinstance(x, dict)] if isinstance(r, list) else []
+
+
+def lists_of(m: Mapping[str, Any]) -> list[JsonDict]:
+   """!The lists a method's result inherits besides its moves (live).
+   @param m  the method
+   @return list dicts, in the order they are chosen in
+   """
+   given = m.get(LISTS_KEY)
+   return [x for x in given if isinstance(x, dict)] if isinstance(given, list) else []
+
+
+def names_text(given: Any) -> str:
+   """!What a list's entries are called, as text (parse_names() reads it back).
+   @param given  the list's names, or None
+   @return one of list_name_words(), or the names, comma separated ("": the default)
+   """
+   return ", ".join(str(x) for x in given) if isinstance(given, list) else "" if given is None else str(given)
+
+
+def parse_names(text: str) -> str | list[str] | None:
+   """!What a list's entries are called, from text.
+   @param text  one of list_name_words(), or names, comma separated
+   @return the manifest's value, or None for no text
+   """
+   names = [x.strip() for x in text.split(",") if x.strip()]
+   return None if not names else names[0] if len(names) == 1 and names[0] in list_name_words() else names
+
+
+def list_text(entry_list: Mapping[str, Any]) -> str:
+   """!One list as a line (the page's list, the CLI).
+   @param entry_list  the list
+   @return e.g. "skill with skill_points: player picks 2 from b, amount entry.best / 2"
+   """
+   out = str(entry_list.get(ROLE_KEY))
+   if AMOUNTS_KEY in entry_list:
+      out += f" with {entry_list[AMOUNTS_KEY]}"
+   if ENTRIES_KEY in entry_list:
+      out += f" ({entry_list[ENTRIES_KEY]})"
+   out += f": {entry_list.get(CHOOSER_KEY, choosers()[0])} picks {entry_list.get(LIMIT_KEY, 'as many as fit')}"
+   if SOURCE_FROM_KEY in entry_list:
+      out += f" from {entry_list[SOURCE_FROM_KEY]}"
+   if AMOUNT_KEY in entry_list:
+      out += f", amount {entry_list[AMOUNT_KEY]}"
+   if not entry_list.get(FILL_KEY, True):
+      out += ", its own emptied"
+   return out + (f", named {names_text(entry_list[NAMES_KEY])}" if NAMES_KEY in entry_list else "")
 
 
 def result_chooser_of(m: Mapping[str, Any]) -> str:
@@ -666,6 +771,7 @@ def show_lines(doc: Document, name: str) -> list[str]:
    out.append(f"  moves: {', '.join(srcs) or 'the result keeps its own'}; chooser {mv.get(CHOOSER_KEY, choosers()[0])}"
               f", limit {mv.get(LIMIT_KEY, 'move slots')}, fill {mv.get(FILL_KEY, True)}"
               + (", pushed after its own" if mv.get(PUSH_KEY) else ""))
+   out += [f"  list {list_text(x)}" for x in lists_of(m)]
    if HELD_ITEMS_KEY in m:
       out.append(f"  held items {m[HELD_ITEMS_KEY]}")
    out.append(f"  afterwards {m.get(AFTERWARDS_KEY, afterwards_choices()[0])}, delivery "
@@ -1160,16 +1266,18 @@ def set_slot(doc: Document, name: str, slot: int, role: str | None = None, requi
 
 
 def rename_source_roles(m: JsonDict, old: str, new: str | None) -> list[str]:
-   """!A method's move sources naming a slot role (`from`) follow its rename (C9), or are listed.
+   """!A method's move sources and lists naming a slot role (`from`) follow its rename (C9), or are listed.
    @param m    the method (live)
    @param old  the role
    @param new  its new name, or None to only look
-   @return "where" per source
+   @return "where" per source and list
    """
    found = []
-   for s in sources_of(m):
+   readers = [(s, f"move source {s.get(SOURCE_KIND_KEY)}") for s in sources_of(m)]
+   readers += [(x, f"list {x.get(ROLE_KEY)}") for x in lists_of(m)]
+   for s, what in readers:
       if s.get(SOURCE_FROM_KEY) == old:
-         found.append(f"{METHODS_KEY} {m.get(NAME_KEY)}: move source {s.get(SOURCE_KIND_KEY)} from")
+         found.append(f"{METHODS_KEY} {m.get(NAME_KEY)}: {what} from")
          if new is not None:
             s[SOURCE_FROM_KEY] = new
    return found
@@ -1650,6 +1758,110 @@ def remove_source(doc: Document, name: str, kind: str) -> None:
    _guarded(doc, change)
 
 
+def _list_at(m: JsonDict, role: str) -> int:
+   """!Where a method's list is.
+   @param m     the method
+   @param role  the list's role
+   @return its place among lists_of()
+   @throws DocumentError when there is none
+   """
+   roles = [x.get(ROLE_KEY) for x in lists_of(m)]
+   if role not in roles:
+      raise DocumentError(f"{m.get(NAME_KEY)} has no list {role!r} (lists: {', '.join(map(str, roles)) or 'none'})")
+   return roles.index(role)
+
+
+def add_list(doc: Document, name: str, role: str, at: int | None = None) -> None:
+   """!Lets a method's result inherit a list besides its moves (every entry, in order, until set_list() says else).
+   @param doc   any manifest Document of the battle
+   @param name  method name
+   @param role  one of list_roles()
+   @param at    its position (None: last)
+   @return None
+   """
+   m = method(doc, name)
+   given = lists_of(m)
+   if len(given) >= limits()["lists"]:
+      raise DocumentError(f"at most {limits()['lists']} lists")
+   roles = list_roles(doc)
+   if roles:   # without them the data does not compile already: nothing to check against
+      _choice(role, list(roles), "list")
+   if any(role in (x.get(ROLE_KEY), x.get(AMOUNTS_KEY)) for x in given):
+      raise DocumentError(f"{role} is in a list of {name} already")
+
+   def change() -> None:
+      """!Inserts it."""
+      live = m.setdefault(LISTS_KEY, [])
+      live.insert(len(live) if at is None else max(0, min(at, len(live))), {ROLE_KEY: role})
+   _guarded(doc, change)
+
+
+def remove_list(doc: Document, name: str, role: str) -> None:
+   """!Removes a method's list: the result keeps its own entries.
+   @param doc   any manifest Document of the battle
+   @param name  method name
+   @param role  the list's role
+   @return None
+   """
+   m = method(doc, name)
+   entry_list = lists_of(m)[_list_at(m, role)]
+
+   def change() -> None:
+      """!Removes it (and an empty section)."""
+      m[LISTS_KEY].remove(entry_list)
+      if not m[LISTS_KEY]:
+         m.pop(LISTS_KEY)
+   _guarded(doc, change)
+
+
+def move_list(doc: Document, name: str, role: str, delta: int) -> None:
+   """!Moves a list up or down (the player chooses from them in order).
+   @param doc    any manifest Document of the battle
+   @param name   method name
+   @param role   the list's role
+   @param delta  -1 up, +1 down
+   @return None
+   """
+   m = method(doc, name)
+   k = _list_at(m, role)
+   j = k + delta
+   if not 0 <= j < len(lists_of(m)):
+      return
+
+   def change() -> None:
+      """!Swaps it."""
+      lst = m[LISTS_KEY]
+      lst[k], lst[j] = lst[j], lst[k]
+   _guarded(doc, change)
+
+
+def set_list(doc: Document, name: str, role: str, **parts: Any) -> None:
+   """!Changes parts of a list. None, "" and a part's default leave its key out.
+   @param doc    any manifest Document of the battle
+   @param name   method name
+   @param role   the list's role
+   @param parts  LIST_PARTS: entries (one of list_entry_choices()), amounts (one of amount_roles()), from (a slot role
+                 that takes a record), limit (0: as many as fit), chooser, fill, amount (an expression), names (a word
+                 of list_name_words(), or names)
+   @return None
+   """
+   m = method(doc, name)
+   entry_list = lists_of(m)[_list_at(m, role)]
+   unknown = set(parts) - set(LIST_PARTS)
+   if unknown:
+      raise DocumentError(f"unknown list part(s) {', '.join(sorted(unknown))}")
+   defaults = {LIMIT_KEY: 0, CHOOSER_KEY: choosers()[0], FILL_KEY: True}
+
+   def change() -> None:
+      """!Writes them."""
+      for key, value in parts.items():
+         if value is None or value == "" or (key in defaults and value == defaults[key]):
+            entry_list.pop(key, None)
+         else:
+            entry_list[key] = copy.deepcopy(value)
+   _guarded(doc, change)
+
+
 def message_choices(doc: Document) -> list[str]:
    """!The battle's messages a moment may name.
    @param doc  any manifest Document of the battle
@@ -1741,6 +1953,9 @@ def _expressions(m: JsonDict) -> Iterator[tuple[JsonDict, str, str]]:
          yield r, PICK_KEY, f"{METHODS_KEY} {name}: rule {k} pick"
       elif isinstance(p, dict) and isinstance(p.get(WHERE_KEY), str):
          yield p, WHERE_KEY, f"{METHODS_KEY} {name}: rule {k} pick"
+   for x in lists_of(m):
+      if isinstance(x.get(AMOUNT_KEY), str):
+         yield x, AMOUNT_KEY, f"{METHODS_KEY} {name}: list {x.get(ROLE_KEY)} {AMOUNT_KEY}"
 
 
 def _rewrite_method(m: JsonDict, fn: Callable[[str], str | None], _name: str, write: bool = True,
@@ -1989,7 +2204,8 @@ def follow_field_value(d: JsonDict, field: str, old: str, new: str | None) -> li
 
 
 def follow_role(d: JsonDict, old: str, new: str | None) -> list[str]:
-   """!A record role's rename (or its readers): ROLE.R (and its halves) after every slot role.
+   """!A record role's rename (or its readers): ROLE.R (and its halves) after every slot role, and the lists of
+   the role.
    @param d    the battle data
    @param old  the role
    @param new  its new name, or None to only look
@@ -1999,6 +2215,13 @@ def follow_role(d: JsonDict, old: str, new: str | None) -> list[str]:
    for old_w, new_w in zip([old] + [old + s for s in HALF_SUFFIXES],
                            [new or old] + [(new or old) + s for s in HALF_SUFFIXES]):
       found += _suffix_words(d, old_w, new_w if new is not None else None, roles_of)
+   for m in _methods_of(d):
+      for k, x in enumerate(lists_of(m)):
+         for key in (ROLE_KEY, AMOUNTS_KEY):
+            if x.get(key) == old:
+               found.append(f"{METHODS_KEY} {m.get(NAME_KEY)}: list {k} {key}")
+               if new is not None:
+                  x[key] = new
    return found
 
 
@@ -2045,15 +2268,16 @@ def message_args(doc: Document) -> dict[str, set[str]]:
 def preview(project: BattleProject, name: str, records: Sequence[Mapping[str, Any]],
             context: Mapping[str, Any] | None = None, game: Mapping[str, int] | None = None) -> JsonDict:
    """!What a combination would give (the engine's Python mirror of combine::preview(): no random parts; a random
-   pick gives its group), with the moves its sources would gather for the result.
+   pick gives its group), with the moves its sources would gather for the result and what its lists offer.
    @param project  BattleProject
    @param name     method name
    @param records  the inputs: {"species", "level", roles, "moves"} (a test save's boxed creature works); an item
                    slot's {"item", "held" (how many the bag holds; absent: enough)}
    @param context  context value name -> value or value name
    @param game     "flag.NAME" / "var.NAME" -> value (absent: 0)
-   @return the engine's preview dict plus "moves" (the candidates), "group_name" (a random pick's group; each of its
-           "options" has one too) and "chooser" (who picks among those: result_chooser_of())
+   @return the engine's preview dict plus "moves" (the candidates), "lists" (each list's entries), "group_name" (a
+           random pick's group; each of its "options" has one too) and "chooser" (who picks among those:
+           result_chooser_of())
    @throws DocumentError when the data does not compile or the method is unknown
    """
    compiled, error = project.compile()
@@ -2064,6 +2288,8 @@ def preview(project: BattleProject, name: str, records: Sequence[Mapping[str, An
    try:
       out = dict(bc.combine_preview(compiled, name, recs, context, game))
       out["moves"] = bc.combine_move_candidates(compiled, name, out["species"], recs) if out["species"] else []
+      out["lists"] = bc.combine_list_candidates(compiled, name, out["species"], recs, context, game) \
+         if out["species"] else []
    except (bc.ManifestError, KeyError, ValueError) as e:
       raise DocumentError(str(e)) from None
    _i, m = bc.combine_method_of(compiled, name)
@@ -2152,6 +2378,18 @@ def _offer_text(p: Mapping[str, Any]) -> str:
    return f"; {who} of {len(options)}: {', '.join(option_text(o, p) for o in options)}"
 
 
+def lists_text(p: Mapping[str, Any]) -> str:
+   """!What the lists offer the result.
+   @param p  preview()
+   @return "; skill (player picks 2): Blaze 20, Frost 105" per list with entries
+   """
+   out = ""
+   for x in p.get("lists", ()):
+      entries = ", ".join(f"{e['name']} {e['amount']}" for e in x["entries"])
+      out += f"; {x['role']} ({x['chooser']} picks {x['limit']}): {entries}" if entries else ""
+   return out
+
+
 def preview_text(p: Mapping[str, Any], records: Sequence[Mapping[str, Any]]) -> str:
    """!A preview as a line ("A + B -> C (level 6)").
    @param p        preview()
@@ -2171,13 +2409,13 @@ def preview_text(p: Mapping[str, Any], records: Sequence[Mapping[str, Any]]) -> 
    else:
       result = _result_text(p)
    extra = f", fee {p['fee']}" if p.get("fee") else ""
-   moves = f"; moves {', '.join(p['moves'])}" if p.get("moves") else ""
+   inherits = (f"; moves {', '.join(p['moves'])}" if p.get("moves") else "") + lists_text(p)
    if offers:
       unsure = _offer_text(p)   # it names the ones that come by chance
    else:
       unsure = f"; by chance rule {', '.join(str(k) for k in p['chances'])} instead" if p.get("chances") else ""
    rule = f", rule {p['rule']}" if p.get("rule") is not None else ""
-   return f"{head} -> {result} (level {p['level']}{rule}, odds {p['odds']}{extra}){moves}{unsure}"
+   return f"{head} -> {result} (level {p['level']}{rule}, odds {p['odds']}{extra}){inherits}{unsure}"
 
 
 def species_names(doc: Document) -> list[str]:
