@@ -16,8 +16,12 @@
     battle FILE combine table NAME add T KEY | remove T | rename T NEW | key T KEY | symmetric T on|off |
                                    cell T A B [VALUE] (no VALUE: the cell goes)
     battle FILE combine rule NAME add recipe A,B,... RESULT | add table T | add expression EXPR
-                                  [--when E] [--where E] [--order F] [--choose C] [--else E]
-    battle FILE combine rule NAME remove K | move K up|down | when K EXPR | pick K [--where ...]
+                                  [--when E] [--chance E] [--out-of N] [--where E] [--order F] [--choose C]
+                                  [--else E]
+    battle FILE combine rule NAME remove K | move K up|down | when K EXPR | chance K EXPR [--out-of N] |
+                                  pick K [--where ...]
+                                                      chance: the rule counts EXPR times in N (100 without --out-of;
+                                                      "": always)
     battle FILE combine moves NAME [--limit N] [--chooser C] [--fill on|off] [--push on|off]
                                                       --push: the chosen moves after the result's own ones
     battle FILE combine source NAME KIND on|off|remove [--limit N] [--all] [--from ROLE]
@@ -25,11 +29,13 @@
                                                       order); without it every input
     battle FILE combine message NAME MOMENT [KEY]     the battle message at a moment (no KEY: none)
     battle FILE combine preview NAME SPECIES[:LEVEL] ... [--context N=V] [--save SAVE --slots S,S]
+                                                      N: a context value, flag.NAME or var.NAME;
                                                       "A + B -> C" without the random parts (a test save's boxed
                                                       creatures by slot)
 
-A recipe's matchers are species names, FIELD=VALUE (a species field value) or type=TYPE. Editing actions save only
-when the result compiles (battle_cmds.save_if_valid).
+A recipe's matchers are species names, any (every input), FIELD=VALUE (a species field value), type=TYPE or when=EXPR
+(a condition over that input's record, e.g. "when=level >= 10 && knows.tap"). Editing actions save only when the result
+compiles (battle_cmds.save_if_valid).
 """
 from __future__ import annotations
 
@@ -47,8 +53,6 @@ MOVES = {"up": -1, "down": 1}
 SET_KEYS = ["label", "kind", "delivery", "afterwards", "allow_eggs", "level", "odds", "fee"]
 ## The words of on / off arguments.
 ON_OFF = {"on": True, "off": False}
-## A matcher's separator (FIELD=VALUE).
-MATCH_SEP = "="
 ## A preview record's separator (SPECIES:LEVEL).
 LEVEL_SEP = ":"
 ## Argument counts after the table: a cell's pair, and with its value.
@@ -115,9 +119,11 @@ def register_actions(s: argparse._SubParsersAction) -> None:
    r.set_defaults(run=cmd_table)
    r = a.add_parser("rule", help="a method's result rules")
    r.add_argument("name")
-   r.add_argument("action", choices=["add", "remove", "move", "when", "pick"])
+   r.add_argument("action", choices=["add", "remove", "move", "when", "chance", "pick"])
    r.add_argument("args", nargs="*")
    r.add_argument("--when")
+   r.add_argument("--chance", help="how many times the rule counts (an expression)")
+   r.add_argument("--out-of", type=int, help="in how many (100)")
    r.add_argument("--where")
    r.add_argument("--order")
    r.add_argument("--choose", choices=combination.pick_choices())
@@ -146,7 +152,7 @@ def register_actions(s: argparse._SubParsersAction) -> None:
    r = a.add_parser("preview", help="what a combination gives (no random parts)")
    r.add_argument("name")
    r.add_argument("records", nargs="*", help="SPECIES[:LEVEL]")
-   r.add_argument("--context", action="append", default=[], help="NAME=VALUE")
+   r.add_argument("--context", action="append", default=[], help="NAME=VALUE (a context value, flag.NAME, var.NAME)")
    r.add_argument("--save", help="a test save whose boxed creatures are the inputs")
    r.add_argument("--slots", help="their storage slots, comma separated")
    r.set_defaults(run=cmd_preview)
@@ -310,17 +316,6 @@ def cmd_table(args: argparse.Namespace) -> int:
    return save_if_valid(p)
 
 
-def matcher_of(text: str) -> Any:
-   """!A recipe matcher from the command line.
-   @param text  SPECIES, FIELD=VALUE or type=TYPE
-   @return the manifest's matcher
-   """
-   if MATCH_SEP in text:
-      key, value = text.split(MATCH_SEP, 1)
-      return {key: _cell_value(value)}
-   return text
-
-
 def _pick(args: argparse.Namespace) -> dict[str, Any] | None:
    """!A pick from the options.
    @param args  parsed arguments
@@ -348,7 +343,7 @@ def cmd_rule(args: argparse.Namespace) -> int:
             if len(rest) != RECIPE_ARGS:
                raise CommandError("rule add recipe A,B,... RESULT")
             _kind, inputs, result = rest
-            rule = {"recipe": [matcher_of(x) for x in inputs.split(",") if x], "result": result}
+            rule = {"recipe": combination.parse_matchers(inputs), "result": result}
          elif kind == "table":
             if len(rest) != RULE_ONE_ARGS:
                raise CommandError("rule add table T")
@@ -361,6 +356,8 @@ def cmd_rule(args: argparse.Namespace) -> int:
             rule = {"expression": rest[1]}
          if args.when:
             rule["when"] = args.when
+         if args.chance:
+            rule["chance"] = {"value": args.chance, **({} if args.out_of is None else {"out_of": args.out_of})}
          combination.add_rule(doc, name, rule)
       elif args.action == "remove":
          combination.remove_rule(doc, name, int(rest[0]) if rest else -1)
@@ -372,6 +369,10 @@ def cmd_rule(args: argparse.Namespace) -> int:
          if len(rest) != RULE_INDEX_ARGS:
             raise CommandError('rule when K EXPR ("" none)')
          combination.set_rule(doc, name, int(rest[0]), when=rest[1] or None)
+      elif args.action == "chance":
+         if len(rest) != RULE_INDEX_ARGS:
+            raise CommandError('rule chance K EXPR [--out-of N] ("" always)')
+         combination.set_chance(doc, name, int(rest[0]), rest[1], args.out_of)
       else:
          if len(rest) != 1:
             raise CommandError("rule pick K [--where E] [--order F] [--choose C] [--else E]")
@@ -436,10 +437,7 @@ def cmd_preview(args: argparse.Namespace) -> int:
             if int(slot) not in boxed:
                raise CommandError(f"storage slot {slot} of {args.save} is empty")
             records.append(boxed[int(slot)])
-   context: dict[str, Any] = {}
-   for item in args.context:
-      key, _sep, value = item.partition(MATCH_SEP)
-      context[key] = _cell_value(value)
-   out = combination.preview(p, args.name, records, context)
+   context, game = combination.parse_state(",".join(args.context))
+   out = combination.preview(p, args.name, records, context, game)
    print(combination.preview_text(out, records))
    return 0
