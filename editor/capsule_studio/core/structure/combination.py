@@ -7,7 +7,8 @@
                      "level": "level_avg", "moves": {"sources": [{"kind": "known", "limit": 2}]},
                      "afterwards": "consumed", "messages": {"combined": "merge_done"}}]
 
-The engine has no idea of breeding, fusion or synthesis: N records go in, the method's result rules (recipes, tables
+The engine has no idea of breeding, fusion or synthesis: N ingredients go in (records, or an item slot's quantity of
+one item from the bag; each slot's input kept, consumed or changed), the method's result rules (recipes, tables
 with a pick, expressions; the first that matches wins, one with a chance only that often) choose a species, the `on
 combine` effect logic builds the result (the inheritance primitives) and the engine delivers it
 (tools/battlec/combine.py is the authority: every choice list, limit and check here is its). The expressions are the
@@ -70,6 +71,12 @@ SLOTS_KEY = "slots"
 ROLE_KEY = "role"
 ## A slot's requirement.
 REQUIRES_KEY = "requires"
+## An item slot's item (also an item matcher's key) and how many it takes.
+ITEM_KEY, QUANTITY_KEY = "item", "quantity"
+## A preview's item input: how many the bag holds (absent: enough).
+HELD_COUNT_FIELD = "held"
+## Where the items go that consumed records hold.
+HELD_ITEMS_KEY = "held_items"
 ## The odds / fee sections ({"value": EXPR}).
 ODDS_KEY, FEE_KEY, VALUE_KEY = "odds", "fee", "value"
 ## The tables.
@@ -111,6 +118,8 @@ SCRIPT_WORD = "combine"
 HOOK = "combine"
 ## The subject word of the inputs in effect logic (`input.ROLE`).
 INPUT_SUBJECT = "input"
+## The effect compiler's list effect logic names an item slot from (`field.combine_item(ROLE)`).
+ITEM_ROLE_LISTS = ("combine_items",)
 ## A word of an expression: a name with its dotted parts, not inside a longer name.
 WORD = re.compile(r"(?<![A-Za-z0-9_.])[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*(?![A-Za-z0-9_.])")
 ## Default slot roles of a new method's inputs (more inputs: in2, in3, ...).
@@ -147,6 +156,8 @@ class MethodRow(TypedDict):
    delivery: str
    ## kept or consumed.
    afterwards: str
+   ## Where consumed records' held items go.
+   held_items: str
    ## Result rules.
    rules: int
    ## Table names.
@@ -183,6 +194,29 @@ def afterwards_choices() -> list[str]:
    @return names
    """
    return list(_bc().COMBINE_AFTERWARDS)
+
+
+def slot_afterwards_choices(item: bool = False) -> list[str]:
+   """!What a slot of its own says happens to its input (COMBINE_SLOT_AFTERWARDS; an item cannot be changed).
+   @param item  an item slot's
+   @return names
+   """
+   bc = _bc()
+   return [c for c in bc.COMBINE_SLOT_AFTERWARDS if not item or c != bc.COMBINE_CHANGED]
+
+
+def held_items_choices() -> list[str]:
+   """!Where the items go that consumed records hold (COMBINE_HELD_ITEMS).
+   @return names
+   """
+   return list(_bc().COMBINE_HELD_ITEMS)
+
+
+def any_word() -> str:
+   """!The word for any item of an item slot, and for any input of a recipe (COMBINE_ANY_MATCHER).
+   @return the word
+   """
+   return str(_bc().COMBINE_ANY_MATCHER)
 
 
 def choosers() -> list[str]:
@@ -337,6 +371,61 @@ def roles_of(m: Mapping[str, Any]) -> list[str]:
    return [str(s.get(ROLE_KEY, "")) for s in slots_of(m)]
 
 
+def is_item_slot(slot: Mapping[str, Any]) -> bool:
+   """!Whether a slot takes an item from the bag.
+   @param slot  the slot
+   @return false for a slot that takes a record
+   """
+   return bool(_bc().combine_is_item_slot(slot))
+
+
+def record_roles(m: Mapping[str, Any]) -> list[str]:
+   """!The roles of a method's slots that take a record (a move source's `from`).
+   @param m  the method
+   @return roles in slot order
+   """
+   return [str(s.get(ROLE_KEY, "")) for s in slots_of(m) if not is_item_slot(s)]
+
+
+def slot_items(slot: Mapping[str, Any]) -> list[str]:
+   """!What an item slot takes.
+   @param slot  the slot
+   @return its items' names, [any_word()] for any item, or [] for a record's slot
+   """
+   given = slot.get(ITEM_KEY)
+   return [str(x) for x in given] if isinstance(given, list) else [] if given is None else [str(given)]
+
+
+def items_text(slot: Mapping[str, Any]) -> str:
+   """!What an item slot takes, as text (parse_items() reads it back).
+   @param slot  the slot
+   @return e.g. "Salve, Ether", or "" for a record's slot
+   """
+   return ", ".join(slot_items(slot))
+
+
+def parse_items(text: str) -> str | list[str] | None:
+   """!An item slot's items from text.
+   @param text  names, comma separated, or any_word()
+   @return the manifest's value: one name, a list of names, or None for no text
+   """
+   names = [x.strip() for x in text.split(",") if x.strip()]
+   return None if not names else names[0] if len(names) == 1 else names
+
+
+def slot_text(slot: Mapping[str, Any]) -> str:
+   """!One slot as text.
+   @param slot  the slot
+   @return e.g. "salve takes 3 of Salve, Ether, kept" or "first requires level >= 5"
+   """
+   out = str(slot.get(ROLE_KEY))
+   if is_item_slot(slot):
+      out += f" takes {slot.get(QUANTITY_KEY, 1)} of {items_text(slot)}"
+   if REQUIRES_KEY in slot:
+      out += f" requires {slot[REQUIRES_KEY]}"
+   return out + (f", {slot[AFTERWARDS_KEY]}" if AFTERWARDS_KEY in slot else "")
+
+
 def tables_of(m: Mapping[str, Any]) -> dict[str, JsonDict]:
    """!A method's tables (live).
    @param m  the method
@@ -384,7 +473,8 @@ def method_rows(doc: Document) -> list[MethodRow]:
       out.append(MethodRow(index=i, name=m[NAME_KEY], label=str(m.get(LABEL_KEY, m[NAME_KEY])),
                            kind=str(m.get(KIND_KEY, bc.COMBINE_IMMEDIATE)), min=lo, max=hi, roles=roles_of(m),
                            delivery=str(m.get(DELIVERY_KEY, deliveries()[0])),
-                           afterwards=str(m.get(AFTERWARDS_KEY, afterwards_choices()[0])), rules=len(rules_of(m)),
+                           afterwards=str(m.get(AFTERWARDS_KEY, afterwards_choices()[0])),
+                           held_items=str(m.get(HELD_ITEMS_KEY, held_items_choices()[0])), rules=len(rules_of(m)),
                            tables=list(tables_of(m)), users=users(doc, m[NAME_KEY])))
    return out
 
@@ -409,8 +499,8 @@ def chance_text(rule: Mapping[str, Any]) -> str:
 
 
 def parse_matchers(text: str) -> list[Any]:
-   """!A recipe's matchers from text (the page's question, the CLI): SPECIES, any, FIELD=VALUE, type=TYPE or
-   when=EXPR, comma separated (a comma inside brackets stays in its expression).
+   """!A recipe's matchers from text (the page's question, the CLI): SPECIES, any, FIELD=VALUE, type=TYPE,
+   item=ITEM or when=EXPR, comma separated (a comma inside brackets stays in its expression).
    @param text  the text
    @return the manifest's matchers
    """
@@ -513,7 +603,7 @@ def show_lines(doc: Document, name: str) -> list[str]:
    lo, hi = count_of(m)
    out = [f"{name} ({m.get(LABEL_KEY, name)}): {m.get(KIND_KEY, _bc().COMBINE_IMMEDIATE)}, inputs {lo}-{hi}"]
    for k, s in enumerate(slots_of(m)):
-      out.append(f"  slot {k} {s.get(ROLE_KEY)}" + (f" requires {s[REQUIRES_KEY]}" if REQUIRES_KEY in s else ""))
+      out.append(f"  slot {k} {slot_text(s)}")
    for key in (ODDS_KEY, FEE_KEY):
       if isinstance(m.get(key), dict):
          out.append(f"  {key} {m[key].get(VALUE_KEY)}")
@@ -536,6 +626,8 @@ def show_lines(doc: Document, name: str) -> list[str]:
    out.append(f"  moves: {', '.join(srcs) or 'the result keeps its own'}; chooser {mv.get(CHOOSER_KEY, choosers()[0])}"
               f", limit {mv.get(LIMIT_KEY, 'move slots')}, fill {mv.get(FILL_KEY, True)}"
               + (", pushed after its own" if mv.get(PUSH_KEY) else ""))
+   if HELD_ITEMS_KEY in m:
+      out.append(f"  held items {m[HELD_ITEMS_KEY]}")
    out.append(f"  afterwards {m.get(AFTERWARDS_KEY, afterwards_choices()[0])}, delivery "
               f"{m.get(DELIVERY_KEY, deliveries()[0])}, eggs {'allowed' if m.get(EGGS_KEY) else 'refused'}")
    msgs = m.get(MESSAGES_KEY) if isinstance(m.get(MESSAGES_KEY), dict) else {}
@@ -602,7 +694,7 @@ def add_method(doc: Document, name: str, count: int = DEFAULT_COUNT, at: int | N
    page edits from; the engine's defaults for the rest).
    @param doc    any manifest Document of the battle
    @param name   its name
-   @param count  its inputs (2 to the platform's most)
+   @param count  its inputs (1 to the platform's most)
    @param at     its position (None: last)
    @return None
    """
@@ -683,6 +775,8 @@ def rename_method(doc: Document, old: str, new: str, follow: bool = True) -> lis
       for role in roles_of(m):
          # C9: `input.OLD.ROLE` reads follow the method's new name
          qualified += rename_input_subject(doc, f"{old}.{role}", f"{new}.{role}")
+         # ... and so do its item slots' `field.combine_item(OLD.ROLE)`
+         qualified += logic.references(doc, ITEM_ROLE_LISTS, f"{old}.{role}", f"{new}.{role}", RENAME_LABEL)
       return (logic.references(doc, LOGIC_LISTS, old, new, RENAME_LABEL) + sorted(set(qualified)) +
               [f"structure: {f}" for f in followed])
    places = _guarded(doc, change)
@@ -801,6 +895,16 @@ def set_afterwards(doc: Document, name: str, after: str) -> None:
    _set(doc, name, AFTERWARDS_KEY, _choice(after, afterwards_choices(), "afterwards"), afterwards_choices()[0])
 
 
+def set_held_items(doc: Document, name: str, where: str) -> None:
+   """!Sets where the items go that consumed records hold.
+   @param doc    any manifest Document of the battle
+   @param name   method name
+   @param where  one of held_items_choices()
+   @return None
+   """
+   _set(doc, name, HELD_ITEMS_KEY, _choice(where, held_items_choices(), "held items"), held_items_choices()[0])
+
+
 def set_allow_eggs(doc: Document, name: str, on: bool) -> None:
    """!Sets whether eggs may be inputs (package B2's egg role).
    @param doc   any manifest Document of the battle
@@ -877,6 +981,87 @@ def rename_slot_words(m: JsonDict, old: str, new: str) -> list[str]:
                           else None, m.get(NAME_KEY, ""))
 
 
+def _slot(m: JsonDict, slot: int) -> JsonDict:
+   """!One slot (live).
+   @param m     the method
+   @param slot  its index
+   @return the dict
+   @throws DocumentError out of range
+   """
+   slots = slots_of(m)
+   if not isinstance(slot, int) or not 0 <= slot < len(slots):
+      raise DocumentError(f"slot {slot!r}: {m.get(NAME_KEY)} has slots 0 to {len(slots) - 1}")
+   return slots[slot]
+
+
+def set_slot_item(doc: Document, name: str, slot: int, items: str | Sequence[str] | None) -> None:
+   """!Sets what a slot takes: items from the bag, or a record. The keys only the other kind has go (an item slot's
+   quantity; a record slot's requirement and `changed`). An expression reading the slot as the other kind stops the
+   data from compiling: refused.
+   @param doc    any manifest Document of the battle
+   @param name   method name
+   @param slot   slot index
+   @param items  an item, several, any_word(), or None: a record
+   @return None
+   """
+   s = _slot(method(doc, name), slot)
+
+   def change() -> None:
+      """!Writes it."""
+      if items is None:
+         s.pop(ITEM_KEY, None)
+         s.pop(QUANTITY_KEY, None)
+         return
+      s[ITEM_KEY] = items if isinstance(items, str) else list(items)
+      s.pop(REQUIRES_KEY, None)
+      if s.get(AFTERWARDS_KEY) not in slot_afterwards_choices(True):
+         s.pop(AFTERWARDS_KEY, None)
+   _guarded(doc, change)
+
+
+def set_slot_quantity(doc: Document, name: str, slot: int, quantity: int | str | None) -> None:
+   """!Sets how many an item slot takes.
+   @param doc       any manifest Document of the battle
+   @param name      method name
+   @param slot      slot index
+   @param quantity  a number or an expression over the method; None, "" or 1: one
+   @return None
+   """
+   s = _slot(method(doc, name), slot)
+   value = _number_or_name(quantity.strip()) if isinstance(quantity, str) else quantity
+   if value not in (None, "", 1) and not is_item_slot(s):
+      raise DocumentError(f"slot {slot} takes a record: only an item slot has a quantity")
+
+   def change() -> None:
+      """!Writes it."""
+      if value in (None, "", 1):
+         s.pop(QUANTITY_KEY, None)
+      else:
+         s[QUANTITY_KEY] = value
+   _guarded(doc, change)
+
+
+def set_slot_afterwards(doc: Document, name: str, slot: int, after: str | None) -> None:
+   """!Sets what happens to a slot's own input.
+   @param doc    any manifest Document of the battle
+   @param name   method name
+   @param slot   slot index
+   @param after  one of slot_afterwards_choices(), or None: what the method says
+   @return None
+   """
+   s = _slot(method(doc, name), slot)
+   if after is not None:
+      _choice(after, slot_afterwards_choices(is_item_slot(s)), "afterwards")
+
+   def change() -> None:
+      """!Writes it."""
+      if after is None:
+         s.pop(AFTERWARDS_KEY, None)
+      else:
+         s[AFTERWARDS_KEY] = after
+   _guarded(doc, change)
+
+
 def set_slot(doc: Document, name: str, slot: int, role: str | None = None, requires: str | None = None,
              clear_requires: bool = False) -> list[str]:
    """!Sets a slot's role (its rename follows the method's expressions and the effect logic's `input.ROLE`) and its
@@ -890,10 +1075,7 @@ def set_slot(doc: Document, name: str, slot: int, role: str | None = None, requi
    @return the places a role rename rewrote
    """
    m = method(doc, name)
-   slots = slots_of(m)
-   if not isinstance(slot, int) or not 0 <= slot < len(slots):
-      raise DocumentError(f"slot {slot!r}: {name} has slots 0 to {len(slots) - 1}")
-   s = slots[slot]
+   s = _slot(m, slot)
    old = str(s.get(ROLE_KEY, ""))
    if role is not None:
       role = role.strip()
@@ -910,8 +1092,11 @@ def set_slot(doc: Document, name: str, slot: int, role: str | None = None, requi
          # C9: the logic's reads of this method's role: `input.METHOD.ROLE` always; a bare `input.ROLE` only when no
          # other method gives the name (else it reads theirs and stays)
          places += rename_input_subject(doc, f"{name}.{old}", f"{name}.{role}")
+         # ... and the reads of an item slot, `field.combine_item(ROLE)`, the same way
+         places += logic.references(doc, ITEM_ROLE_LISTS, f"{name}.{old}", f"{name}.{role}", RENAME_LABEL)
          if not any(old in roles_of(o) for o in methods(doc) if o is not m):
             places += rename_input_subject(doc, old, role)
+            places += logic.references(doc, ITEM_ROLE_LISTS, old, role, RENAME_LABEL)
       if clear_requires:
          s.pop(REQUIRES_KEY, None)
       elif requires is not None:
@@ -949,6 +1134,7 @@ def input_users(doc: Document, name: str) -> list[str]:
    found: list[str] = []
    for role in roles_of(m):
       found += rename_input_subject(doc, f"{name}.{role}", None)
+      found += logic.per_owner(logic.references(doc, ITEM_ROLE_LISTS, f"{name}.{role}"))
    return sorted(set(found))
 
 
@@ -1345,8 +1531,8 @@ def set_source(doc: Document, name: str, kind: str, on: bool = True, limit: int 
    """
    _choice(kind, move_sources(), "move source")
    m = method(doc, name)
-   if role is not None and role not in roles_of(m):
-      raise DocumentError(f"from {role!r}: one of {name}'s slot roles ({', '.join(roles_of(m))})")
+   if role is not None and role not in record_roles(m):
+      raise DocumentError(f"from {role!r}: one of {name}'s slot roles ({', '.join(record_roles(m))})")
    if role is not None and every:
       raise DocumentError("a source reading one input does not take the whole list")
 
@@ -1462,6 +1648,9 @@ def _expressions(m: JsonDict) -> Iterator[tuple[JsonDict, str, str]]:
    @return (dict holding it, its key, "where" string) per expression
    """
    name = m.get(NAME_KEY)
+   for k, sl in enumerate(slots_of(m)):
+      if isinstance(sl.get(QUANTITY_KEY), str):
+         yield sl, QUANTITY_KEY, f"{METHODS_KEY} {name}: slot {k} {QUANTITY_KEY}"
    for key in (ODDS_KEY, FEE_KEY):
       if isinstance(m.get(key), dict) and isinstance(m[key].get(VALUE_KEY), str):
          yield m[key], VALUE_KEY, f"{METHODS_KEY} {name}: {key}"
@@ -1554,16 +1743,19 @@ def word_of(prefix_word: str, name: str) -> str:
 
 
 def follow_entry(d: JsonDict, kind: str, old: str, new: str | None) -> list[str]:
-   """!A species' or type's rename (or, with None, its readers): recipes, results, table cells keyed by the type,
-   type matchers and the words sp.NAME / type.NAME. A move's rename is core.battle's (the species' combine_moves).
+   """!A species', type's or item's rename (or, with None, its readers): recipes, results, table cells keyed by the
+   type, type and item matchers, the item slots' items and the words sp.NAME / type.NAME (item.NAME:
+   core.structure.field_expressions). A move's rename is core.battle's (the species' combine_moves).
    @param d     the battle data (core.battle.merged(); change it only inside an edit())
-   @param kind  "species" or "types"
+   @param kind  "species", "types" or "items" (nothing follows the others)
    @param old   the name
    @param new   its new name, or None to only look
    @return "where" strings
    """
    bc = _bc()
    found: list[str] = []
+   if kind == "items":
+      return _follow_item(d, old, new)
    if kind not in ("species", "types"):
       return found
    for m in _methods_of(d):
@@ -1596,6 +1788,32 @@ def follow_entry(d: JsonDict, kind: str, old: str, new: str | None) -> list[str]
    found += _words(d, {word_of(prefix, old): word_of(prefix, new or old)}, new is not None)
    if kind == "types":
       found += _has_type_words(d, old, new)
+   return found
+
+
+def _follow_item(d: JsonDict, old: str, new: str | None) -> list[str]:
+   """!An item's rename (or its readers) in the item slots and the item matchers.
+   @param d    the battle data
+   @param old  the item
+   @param new  its new name, or None to only look
+   @return "where" strings
+   """
+   found = []
+   for m in _methods_of(d):
+      where = f"{METHODS_KEY} {m.get(NAME_KEY)}"
+      for k, sl in enumerate(slots_of(m)):
+         if old in slot_items(sl):
+            found.append(f"{where}: slot {k} {ITEM_KEY}")
+            if new is not None:
+               given = sl[ITEM_KEY]
+               sl[ITEM_KEY] = [new if x == old else x for x in given] if isinstance(given, list) else new
+      for k, r in enumerate(rules_of(m)):
+         recipe = r.get(RECIPE_KEY)
+         for x in recipe if isinstance(recipe, list) else []:
+            if isinstance(x, dict) and x.get(ITEM_KEY) == old:
+               found.append(f"{where}: rule {k} recipe")
+               if new is not None:
+                  x[ITEM_KEY] = new
    return found
 
 
@@ -1739,6 +1957,16 @@ def message_uses(doc: Document, key: str, new: str | None = None) -> list[str]:
    return found
 
 
+def message_args(doc: Document) -> dict[str, set[str]]:
+   """!The placeholders the methods' messages may use besides the usual ones ({item} where a method takes items).
+   @param doc  any manifest Document of the battle
+   @return message key -> names
+   """
+   given = [m for m in methods(doc) if any(is_item_slot(s) for s in slots_of(m))]
+   return {key: {ITEM_KEY} for m in given if isinstance(m.get(MESSAGES_KEY), dict)
+           for key in m[MESSAGES_KEY].values() if isinstance(key, str)}
+
+
 # -- previews ----------------------------------------------------------------------------------------------------------
 
 def preview(project: BattleProject, name: str, records: Sequence[Mapping[str, Any]],
@@ -1747,7 +1975,8 @@ def preview(project: BattleProject, name: str, records: Sequence[Mapping[str, An
    pick gives its group), with the moves its sources would gather for the result.
    @param project  BattleProject
    @param name     method name
-   @param records  the inputs: {"species", "level", roles, "moves"} (a test save's boxed creature works)
+   @param records  the inputs: {"species", "level", roles, "moves"} (a test save's boxed creature works); an item
+                   slot's {"item", "held" (how many the bag holds; absent: enough)}
    @param context  context value name -> value or value name
    @param game     "flag.NAME" / "var.NAME" -> value (absent: 0)
    @return the engine's preview dict plus "moves" (the candidates) and "group_name" (a random pick's group)
@@ -1772,13 +2001,41 @@ def preview(project: BattleProject, name: str, records: Sequence[Mapping[str, An
    return out
 
 
+def is_item_input(given: Mapping[str, Any]) -> bool:
+   """!Whether a preview's input is an item (a record may hold one: it has a species too).
+   @param given  the input
+   @return true for {"item", "held"}
+   """
+   return ITEM_KEY in given and SPECIES_FIELD not in given
+
+
+def item_names(doc: Document) -> list[str]:
+   """!The battle's items (an item slot's choices).
+   @param doc  any manifest Document of the battle
+   @return names
+   """
+   return [str(e.get("name")) for e in battle.entries(battle.content_doc(doc), "items") if isinstance(e, dict)]
+
+
+def item_choices(doc: Document, slot: Mapping[str, Any]) -> list[str]:
+   """!The items one slot takes, by name.
+   @param doc   any manifest Document of the battle
+   @param slot  the slot
+   @return names ([] for a record's slot)
+   """
+   given = slot_items(slot)
+   return item_names(doc) if given == [any_word()] else given
+
+
 def preview_text(p: Mapping[str, Any], records: Sequence[Mapping[str, Any]]) -> str:
    """!A preview as a line ("A + B -> C (level 6)").
    @param p        preview()
    @param records  the inputs
    @return the text ("a chance may change it" when a rule with a chance could come first)
    """
-   head = " + ".join(f"{r.get(SPECIES_FIELD)} Lv {r.get(LEVEL_FIELD, 1)}" for r in records)
+   takes = [*p.get("quantities", ()), *([0] * len(records))]   # a refusal may leave the later ones out
+   head = " + ".join(f"{n or 1} {r[ITEM_KEY]}" if is_item_input(r) else
+                     f"{r.get(SPECIES_FIELD)} Lv {r.get(LEVEL_FIELD, 1)}" for r, n in zip(records, takes))
    if p["status"] != "ok":
       slot = f" (slot {p['slot']})" if p.get("slot") is not None else ""
       return f"{head} -> refused: {p['status']}{slot}"

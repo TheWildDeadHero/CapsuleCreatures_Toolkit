@@ -85,6 +85,8 @@ RESOURCES_LIST = "resources"
 COMBINE_LIST = "combine_methods"
 ## B1: the name list of the combination methods' slot roles (`input.ROLE`).
 COMBINE_SLOTS_LIST = "combine_slots"
+## The name list of the combination methods' item slots (`field.combine_item(ROLE)`).
+COMBINE_ITEMS_LIST = "combine_items"
 ## Palette template slot of the move resources (statement_templates()).
 MOVE_RESOURCES_SLOT = "move_resources"
 ## Primitive arguments that are expressions of a known kind (the kind their names resolve in).
@@ -1172,6 +1174,8 @@ def name_lists(project: BattleProject) -> dict[str, list[str]]:
    # (`input.ROLE`; catalog() gives each role's input index)
    lists[COMBINE_LIST] = _names(d, COMBINE_LIST)
    lists[COMBINE_SLOTS_LIST] = list(_combine_slots(d))
+   # (a role two methods give different slots cannot be named alone)
+   lists[COMBINE_ITEMS_LIST] = [role for role, slot in _combine_items(d).items() if slot is not None]
    # G4: the species' form names, "base" first (effect `form WHO NAME`; the engine's form_names_of())
    species = d.get("species")
    lists["forms"] = list(bc.form_names_of([s for s in species if isinstance(s, dict)]
@@ -1189,10 +1193,28 @@ def _combine_slots(d: JsonDict) -> dict[str, int | None]:
    @param d  the manifests as one (manifest_view())
    @return role -> index or None
    """
+   return _bc().combine_slot_roles(_combine_methods(d))
+
+
+def _combine_items(d: JsonDict) -> dict[str, int | None]:
+   """!The combination methods' item slots and their input slots (the engine's combine_item_roles(): each also by its
+   method, METHOD.ROLE; None when two methods give one role different slots).
+   @param d  the manifests as one (manifest_view())
+   @return role -> slot or None
+   """
+   return _bc().combine_item_roles(_combine_methods(d))
+
+
+def _combine_methods(d: JsonDict) -> list[JsonDict]:
+   """!What the engine's combine_slot_roles() and combine_item_roles() read of the combination methods.
+   @param d  the manifests as one (manifest_view())
+   @return per method its name, its slot roles and each slot's place among the records
+   """
    from .structure import combination   # local: see name_lists()
    given = d.get(COMBINE_LIST)
    methods = [m for m in given if isinstance(m, dict)] if isinstance(given, list) else []
-   return _bc().combine_slot_roles([{"roles": combination.roles_of(m)} for m in methods])
+   return [{"name": m.get("name"), "roles": combination.roles_of(m),
+            "records": _bc().combine_record_places(combination.slots_of(m))} for m in methods]
 
 
 def _declared_messages(d: JsonDict) -> list[str | None]:
@@ -1223,7 +1245,11 @@ def catalog(project: BattleProject) -> Any:
    view = manifest_view(project.battle)
    lists = {**lists, RESOURCES_LIST: resource_entries(view), "messages": _declared_messages(view),
             # B1: each slot role with its input index
-            COMBINE_SLOTS_LIST: [{"name": r, "input": k} for r, k in _combine_slots(view).items()]}
+            # (and with its method, `input.METHOD.ROLE`)
+            COMBINE_SLOTS_LIST: [{"name": r, "input": k} for r, k in
+                                 [*_combine_slots(view).items(),
+                                  *bc.combine_qualified_roles(_combine_methods(view)).items()]],
+            COMBINE_ITEMS_LIST: [{"name": r, "input": k} for r, k in _combine_items(view).items()]}
    return bc.battle_catalog(lists, staged, layout, points, lists["texts"], lists["cues"], lists["tags"],
                             _condition_entries(manifest_view(project.battle)), lists["move_flags"])
 
@@ -1891,6 +1917,7 @@ PALETTE = {
    # B1: a combination's run (on combine): which method runs, an input's values onto the result (copied, the better
    # of several picks, a chance, added), a refusal
    "Combination": [("method runs", "if field.combine_method == {combine_methods} {}"),
+                   ("item given", "if field.combine_item({combine_items}) == {items} {}"),
                    ("inherit", "inherit {roles} from input.1;"),
                    ("inherit pick", "inherit_pick {roles} 3;"),
                    ("inherit odds", "inherit_odds {roles} from input.1 1 2;"),

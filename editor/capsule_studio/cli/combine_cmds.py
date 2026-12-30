@@ -7,12 +7,15 @@
     battle FILE combine remove NAME                   refused while effect logic or the game's scripts name it
     battle FILE combine rename OLD NEW                effect logic and the game's scripts follow
     battle FILE combine move NAME up|down
-    battle FILE combine set NAME KEY VALUE            label | kind | delivery | afterwards | allow_eggs | level | odds |
-                                                      fee (odds / fee "": none)
+    battle FILE combine set NAME KEY VALUE            label | kind | delivery | afterwards | held_items | allow_eggs |
+                                                      level | odds | fee (odds / fee "": none)
     battle FILE combine count NAME MIN [MAX]          the inputs (slots added or dropped at the end)
-    battle FILE combine slot NAME K [--role R] [--requires EXPR | --no-requires]
+    battle FILE combine slot NAME K [--role R] [--requires EXPR | --no-requires] [--item ITEM,... | --record]
+                                  [--quantity N] [--afterwards kept|consumed|changed|method]
                                                       a slot's role (the method's expressions and input.ROLE follow)
-                                                      and requirement
+                                                      and requirement; the items it takes ("any": any item) and how
+                                                      many (a number or an expression); what happens to its input
+                                                      (method: what the method says)
     battle FILE combine table NAME add T KEY | remove T | rename T NEW | key T KEY | symmetric T on|off |
                                    cell T A B [VALUE] (no VALUE: the cell goes)
     battle FILE combine rule NAME add recipe A,B,... RESULT | add table T | add expression EXPR
@@ -28,14 +31,15 @@
                                                       --from: the one slot role it reads (its moves in slot
                                                       order); without it every input
     battle FILE combine message NAME MOMENT [KEY]     the battle message at a moment (no KEY: none)
-    battle FILE combine preview NAME SPECIES[:LEVEL] ... [--context N=V] [--save SAVE --slots S,S]
+    battle FILE combine preview NAME SPECIES[:LEVEL] | item=ITEM[:HELD] ... [--context N=V] [--save SAVE --slots S,S]
                                                       N: a context value, flag.NAME or var.NAME;
+                                                      HELD: how many the bag holds (enough without it);
                                                       "A + B -> C" without the random parts (a test save's boxed
                                                       creatures by slot)
 
-A recipe's matchers are species names, any (every input), FIELD=VALUE (a species field value), type=TYPE or when=EXPR
-(a condition over that input's record, e.g. "when=level >= 10 && knows.tap"). Editing actions save only when the result
-compiles (battle_cmds.save_if_valid).
+A recipe's matchers are species names, any (every input), FIELD=VALUE (a species field value), type=TYPE, item=ITEM (an
+item slot's input) or when=EXPR (a condition over that input's record, e.g. "when=level >= 10 && knows.tap"). Editing
+actions save only when the result compiles (battle_cmds.save_if_valid).
 """
 from __future__ import annotations
 
@@ -50,7 +54,7 @@ from .main import CommandError
 ## `move` directions and their deltas.
 MOVES = {"up": -1, "down": 1}
 ## The method keys `set` writes.
-SET_KEYS = ["label", "kind", "delivery", "afterwards", "allow_eggs", "level", "odds", "fee"]
+SET_KEYS = ["label", "kind", "delivery", "afterwards", "held_items", "allow_eggs", "level", "odds", "fee"]
 ## The words of on / off arguments.
 ON_OFF = {"on": True, "off": False}
 ## A preview record's separator (SPECIES:LEVEL).
@@ -61,6 +65,10 @@ CELL_PAIR_ARGS, CELL_VALUE_ARGS = 2, 3
 RULE_ONE_ARGS, RECIPE_ARGS = 2, 3
 ## Argument count of the rule actions naming a rule and one more (move K up|down, when K EXPR).
 RULE_INDEX_ARGS = 2
+## What `slot --afterwards` takes for the method's own setting.
+METHOD_WORD = "method"
+## How a preview input that is an item starts.
+ITEM_PREFIX = "item="
 ## A preview record's level without one.
 DEFAULT_LEVEL = 1
 
@@ -104,12 +112,18 @@ def register_actions(s: argparse._SubParsersAction) -> None:
    r.add_argument("lo", type=int)
    r.add_argument("hi", type=int, nargs="?")
    r.set_defaults(run=cmd_count)
-   r = a.add_parser("slot", help="a slot's role and requirement")
+   r = a.add_parser("slot", help="a slot's role, requirement, items, quantity and afterwards")
    r.add_argument("name")
    r.add_argument("slot", type=int)
    r.add_argument("--role")
    r.add_argument("--requires")
    r.add_argument("--no-requires", action="store_true")
+   takes = r.add_mutually_exclusive_group()
+   takes.add_argument("--item", help=f"the items it takes, comma separated ({combination.any_word()}: any item)")
+   takes.add_argument("--record", action="store_true", help="it takes a creature")
+   r.add_argument("--quantity", help="how many of the item (a number or an expression)")
+   r.add_argument("--afterwards", choices=[*combination.slot_afterwards_choices(), METHOD_WORD],
+                  help="what happens to its input")
    r.set_defaults(run=cmd_slot)
    r = a.add_parser("table", help="a method's tables")
    r.add_argument("name")
@@ -151,7 +165,7 @@ def register_actions(s: argparse._SubParsersAction) -> None:
    r.set_defaults(run=cmd_message)
    r = a.add_parser("preview", help="what a combination gives (no random parts)")
    r.add_argument("name")
-   r.add_argument("records", nargs="*", help="SPECIES[:LEVEL]")
+   r.add_argument("records", nargs="*", help="SPECIES[:LEVEL], or item=ITEM[:HELD]")
    r.add_argument("--context", action="append", default=[], help="NAME=VALUE (a context value, flag.NAME, var.NAME)")
    r.add_argument("--save", help="a test save whose boxed creatures are the inputs")
    r.add_argument("--slots", help="their storage slots, comma separated")
@@ -239,7 +253,7 @@ def cmd_set(args: argparse.Namespace) -> int:
    doc, name, key, value = p.structure, args.name, args.key, args.value
    setters = {"label": combination.set_label, "kind": combination.set_kind,
               "delivery": combination.set_delivery, "afterwards": combination.set_afterwards,
-              "level": combination.set_level}
+              "held_items": combination.set_held_items, "level": combination.set_level}
    with doc.edit(f"Combination {key}"):
       if key in setters:
          setters[key](doc, name, value)
@@ -264,13 +278,20 @@ def cmd_count(args: argparse.Namespace) -> int:
 
 
 def cmd_slot(args: argparse.Namespace) -> int:
-   """!Sets a slot's role or requirement.
+   """!Sets a slot's role, requirement, items, quantity or afterwards.
    @param args  parsed arguments
    @return 0 or 1
    """
    p = open_project(args)
-   with p.structure.edit("Combination slot"):
-      places = combination.set_slot(p.structure, args.name, args.slot, args.role, args.requires, args.no_requires)
+   doc, name, slot = p.structure, args.name, args.slot
+   with doc.edit("Combination slot"):
+      if args.record or args.item is not None:
+         combination.set_slot_item(doc, name, slot, None if args.record else combination.parse_items(args.item))
+      if args.quantity is not None:
+         combination.set_slot_quantity(doc, name, slot, args.quantity)
+      if args.afterwards is not None:
+         combination.set_slot_afterwards(doc, name, slot, None if args.afterwards == METHOD_WORD else args.afterwards)
+      places = combination.set_slot(doc, name, slot, args.role, args.requires, args.no_requires)
    for place in places:
       print(f"followed: {place}")
    return save_if_valid(p)
@@ -427,6 +448,10 @@ def cmd_preview(args: argparse.Namespace) -> int:
    p = open_project(args)
    records: list[dict[str, Any]] = []
    for text in args.records:
+      if text.startswith(ITEM_PREFIX):
+         item, _sep, held = text[len(ITEM_PREFIX):].partition(LEVEL_SEP)
+         records.append({"item": item, **({"held": int(held)} if held else {})})
+         continue
       species, _sep, level = text.partition(LEVEL_SEP)
       records.append({"species": species, "level": int(level) if level else DEFAULT_LEVEL})
    if args.save is not None:
