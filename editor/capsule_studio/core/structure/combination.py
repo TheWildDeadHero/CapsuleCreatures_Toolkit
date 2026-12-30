@@ -133,6 +133,8 @@ LOGIC_LISTS = (METHODS_KEY,)
 RENAME_LABEL = "Rename combination method"
 ## The script statement's word (`combine KIND NAME`).
 SCRIPT_WORD = "combine"
+## The live expressions a nurseries' stand-in holds (_readers(); no manifest key).
+OWN_VALUES = "own values"
 ## The hook the methods run (`on combine`).
 HOOK = "combine"
 ## The subject word of the inputs in effect logic (`input.ROLE`).
@@ -775,7 +777,8 @@ def show_lines(doc: Document, name: str) -> list[str]:
    if HELD_ITEMS_KEY in m:
       out.append(f"  held items {m[HELD_ITEMS_KEY]}")
    out.append(f"  afterwards {m.get(AFTERWARDS_KEY, afterwards_choices()[0])}, delivery "
-              f"{m.get(DELIVERY_KEY, deliveries()[0])}, eggs {'allowed' if m.get(EGGS_KEY) else 'refused'}")
+              f"{m.get(DELIVERY_KEY, deliveries()[0])}, eggs {'allowed' if m.get(EGGS_KEY) else 'refused'}" +
+              (", inputs from the boxes" if from_boxes(m) else ""))
    msgs = m.get(MESSAGES_KEY) if isinstance(m.get(MESSAGES_KEY), dict) else {}
    out.append(f"  messages: {', '.join(f'{k} {v}' for k, v in msgs.items()) or 'none'}")
    return out
@@ -1070,6 +1073,24 @@ def set_allow_eggs(doc: Document, name: str, on: bool) -> None:
    @return None
    """
    _set(doc, name, EGGS_KEY, bool(on), False)
+
+
+def set_from_boxes(doc: Document, name: str, on: bool) -> None:
+   """!Sets whether inputs may come out of the storage boxes (`combine open` lists them, `box N` names one).
+   @param doc   any manifest Document of the battle
+   @param name  method name
+   @param on    allowed
+   @return None
+   """
+   _set(doc, name, _bc().COMBINE_FROM_BOXES_KEY, bool(on), False)
+
+
+def from_boxes(m: Mapping[str, Any]) -> bool:
+   """!Whether a method's inputs may come out of the storage boxes.
+   @param m  the method
+   @return allowed
+   """
+   return m.get(_bc().COMBINE_FROM_BOXES_KEY) is True
 
 
 def set_level(doc: Document, name: str, expr: str) -> None:
@@ -1933,6 +1954,7 @@ def _expressions(m: JsonDict) -> Iterator[tuple[JsonDict, str, str]]:
    @return (dict holding it, its key, "where" string) per expression
    """
    name = m.get(NAME_KEY)
+   yield from m.get(OWN_VALUES, ())   # a stand-in for the nurseries (_readers())
    for k, sl in enumerate(slots_of(m)):
       if isinstance(sl.get(QUANTITY_KEY), str):
          yield sl, QUANTITY_KEY, f"{METHODS_KEY} {name}: slot {k} {QUANTITY_KEY}"
@@ -1988,6 +2010,18 @@ def _methods_of(d: JsonDict) -> list[JsonDict]:
    return [m for m in lst if isinstance(m, dict)] if isinstance(lst, list) else []
 
 
+def _readers(d: JsonDict) -> list[JsonDict]:
+   """!What reads the combination language's words: the methods, and the nurseries' own expressions, each nursery's as a
+   method whose one input is the held record.
+   @param d  core.battle.merged()
+   @return live method dicts and stand-ins that hold the live expressions
+   """
+   from . import nursery   # local: it imports this module
+   own = nursery.value_expressions(d)
+   stand_in = {INPUTS_KEY: {SLOTS_KEY: [{ROLE_KEY: nursery.record_word()}]}, OWN_VALUES: own}
+   return _methods_of(d) + ([stand_in] if own else [])
+
+
 def _words(d: JsonDict, mapping: Mapping[str, str], write: bool) -> list[str]:
    """!Rewrites (or finds) exact words in every method's expressions and conditions.
    @param d        the battle data
@@ -1996,7 +2030,7 @@ def _words(d: JsonDict, mapping: Mapping[str, str], write: bool) -> list[str]:
    @return "where" strings
    """
    out = []
-   for m in _methods_of(d):
+   for m in _readers(d):
       out += _rewrite_method(m, lambda w: mapping.get(w), m.get(NAME_KEY, ""), write, True)
    return out
 
@@ -2010,7 +2044,7 @@ def _suffix_words(d: JsonDict, old: str, new: str | None, prefixes_of: Callable[
    @return "where" strings
    """
    out = []
-   for m in _methods_of(d):
+   for m in _readers(d):
       pre = set(prefixes_of(m))
 
       def fn(w: str, pre: set[str] = pre) -> str | None:
@@ -2116,7 +2150,7 @@ def _has_type_words(d: JsonDict, old: str, new: str | None) -> list[str]:
    bc = _bc()
    before, after = str(bc.combine_has_type_word(old)), str(bc.combine_has_type_word(new or old))
    out = []
-   for m in _methods_of(d):
+   for m in _readers(d):
       prefixes = _part_prefixes(m)
 
       def fn(w: str, prefixes: list[str] = prefixes) -> str | None:
@@ -2147,7 +2181,7 @@ def follow_species_field(d: JsonDict, old: str, new: str | None) -> list[str]:
    @return "where" strings
    """
    found = _suffix_words(d, old, new, _part_prefixes)
-   for m in _methods_of(d):
+   for m in _readers(d):
       mname = m.get(NAME_KEY)
 
       def value_word(w: str) -> str | None:

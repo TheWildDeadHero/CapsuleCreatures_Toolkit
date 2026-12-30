@@ -201,6 +201,9 @@ class CombinationPanel(BattlePanel):
       ## Eggs may be inputs.
       self.eggs = QtWidgets.QCheckBox("Eggs may be inputs")
       self.eggs.clicked.connect(lambda on: self._set(lambda d, n: cb_model.set_allow_eggs(d, n, bool(on))))
+      ## Inputs may come out of the storage boxes.
+      self.from_boxes = QtWidgets.QCheckBox("Inputs may come out of the storage boxes")
+      self.from_boxes.clicked.connect(lambda on: self._set(lambda d, n: cb_model.set_from_boxes(d, n, bool(on))))
       ## Fewest and most inputs.
       self.count_lo, self.count_hi = QtWidgets.QSpinBox(), QtWidgets.QSpinBox()
       for s in (self.count_lo, self.count_hi):
@@ -226,6 +229,7 @@ class CombinationPanel(BattlePanel):
       form.addRow("Inputs afterwards", self.afterwards)
       form.addRow("Their held items", self.held_items)
       form.addRow("", self.eggs)
+      form.addRow("", self.from_boxes)
       form.addRow("Inputs", count_row)
       form.addRow("Level", self.level)
       form.addRow("Odds (of 100)", self.odds)
@@ -574,6 +578,7 @@ class CombinationPanel(BattlePanel):
       set_combo(self.afterwards, cb_model.afterwards_choices(), row["afterwards"])
       set_combo(self.held_items, cb_model.held_items_choices(), row["held_items"])
       set_check(self.eggs, m.get("allow_eggs", False))
+      set_check(self.from_boxes, cb_model.from_boxes(m))
       for s in (self.count_lo, self.count_hi):
          s.setMinimum(lim["min_inputs"])
          set_spin_max(s, lim["inputs"])

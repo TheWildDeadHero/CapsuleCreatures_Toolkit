@@ -95,8 +95,9 @@ def scoped_holders(d: JsonDict) -> list[tuple[JsonDict, str, str, frozenset[str]
    combination slots' requirements and recipe conditions, and (C9) every combination expression (odds, fee, level, each
    rule's when, chance and expression, each pick's where: core.structure.combination's). One path for all of them, so a
    rename of anything an expression names (an item's `item.NAME`, a role, a species field, a stat, a script flag or
-   variable) follows into each, and a removal is refused while any reads it. The eggs and nursery sections name
-   entries, never expressions (core.structure.nursery follows those).
+   variable) follows into each, and a removal is refused while any reads it. So do the
+   nurseries' own experience and fee expressions. What the eggs and nursery sections name besides is followed by
+   core.structure.nursery.
    @param d  the battle data (core.battle.merged())
    @return (dict holding it, its key, "where" string, the slot roles its words may start with) per expression
    """
@@ -117,7 +118,8 @@ def scoped_holders(d: JsonDict) -> list[tuple[JsonDict, str, str, frozenset[str]
       # C9: the method's own expressions (the combination language: its words follow here too)
       roles = frozenset(combination.roles_of(m))
       out += [(*h, roles) for h in combination.method_expressions(m)]
-   return out
+   from . import nursery   # local: it imports core.structure
+   return out + [(*h, frozenset({nursery.record_word()})) for h in nursery.value_expressions(d)]
 
 
 def follow(d: JsonDict, mapping: Mapping[str, str], write: bool = True) -> list[str]:

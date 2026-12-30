@@ -10,7 +10,8 @@
     battle FILE combine set NAME KEY VALUE            label | kind | delivery | afterwards | held_items | allow_eggs |
                                                       level | odds | fee (odds / fee "": none) | result_chooser
                                                       (first: the first rule that matches; player, random or best:
-                                                      every match is offered and one is picked)
+                                                      every match is offered and one is picked) | from_boxes (on:
+                                                      inputs may come out of the storage boxes)
     battle FILE combine count NAME MIN [MAX]          the inputs (slots added or dropped at the end)
     battle FILE combine slot NAME K [--role R] [--requires EXPR | --no-requires] [--item ITEM,... | --record]
                                   [--quantity N] [--afterwards kept|consumed|changed|method]
@@ -66,7 +67,7 @@ from .main import CommandError
 MOVES = {"up": -1, "down": 1}
 ## The method keys `set` writes.
 SET_KEYS = ["label", "kind", "delivery", "afterwards", "held_items", "allow_eggs", "level", "odds", "fee",
-            "result_chooser"]
+            "result_chooser", "from_boxes"]
 ## The words of on / off arguments.
 ON_OFF = {"on": True, "off": False}
 ## A preview record's separator (SPECIES:LEVEL).
@@ -282,13 +283,14 @@ def cmd_set(args: argparse.Namespace) -> int:
               "delivery": combination.set_delivery, "afterwards": combination.set_afterwards,
               "held_items": combination.set_held_items, "level": combination.set_level,
               "result_chooser": combination.set_result_chooser}
+   flags = {"allow_eggs": combination.set_allow_eggs, "from_boxes": combination.set_from_boxes}
    with doc.edit(f"Combination {key}"):
       if key in setters:
          setters[key](doc, name, value)
-      elif key == "allow_eggs":
+      elif key in flags:
          if value not in ON_OFF:
-            raise CommandError("allow_eggs: on or off")
-         combination.set_allow_eggs(doc, name, ON_OFF[value])
+            raise CommandError(f"{key}: on or off")
+         flags[key](doc, name, ON_OFF[value])
       else:
          combination.set_value(doc, name, key, value or None)
    return save_if_valid(p)
