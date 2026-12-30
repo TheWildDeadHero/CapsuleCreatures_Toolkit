@@ -5,6 +5,24 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
 
 ## Unreleased
 
+- **Several nurseries**: Structure > Nursery's **Nurseries** box adds,
+  removes, renames and orders nurseries, each with its own method, step
+  effect, slots, odds scale, experience and fee. **Experience** and **Fee**
+  take the nursery's own expression instead of the ruleset's pipeline. The
+  first **Add** turns the one nursery into the first of a list, so scripts
+  that name none and older saves still mean it. The game's scripts
+  (`in NAME`) follow a rename, renames of fields, roles, methods and step
+  effects follow into every nursery, and a nursery that a script names is
+  not removed. The Test save page fills each nursery. Command line:
+  `nursery add NAME METHOD CHECK`, `remove`, `rename`, `move`,
+  `nursery set KEY VALUE --in NAME`, `nursery fee ... --in NAME`,
+  `testsave nursery ... --in NAME`. Needs the engine of the same release.
+
+- **Combination inputs from the boxes**: Structure > Combination's
+  **Method** tab has **Inputs may come out of the storage boxes**. Command
+  line: `combine set NAME from_boxes on`. Needs the engine of the same
+  release.
+
 - **Choosable inheritance**: Structure > Combination's **Moves** tab has a
   second page, **Other lists**: up to four lists of the creatures' record
   that the result inherits besides its moves (a custom role of several

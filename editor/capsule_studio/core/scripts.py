@@ -657,7 +657,7 @@ class ScriptProject:
       return count + len(followed)
 
    def rename_statement_name(self, word: str, kinds: list[str], old: str, new: str,
-                             implicit: list[tuple[str, str]] | None = None) -> int:
+                             implicit: list[tuple[str, str]] | None = None, mark: str | None = None) -> int:
       """!Renames a name of the battle manifest a statement names (engine F1 / the field actions: `field_effect
       start|active|remaining NAME`, `field_action available NAME`), and the implicit names the script compiler makes
       from it (a field effect's variable and expiry script) where the sources use them. Strings and comments are left
@@ -667,6 +667,7 @@ class ScriptProject:
       @param old       the current name
       @param new       the new name
       @param implicit  (old implicit name, new implicit name) pairs, or None
+      @param mark      the word right before the name (`nursery count in NAME`), or None: the name follows the kind
       @return number of places changed
       @throws ScriptsError when a source does not tokenize
       """
@@ -684,10 +685,13 @@ class ScriptProject:
          offsets = _line_offsets(text)
          spans = []
          for i, t in enumerate(toks):
-            # word KIND NAME: the name is two tokens after the word
+            # word KIND NAME: the name is two tokens after the word (or after the mark, later in the statement)
             if t.kind == "name" and t.text == word and i + STATEMENT_NAME_AHEAD < len(toks) and \
-                  toks[i + 1].text in kinds and toks[i + STATEMENT_NAME_AHEAD].text == old:
-               n = toks[i + STATEMENT_NAME_AHEAD]
+                  toks[i + 1].text in kinds:
+               at = i + STATEMENT_NAME_AHEAD if mark is None else _after_mark(toks, i + STATEMENT_NAME_AHEAD, mark)
+               if at is None or toks[at].text != old:
+                  continue
+               n = toks[at]
                start = offsets[n.line - 1] + n.col - 1
                spans.append((start, start + len(old), new))
          for old_name, new_name in implicit or []:
@@ -710,8 +714,23 @@ class ScriptProject:
       return count
 
 
+def _after_mark(toks: list[Token], start: int, mark: str) -> int | None:
+   """!The token after a word of a statement.
+   @param toks   tokens of one source
+   @param start  the first token to look at
+   @param mark   the word
+   @return the index of the token after it, or None when the statement ends first
+   """
+   for k in range(start, len(toks) - 1):
+      if toks[k].text == ";":
+         return None
+      if toks[k].kind == "name" and toks[k].text == mark:
+         return k + 1
+   return None
+
+
 def follow_rename(manifest: Path | None, word: str, kinds: list[str], old: str, new: str,
-                  implicit: list[tuple[str, str]] | None = None) -> list[str]:
+                  implicit: list[tuple[str, str]] | None = None, mark: str | None = None) -> list[str]:
    """!Makes a game's scripts follow a rename of a battle manifest name (ScriptProject.rename_statement_name()),
    saving the sources it changed; inside an edit group (core.document.group(): every Document edit), undoing the
    group puts the old name back and saves again, redoing renames again.
@@ -721,6 +740,7 @@ def follow_rename(manifest: Path | None, word: str, kinds: list[str], old: str, 
    @param old       the current name
    @param new       the new name
    @param implicit  (old implicit name, new implicit name) pairs, or None
+   @param mark      the word right before the name, or None: the name follows the kind
    @return the places rewritten ("FILE (n)"), [] when none
    """
    if manifest is None or old == new:
@@ -739,7 +759,7 @@ def follow_rename(manifest: Path | None, word: str, kinds: list[str], old: str, 
       except (ScriptsError, OSError, ValueError):
          return []
       before = dict(project.texts)
-      if project.rename_statement_name(word, kinds, a, b, pairs) == 0:
+      if project.rename_statement_name(word, kinds, a, b, pairs, mark) == 0:
          return []
       changed = [rel for rel in project.sources if project.texts.get(rel) != before.get(rel)]
       for rel in changed:

@@ -17,7 +17,8 @@ towards its next run; Set changes the selected one (0 to every - 1), the
 export writes them into the script banks (the effects' implicit variables).
 B2: a boxed creature may be an egg (Egg sets the selected one's hatch
 counter, Not egg clears it), and the Nursery box shows the nursery's slots
-(Structure > Nursery) with the record each holds (its level when left and the
+(Structure > Nursery; with several, of the one its list picks) with the
+record each holds (its level when left and the
 experience gained there; Leave / Take back) and the waiting result (an egg
 with its hatch counter, or a creature); the export writes them into the
 Nursery section.
@@ -232,6 +233,9 @@ class TestSavePanel(BattlePanel):
       """!Builds the Nursery box (B2): the slots with their records, the Leave / Take back row and the waiting result.
       @return the box
       """
+      ## The nursery the box shows.
+      self.home = QtWidgets.QComboBox()
+      self.home.activated.connect(lambda _i: self._fill_nursery())
       ## The nursery's slots.
       self.held = QtWidgets.QTableWidget(0, len(HELD_COLUMNS))
       self.held.setHorizontalHeaderLabels(HELD_COLUMNS)
@@ -273,18 +277,35 @@ class TestSavePanel(BattlePanel):
       result.addWidget(self.result_egg)
       result.addWidget(self.result_hatch)
       lay = QtWidgets.QVBoxLayout(box)
+      ## The row that picks the nursery (hidden while the structure has one).
+      self.home_row = QtWidgets.QWidget()
+      home = QtWidgets.QHBoxLayout(self.home_row)
+      home.setContentsMargins(0, 0, 0, 0)
+      home.addWidget(QtWidgets.QLabel("Nursery"))
+      home.addWidget(self.home, 1)
+      lay.addWidget(self.home_row)
       lay.addWidget(self.held)
       lay.addLayout(put)
       lay.addLayout(result)
       return box
 
+   def shown_home(self) -> str | None:
+      """!The nursery the box shows.
+      @return its name, or None without one
+      """
+      return self.home.currentText() or None
+
    def _fill_nursery(self) -> None:
-      """!Shows the nursery's slots and the waiting result (B2).
+      """!Shows the slots and the waiting result (B2) of the nursery the box shows.
       @return None
       """
       doc = self.battle_doc()
-      slots = nursery_model.slot_count(doc) if doc is not None else 0
-      held = {b.get(nursery_model.SLOT_KEY): b for b in nursery_model.held_of(self.save)} \
+      names = nursery_model.nursery_names(doc)
+      home = self.shown_home() if self.shown_home() in names else next(iter(names), None)
+      set_combo(self.home, names, home)
+      self.home_row.setVisible(len(names) > 1)
+      slots = nursery_model.slot_count(doc, home) if doc is not None else 0
+      held = {b.get(nursery_model.SLOT_KEY): b for b in nursery_model.held_of(self.save, doc, home)} \
          if self.save is not None else {}
       species = [str(e.get("name")) for e in battle.entries(doc, "species") if isinstance(e, dict)] \
          if doc is not None else []
@@ -302,7 +323,7 @@ class TestSavePanel(BattlePanel):
                self.held.setItem(r, c, QtWidgets.QTableWidgetItem(text))
          self.held.resizeColumnsToContents()
          set_combo(self.held_species, species, self.held_species.currentText() or (species[0] if species else None))
-         result = nursery_model.result_of(self.save) if self.save is not None else None
+         result = nursery_model.result_of(self.save, doc, home) if self.save is not None else None
          set_combo(self.result_species, [NONE_TEXT] + species,
                    result.get(nursery_model.SPECIES_KEY) if result is not None else NONE_TEXT)
          eggs = doc is not None and nursery_model.eggs(doc) is not None
@@ -755,19 +776,20 @@ class TestSavePanel(BattlePanel):
       species = self.held_species.currentText()
       if slot < 0 or not species:
          return False
-      level, gained = self.held_level.value(), self.held_gained.value()
+      level, gained, home = self.held_level.value(), self.held_gained.value(), self.shown_home()
       return self._change("Nursery slot", lambda save, doc: nursery_model.put_held(save, doc, slot, species, level,
-                                                                                   gained))
+                                                                                   gained, home))
 
    def take_back_selected(self) -> bool:
       """!Empties the selected nursery slot (B2).
       @return True when it went through
       """
-      slot = self.held.currentRow()
-      held = {b.get(nursery_model.SLOT_KEY) for b in nursery_model.held_of(self.save)} if self.save else set()
+      slot, home = self.held.currentRow(), self.shown_home()
+      held = {b.get(nursery_model.SLOT_KEY) for b in nursery_model.held_of(self.save, self.battle_doc(), home)} \
+         if self.save else set()
       if slot not in held:
          return False
-      return self._change("Nursery slot", lambda save, _doc: nursery_model.take_held(save, slot))
+      return self._change("Nursery slot", lambda save, doc: nursery_model.take_held(save, slot, False, doc, home))
 
    def set_result_from_form(self) -> bool:
       """!Writes the waiting result the form shows (B2: "(none)": nothing waits).
@@ -778,7 +800,9 @@ class TestSavePanel(BattlePanel):
       text = self.result_species.currentText()
       species = None if text in (NONE_TEXT, "") else text
       hatch = self.result_hatch.value() if self.result_egg.isChecked() else None
-      return self._change("Nursery result", lambda save, doc: nursery_model.set_result(save, doc, species, hatch))
+      home = self.shown_home()
+      return self._change("Nursery result", lambda save, doc: nursery_model.set_result(save, doc, species, hatch,
+                                                                                       name=home))
 
    def set_current_box(self, box: int) -> bool:
       """!Sets the current box.
