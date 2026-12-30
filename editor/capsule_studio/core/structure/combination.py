@@ -8,11 +8,13 @@
                      "afterwards": "consumed", "messages": {"combined": "merge_done"}}]
 
 The engine has no idea of breeding, fusion or synthesis: N records go in, the method's result rules (recipes, tables
-with a pick, expressions; the first that matches wins) choose a species, the `on combine` effect logic builds the
-result (the inheritance primitives) and the engine delivers it (tools/battlec/combine.py is the authority: every
-choice list, limit and check here is its). The expressions are the ruleset language over the inputs by slot role
-(ROLE.level, ROLE.species, ROLE.base, ROLE.type, ROLE.FIELD, ROLE.R), the aggregates (count, level_avg, ...), the
-context values, the words sp.NAME / type.NAME / FIELD.VALUE, a pick's cand.* and the level's / fee's result.*.
+with a pick, expressions; the first that matches wins, one with a chance only that often) choose a species, the `on
+combine` effect logic builds the result (the inheritance primitives) and the engine delivers it
+(tools/battlec/combine.py is the authority: every choice list, limit and check here is its). The expressions are the
+ruleset language over the inputs by slot role (ROLE.level, ROLE.species, ROLE.base, ROLE.type, ROLE.FIELD, ROLE.R,
+ROLE.stat.STAT, ROLE.knows.MOVE, ROLE.has_type.TYPE, ROLE.passive, a list's ROLE.R.0), the scripts' flag.NAME /
+var.NAME, the aggregates (count, level_avg, ...), the context values, the words sp.NAME / type.NAME / FIELD.VALUE, a
+pick's cand.* and the level's / fee's result.*.
 
 Each editing helper is one change: call it inside one edit() of either manifest. An edit that stops data that
 compiled from compiling is refused with the engine's message. A method's rename follows the effect logic
@@ -79,6 +81,14 @@ RESULTS_KEY = "results"
 ## A rule's parts.
 RECIPE_KEY, RESULT_KEY, TABLE_KEY, PICK_KEY, EXPRESSION_KEY, WHEN_KEY = ("recipe", "result", "table", "pick",
                                                                          "expression", "when")
+## A rule's chance ({"value": EXPR, "out_of": N}).
+CHANCE_KEY, OUT_OF_KEY = "chance", "out_of"
+## A matcher's separator as text (FIELD=VALUE, type=TYPE, when=EXPR).
+MATCH_SEP = "="
+## The brackets that keep a comma inside one matcher's text.
+OPEN_BRACKET, CLOSE_BRACKET = "(", ")"
+## What a flag or a variable is called in the preview's state (flag.NAME, var.NAME).
+GAME_PREFIXES = ("flag.", "var.")
 ## A pick's parts.
 WHERE_KEY, ORDER_KEY, CHOOSE_KEY, ELSE_KEY = "where", "order", "choose", "else"
 ## The result's level expression.
@@ -101,8 +111,8 @@ SCRIPT_WORD = "combine"
 HOOK = "combine"
 ## The subject word of the inputs in effect logic (`input.ROLE`).
 INPUT_SUBJECT = "input"
-## A word of an expression: a name with at most one dotted part, not inside a longer name.
-WORD = re.compile(r"(?<![A-Za-z0-9_.])[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?(?![A-Za-z0-9_.])")
+## A word of an expression: a name with its dotted parts, not inside a longer name.
+WORD = re.compile(r"(?<![A-Za-z0-9_.])[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*(?![A-Za-z0-9_.])")
 ## Default slot roles of a new method's inputs (more inputs: in2, in3, ...).
 DEFAULT_ROLES = ("first", "second")
 ## Prefix of a default role past DEFAULT_ROLES.
@@ -247,13 +257,17 @@ def limits(platform: str | None = None) -> dict[str, int]:
 
 
 def expression_words() -> dict[str, list[str]]:
-   """!The fixed words of the expressions (the editor's completion): aggregates, the input parts, the prefixes.
-   @return {"aggregates", "parts", "prefixes"}
+   """!The fixed words of the expressions (the editor's completion): aggregates, the input parts, the prefixes, and
+   what follows a slot role besides its parts, roles and fields.
+   @return {"aggregates", "parts", "prefixes", "reads"}
    """
    bc = _bc()
+   reads = [str(bc.STAT_PREFIX), str(bc.field_action_move_word("x")), str(bc.combine_has_type_word("x")),
+            str(bc.field_action_passive_word("x"))]
    return {"aggregates": [bc.COMBINE_COUNT_INPUT, *bc.COMBINE_AGGREGATES], "parts": list(bc.COMBINE_INPUT_PARTS),
            "prefixes": [bc.COMBINE_CANDIDATE, bc.COMBINE_RESULT, bc.COMBINE_SPECIES_WORD.rstrip("."),
-                        bc.COMBINE_TYPE_WORD.rstrip(".")]}
+                        bc.COMBINE_TYPE_WORD.rstrip("."), *(p.rstrip(".") for p in GAME_PREFIXES)],
+           "reads": [r.partition(".")[0] for r in reads]}
 
 
 # -- reading -----------------------------------------------------------------------------------------------------------
@@ -375,6 +389,83 @@ def method_rows(doc: Document) -> list[MethodRow]:
    return out
 
 
+def out_of_limits() -> tuple[int, int]:
+   """!What a rule's chance is out of.
+   @return (the engine's default, the highest)
+   """
+   bc = _bc()
+   return int(bc.COMBINE_DEFAULT_OUT_OF), int(bc.COMBINE_MAX_OUT_OF)
+
+
+def chance_text(rule: Mapping[str, Any]) -> str:
+   """!A rule's chance as text.
+   @param rule  the rule
+   @return e.g. "30 in 100", or "" for a rule without one
+   """
+   chance = rule.get(CHANCE_KEY)
+   if not isinstance(chance, dict):
+      return ""
+   return f"{chance.get(VALUE_KEY)} in {chance.get(OUT_OF_KEY, _bc().COMBINE_DEFAULT_OUT_OF)}"
+
+
+def parse_matchers(text: str) -> list[Any]:
+   """!A recipe's matchers from text (the page's question, the CLI): SPECIES, any, FIELD=VALUE, type=TYPE or
+   when=EXPR, comma separated (a comma inside brackets stays in its expression).
+   @param text  the text
+   @return the manifest's matchers
+   """
+   parts, depth = [""], 0
+   for ch in text:
+      depth += (ch == OPEN_BRACKET) - (ch == CLOSE_BRACKET)
+      if ch == "," and depth == 0:
+         parts.append("")
+      else:
+         parts[-1] += ch
+   out: list[Any] = []
+   for part in (p.strip() for p in parts):
+      key, sep, value = (x.strip() for x in part.partition(MATCH_SEP))
+      if sep:
+         out.append({key: _number_or_name(value)})
+      elif part:
+         out.append(part)
+   return out
+
+
+def _number_or_name(text: str) -> int | str:
+   """!A value typed as text.
+   @param text  the text
+   @return a number when it reads as one, else the text
+   """
+   return int(text) if text.isdecimal() else text
+
+
+def parse_state(text: str) -> tuple[JsonDict, dict[str, int]]:
+   """!What a preview's conditions read besides the inputs, from text: `moon_phase=full, flag.gate_open=1`.
+   @param text  NAME=VALUE pairs, comma separated: context values, flag.NAME and var.NAME
+   @return (context values, flags and variables)
+   @throws DocumentError for a pair without a value, or a flag or variable that is not a number
+   """
+   context: JsonDict = {}
+   game: dict[str, int] = {}
+   for pair in (p.strip() for p in text.split(",")):
+      if not pair:
+         continue
+      name, sep, value = (x.strip() for x in pair.partition(MATCH_SEP))
+      if not sep or not name or not value:
+         raise DocumentError(f"{pair!r}: NAME=VALUE")
+      try:
+         number: int | None = int(value)
+      except ValueError:
+         number = None
+      if name.startswith(GAME_PREFIXES):
+         if number is None:
+            raise DocumentError(f"{name}: a number")
+         game[name] = number
+      else:
+         context[name] = value if number is None else number
+   return context, game
+
+
 def rule_text(rule: Mapping[str, Any]) -> str:
    """!One result rule as a line (the page's rule list, the CLI).
    @param rule  the rule
@@ -382,6 +473,7 @@ def rule_text(rule: Mapping[str, Any]) -> str:
    """
    kind = rule_kind(rule)
    when = f" when {rule[WHEN_KEY]}" if isinstance(rule.get(WHEN_KEY), str) else ""
+   when += f" chance {chance_text(rule)}" if chance_text(rule) else ""
    if kind == RECIPE_KEY:
       parts = [m if isinstance(m, str) else ", ".join(f"{k} {v}" for k, v in m.items())
                if isinstance(m, dict) else str(m) for m in rule[RECIPE_KEY] or []]
@@ -1082,7 +1174,7 @@ def _rule(m: JsonDict, k: int) -> JsonDict:
 
 def add_rule(doc: Document, name: str, rule: JsonDict, at: int | None = None) -> None:
    """!Adds a result rule (one of rule_kinds(): {"recipe": [...], "result": S}, {"table": T, "pick": ...},
-   {"expression": E}; "when" optional).
+   {"expression": E}; "when" and "chance" optional).
    @param doc   any manifest Document of the battle
    @param name  method name
    @param rule  the rule
@@ -1139,8 +1231,8 @@ def move_rule(doc: Document, name: str, k: int, delta: int) -> None:
 
 
 def set_rule(doc: Document, name: str, k: int, **parts: Any) -> None:
-   """!Changes parts of a rule: when (None or "": none), recipe (matchers), result, table, pick (an expression or
-   {where, order, choose, else}; None: none), expression.
+   """!Changes parts of a rule: when (None or "": none), chance ({value, out_of}; None: always), recipe (matchers),
+   result, table, pick (an expression or {where, order, choose, else}; None: none), expression.
    @param doc    any manifest Document of the battle
    @param name   method name
    @param k      its index
@@ -1149,7 +1241,7 @@ def set_rule(doc: Document, name: str, k: int, **parts: Any) -> None:
    """
    m = method(doc, name)
    r = _rule(m, k)
-   known = {WHEN_KEY, RECIPE_KEY, RESULT_KEY, TABLE_KEY, PICK_KEY, EXPRESSION_KEY}
+   known = {WHEN_KEY, CHANCE_KEY, RECIPE_KEY, RESULT_KEY, TABLE_KEY, PICK_KEY, EXPRESSION_KEY}
    unknown = set(parts) - known
    if unknown:
       raise DocumentError(f"unknown rule part(s) {', '.join(sorted(unknown))}")
@@ -1162,6 +1254,24 @@ def set_rule(doc: Document, name: str, k: int, **parts: Any) -> None:
          else:
             r[key] = copy.deepcopy(value)
    _guarded(doc, change)
+
+
+def set_chance(doc: Document, name: str, k: int, value: str | None, out_of: int | None = None) -> None:
+   """!Sets a rule's chance.
+   @param doc     any manifest Document of the battle
+   @param name    method name
+   @param k       the rule's index
+   @param value   how many times (an expression), or None or "": the rule always counts
+   @param out_of  in how many (None or the engine's default: left out)
+   @return None
+   """
+   if value is None or not value.strip():
+      set_rule(doc, name, k, chance=None)
+      return
+   chance: JsonDict = {VALUE_KEY: value.strip()}
+   if out_of is not None and out_of != _bc().COMBINE_DEFAULT_OUT_OF:
+      chance[OUT_OF_KEY] = out_of
+   set_rule(doc, name, k, chance=chance)
 
 
 # -- moves and messages ------------------------------------------------------------------------------------------------
@@ -1320,6 +1430,23 @@ def set_message(doc: Document, name: str, moment: str, key: str | None) -> None:
 
 # -- what renames elsewhere follow -------------------------------------------------------------------------------------
 
+def method_conditions(m: JsonDict) -> Iterator[tuple[JsonDict, str, str]]:
+   """!A method's conditions over one input's record (the growth language): the slots' requirements and the recipes'
+   `{"when": EXPR}` matchers.
+   @param m  the method
+   @return (dict holding it, its key, "where" string) per condition
+   """
+   name = m.get(NAME_KEY)
+   for k, sl in enumerate(slots_of(m)):
+      if isinstance(sl, dict) and isinstance(sl.get(REQUIRES_KEY), str):
+         yield sl, REQUIRES_KEY, f"{METHODS_KEY} {name}: slot {k} {REQUIRES_KEY}"
+   for k, r in enumerate(rules_of(m)):
+      recipe = r.get(RECIPE_KEY)
+      for q, x in enumerate(recipe if isinstance(recipe, list) else []):
+         if isinstance(x, dict) and isinstance(x.get(WHEN_KEY), str):
+            yield x, WHEN_KEY, f"{METHODS_KEY} {name}: rule {k} input {q} {WHEN_KEY}"
+
+
 def method_expressions(m: JsonDict) -> Iterator[tuple[JsonDict, str, str]]:
    """!A method's combination expressions (C9: also core.structure.field_expressions.holders(), the one path every
    rename and removal check of an expression's words takes; the slots' requirements are listed there).
@@ -1344,6 +1471,9 @@ def _expressions(m: JsonDict) -> Iterator[tuple[JsonDict, str, str]]:
       for key in (WHEN_KEY, EXPRESSION_KEY):
          if isinstance(r.get(key), str):
             yield r, key, f"{METHODS_KEY} {name}: rule {k} {key}"
+      chance = r.get(CHANCE_KEY)
+      if isinstance(chance, dict) and isinstance(chance.get(VALUE_KEY), str):
+         yield chance, VALUE_KEY, f"{METHODS_KEY} {name}: rule {k} {CHANCE_KEY}"
       p = r.get(PICK_KEY)
       if isinstance(p, str):
          yield r, PICK_KEY, f"{METHODS_KEY} {name}: rule {k} pick"
@@ -1351,16 +1481,18 @@ def _expressions(m: JsonDict) -> Iterator[tuple[JsonDict, str, str]]:
          yield p, WHERE_KEY, f"{METHODS_KEY} {name}: rule {k} pick"
 
 
-def _rewrite_method(m: JsonDict, fn: Callable[[str], str | None], _name: str, write: bool = True) -> list[str]:
+def _rewrite_method(m: JsonDict, fn: Callable[[str], str | None], _name: str, write: bool = True,
+                    conditions: bool = False) -> list[str]:
    """!Rewrites the words of a method's expressions.
-   @param m      the method
-   @param fn     word -> new word, or None to keep it
-   @param _name  the method's name (unused: the where strings carry it)
-   @param write  False to only look
+   @param m           the method
+   @param fn          word -> new word, or None to keep it
+   @param _name       the method's name (unused: the where strings carry it)
+   @param write       False to only look
+   @param conditions  True: its conditions over one input too (method_conditions())
    @return "where" per expression with a word fn maps
    """
    found = []
-   for holder, key, where in _expressions(m):
+   for holder, key, where in itertools.chain(_expressions(m), method_conditions(m) if conditions else ()):
       text = holder[key]
       hit = [w for w in WORD.findall(text) if fn(w) is not None]
       if hit:
@@ -1380,7 +1512,7 @@ def _methods_of(d: JsonDict) -> list[JsonDict]:
 
 
 def _words(d: JsonDict, mapping: Mapping[str, str], write: bool) -> list[str]:
-   """!Rewrites (or finds) exact words in every method's expressions.
+   """!Rewrites (or finds) exact words in every method's expressions and conditions.
    @param d        the battle data
    @param mapping  old word -> new word
    @param write    False to only look
@@ -1388,7 +1520,7 @@ def _words(d: JsonDict, mapping: Mapping[str, str], write: bool) -> list[str]:
    """
    out = []
    for m in _methods_of(d):
-      out += _rewrite_method(m, lambda w: mapping.get(w), m.get(NAME_KEY, ""), write)
+      out += _rewrite_method(m, lambda w: mapping.get(w), m.get(NAME_KEY, ""), write, True)
    return out
 
 
@@ -1462,7 +1594,33 @@ def follow_entry(d: JsonDict, kind: str, old: str, new: str | None) -> list[str]
                      c[:] = [new if v == old else v for v in c]
    prefix = bc.COMBINE_SPECIES_WORD if kind == "species" else bc.COMBINE_TYPE_WORD
    found += _words(d, {word_of(prefix, old): word_of(prefix, new or old)}, new is not None)
+   if kind == "types":
+      found += _has_type_words(d, old, new)
    return found
+
+
+def _has_type_words(d: JsonDict, old: str, new: str | None) -> list[str]:
+   """!Rewrites (or finds) a type's `has_type.NAME`: bare in a condition, after a slot role, cand or result in an
+   expression.
+   @param d    the battle data
+   @param old  the type
+   @param new  its new name, or None to only look
+   @return "where" strings
+   """
+   bc = _bc()
+   before, after = str(bc.combine_has_type_word(old)), str(bc.combine_has_type_word(new or old))
+   out = []
+   for m in _methods_of(d):
+      prefixes = _part_prefixes(m)
+
+      def fn(w: str, prefixes: list[str] = prefixes) -> str | None:
+         """!One word."""
+         head, _dot, tail = w.partition(".")
+         if w == before:
+            return after
+         return f"{head}.{after}" if head in prefixes and tail == before else None
+      out += _rewrite_method(m, fn, m.get(NAME_KEY, ""), new is not None, True)
+   return out
 
 
 def _part_prefixes(m: JsonDict) -> list[str]:
@@ -1490,7 +1648,7 @@ def follow_species_field(d: JsonDict, old: str, new: str | None) -> list[str]:
          """!FIELD.VALUE."""
          head, dot, tail = w.partition(".")
          return f"{new or old}.{tail}" if head == old and dot and head not in _part_prefixes(m) else None
-      found += _rewrite_method(m, value_word, mname, new is not None)
+      found += _rewrite_method(m, value_word, mname, new is not None, True)
       for tname, t in tables_of(m).items():
          if t.get(TABLE_KEY_KEY) == old:
             found.append(f"{METHODS_KEY} {mname}: table {tname} key")
@@ -1584,13 +1742,14 @@ def message_uses(doc: Document, key: str, new: str | None = None) -> list[str]:
 # -- previews ----------------------------------------------------------------------------------------------------------
 
 def preview(project: BattleProject, name: str, records: Sequence[Mapping[str, Any]],
-            context: Mapping[str, Any] | None = None) -> JsonDict:
+            context: Mapping[str, Any] | None = None, game: Mapping[str, int] | None = None) -> JsonDict:
    """!What a combination would give (the engine's Python mirror of combine::preview(): no random parts; a random
    pick gives its group), with the moves its sources would gather for the result.
    @param project  BattleProject
    @param name     method name
    @param records  the inputs: {"species", "level", roles, "moves"} (a test save's boxed creature works)
    @param context  context value name -> value or value name
+   @param game     "flag.NAME" / "var.NAME" -> value (absent: 0)
    @return the engine's preview dict plus "moves" (the candidates) and "group_name" (a random pick's group)
    @throws DocumentError when the data does not compile or the method is unknown
    """
@@ -1600,7 +1759,7 @@ def preview(project: BattleProject, name: str, records: Sequence[Mapping[str, An
    bc = _bc()
    recs = [{k: v for k, v in r.items() if k != "slot"} for r in records]
    try:
-      out = dict(bc.combine_preview(compiled, name, recs, context))
+      out = dict(bc.combine_preview(compiled, name, recs, context, game))
       out["moves"] = bc.combine_move_candidates(compiled, name, out["species"], recs) if out["species"] else []
    except (bc.ManifestError, KeyError, ValueError) as e:
       raise DocumentError(str(e)) from None
@@ -1617,16 +1776,23 @@ def preview_text(p: Mapping[str, Any], records: Sequence[Mapping[str, Any]]) -> 
    """!A preview as a line ("A + B -> C (level 6)").
    @param p        preview()
    @param records  the inputs
-   @return the text
+   @return the text ("a chance may change it" when a rule with a chance could come first)
    """
    head = " + ".join(f"{r.get(SPECIES_FIELD)} Lv {r.get(LEVEL_FIELD, 1)}" for r in records)
    if p["status"] != "ok":
       slot = f" (slot {p['slot']})" if p.get("slot") is not None else ""
       return f"{head} -> refused: {p['status']}{slot}"
-   result = p["species"] if p["species"] is not None else f"a random member of {p.get('group_name')}"
+   if p["species"] is not None:
+      result = p["species"]
+   elif p.get("rule") is None:
+      result = "only by chance"
+   else:
+      result = f"a random member of {p.get('group_name')}"
    extra = f", fee {p['fee']}" if p.get("fee") else ""
    moves = f"; moves {', '.join(p['moves'])}" if p.get("moves") else ""
-   return f"{head} -> {result} (level {p['level']}, rule {p['rule']}, odds {p['odds']}{extra}){moves}"
+   unsure = f"; by chance rule {', '.join(str(k) for k in p['chances'])} instead" if p.get("chances") else ""
+   rule = f", rule {p['rule']}" if p.get("rule") is not None else ""
+   return f"{head} -> {result} (level {p['level']}{rule}, odds {p['odds']}{extra}){moves}{unsure}"
 
 
 def species_names(doc: Document) -> list[str]:

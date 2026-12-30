@@ -5,6 +5,18 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
 
 ## Unreleased
 
+- **Combination conditions**: Structure > Combination's **Rules** tab has
+  **Chance** and **Out of** for each result rule, recipes take `any` and
+  `when=CONDITION` inputs, and the preview has a line for context values,
+  flags and variables; it says when a chance may change the result.
+  Renames of moves, passives, stats, roles, types, fields, flags and
+  variables follow into every condition (after a slot's role too), and
+  removals are refused while one reads them. Command line:
+  `combine rule NAME add ... --chance EXPR --out-of N`,
+  `combine rule NAME chance K EXPR`,
+  `combine preview ... --context flag.NAME=V`. Needs the engine of the same
+  release.
+
 - **Bestiary research**: a **Research** tab edits the bestiary's research
   function: tasks (an event the engine counts, a save counter of the
   entry, steps giving points, an optional move and entries) and the

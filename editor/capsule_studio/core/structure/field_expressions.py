@@ -7,13 +7,15 @@ follow into the structure manifest, and what a removal elsewhere has to be refus
                     "step_effects": [{"name": "blight", "script": "field_blight"}]
 
 The expressions are the lead rules (`lead.when`, `lead.hook_when`), the field actions' requirements
-(`field_actions[].requires`) and (B1) the combination methods' slot requirements (`combine_methods[].inputs.slots[]
-.requires`): the growth `when` language over a member (a custom role `bond` or its halves
-`bond_hi` / `bond_lo`, `stat.NAME` and the per-stat roles `stat_genes.NAME`, `species.NAME`, `item.NAME`) and, in a
-requirement, `knows.MOVE`, `passive.NAME`, `flag.NAME` and `var.NAME` (battlec/field.py). The scripts are the field
-actions' and the step effects' `script`. Each helper takes the battle data as one dict (core.battle.merged(): its
-sections are the manifests' live objects, so a rewrite inside an edit() is part of that edit) and returns one
-"where" string per expression or record it found; with a new name it rewrites them too.
+(`field_actions[].requires`), (B1) the combination methods' slot requirements (`combine_methods[].inputs.slots[]
+.requires`) and their recipes' conditions (`{"when": ...}` matchers): the growth `when` language over a member (a
+custom role `bond` or its halves `bond_hi` / `bond_lo`, a list's elements `marks.0`, `stat.NAME` and the per-stat roles
+`stat_genes.NAME`, `species.NAME`, `item.NAME`) and, in a requirement, `knows.MOVE`, `passive.NAME`, `flag.NAME` and
+`var.NAME` (battlec/field.py). The combination methods' own expressions read the same dotted names of one input after
+its slot role (`first.knows.MOVE`, `first.stat.NAME`), so a rename or a removal check finds them there too. The scripts
+are the field actions' and the step effects' `script`. Each helper takes the battle data as one dict
+(core.battle.merged(): its sections are the manifests' live objects, so a rewrite inside an edit() is part of that
+edit) and returns one "where" string per expression or record it found; with a new name it rewrites them too.
 
 follow_game_rename() is the scripts' side: a script, flag or variable renamed in the game's `.cscript` sources is
 followed into the battle data the scripts manifest names ("battle"), saved at once (core.scripts.ScriptProject).
@@ -21,7 +23,7 @@ followed into the battle data the scripts manifest names ("battle"), saved at on
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -52,9 +54,9 @@ NAME_KEY = "name"
 COMBINE_KEY = "combine_methods"
 ## The lists whose records run a game script.
 SCRIPT_LISTS = (ACTIONS_KEY, STEPS_KEY)
-## A word of an expression: a name with at most one dotted part (stat.attack, knows.tide_slam, flag.badge_1), not
-## inside a longer name.
-WORD = re.compile(r"(?<![A-Za-z0-9_.])[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?(?![A-Za-z0-9_.])")
+## A word of an expression: a name with its dotted parts (stat.attack, knows.tide_slam, marks.0, first.stat.attack),
+## not inside a longer name.
+WORD = re.compile(r"(?<![A-Za-z0-9_.])[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*(?![A-Za-z0-9_.])")
 ## Suffixes of a wide custom role's two inputs (battlec/growth.py WhenScope: NAME_hi / NAME_lo).
 HALF_SUFFIXES = ("_hi", "_lo")
 ## The scripts manifest's key naming the battle data.
@@ -81,34 +83,40 @@ def _list_of(d: JsonDict, key: str) -> list[JsonDict]:
 
 
 def holders(d: JsonDict) -> list[tuple[JsonDict, str, str]]:
-   """!Every expression of the D-27 / D-28 structure sections: the lead rules, the field actions' requirements, the
-   combination slots' requirements and (C9) every combination expression (odds, fee, level, each rule's when and
-   expression, each pick's where: core.structure.combination's). One path for all of them, so a rename of anything an
-   expression names (an item's `item.NAME`, a role, a species field, a stat, a script flag or variable) follows into
-   each, and a removal is refused while any reads it. The eggs and nursery sections name entries, never expressions
-   (core.structure.nursery follows those).
+   """!Every expression of the D-27 / D-28 structure sections (scoped_holders() without the slot roles).
    @param d  the battle data (core.battle.merged())
    @return (dict holding it, its key, "where" string) per expression
    """
-   out: list[tuple[JsonDict, str, str]] = []
+   return [(holder, key, label) for holder, key, label, _roles in scoped_holders(d)]
+
+
+def scoped_holders(d: JsonDict) -> list[tuple[JsonDict, str, str, frozenset[str]]]:
+   """!Every expression of the D-27 / D-28 structure sections: the lead rules, the field actions' requirements, the
+   combination slots' requirements and recipe conditions, and (C9) every combination expression (odds, fee, level, each
+   rule's when, chance and expression, each pick's where: core.structure.combination's). One path for all of them, so a
+   rename of anything an expression names (an item's `item.NAME`, a role, a species field, a stat, a script flag or
+   variable) follows into each, and a removal is refused while any reads it. The eggs and nursery sections name
+   entries, never expressions (core.structure.nursery follows those).
+   @param d  the battle data (core.battle.merged())
+   @return (dict holding it, its key, "where" string, the slot roles its words may start with) per expression
+   """
+   none: frozenset[str] = frozenset()
+   out: list[tuple[JsonDict, str, str, frozenset[str]]] = []
    lead = d.get(LEAD_KEY)
    if isinstance(lead, dict):
       for key in LEAD_EXPRESSIONS:
          if isinstance(lead.get(key), str):
-            out.append((lead, key, f"{LEAD_KEY}.{key}"))
+            out.append((lead, key, f"{LEAD_KEY}.{key}", none))
    for k, a in enumerate(_list_of(d, ACTIONS_KEY)):
       if isinstance(a.get(REQUIRES_KEY), str):
-         out.append((a, REQUIRES_KEY, f"{ACTIONS_KEY}[{k}] {a.get(NAME_KEY)}: {REQUIRES_KEY}"))
-   # B1: the combination methods' slot requirements (the growth language over one input's record)
+         out.append((a, REQUIRES_KEY, f"{ACTIONS_KEY}[{k}] {a.get(NAME_KEY)}: {REQUIRES_KEY}", none))
+   from . import combination   # local: it imports this module's package
    for m in _list_of(d, COMBINE_KEY):
-      inputs = m.get("inputs") if isinstance(m.get("inputs"), dict) else {}
-      slots = inputs.get("slots") if isinstance(inputs.get("slots"), list) else []
-      for k, sl in enumerate(slots):
-         if isinstance(sl, dict) and isinstance(sl.get(REQUIRES_KEY), str):
-            out.append((sl, REQUIRES_KEY, f"{COMBINE_KEY} {m.get(NAME_KEY)}: slot {k} {REQUIRES_KEY}"))
+      # B1: the conditions over one input's record (the growth language)
+      out += [(*h, none) for h in combination.method_conditions(m)]
       # C9: the method's own expressions (the combination language: its words follow here too)
-      from . import combination   # local: it imports this module's package
-      out += list(combination.method_expressions(m))
+      roles = frozenset(combination.roles_of(m))
+      out += [(*h, roles) for h in combination.method_expressions(m)]
    return out
 
 
@@ -119,13 +127,31 @@ def follow(d: JsonDict, mapping: Mapping[str, str], write: bool = True) -> list[
    @param write    False to only look
    @return "where" per expression found
    """
+   return follow_words(d, mapping.get, write) if mapping else []
+
+
+def follow_words(d: JsonDict, rename: Callable[[str], str | None], write: bool = True) -> list[str]:
+   """!Finds (and rewrites) the expressions reading any word a function renames. After a combination slot's role
+   (`first.knows.tide_slam`) the rest of the word is what it renames; a bare rest (`first.level`) is left to
+   core.structure.combination (its record roles and species fields).
+   @param d       the battle data (core.battle.merged(); change it only inside an edit())
+   @param rename  word -> its new word, or None to keep it
+   @param write   False to only look
+   @return "where" per expression found
+   """
    found = []
-   if not mapping:
-      return found
-   for holder, key, label in holders(d):
+   for holder, key, label, roles in scoped_holders(d):
       text = holder[key]
-      fixed = WORD.sub(lambda m: mapping.get(m.group(0), m.group(0)), text)
-      if any(w in mapping for w in WORD.findall(text)):
+
+      def renamed(word: str, roles: frozenset[str] = roles) -> str | None:
+         """!One word's new form, or None."""
+         head, _dot, rest = word.partition(".")
+         if not rest or head not in roles:
+            return rename(word)
+         new = rename(rest) if "." in rest else None
+         return None if new is None else f"{head}.{new}"
+      fixed = WORD.sub(lambda m: renamed(m.group(0)) or m.group(0), text)
+      if any(renamed(w) is not None for w in WORD.findall(text)):
          found.append(label)
          if write and fixed != text:
             holder[key] = fixed
@@ -202,13 +228,19 @@ def role_words(name: str) -> list[str]:
 
 
 def follow_role(d: JsonDict, old: str, new: str | None) -> list[str]:
-   """!A custom role's rename (or its readers).
+   """!A custom role's rename (or its readers): its whole value, its halves and a list's elements (NAME.0, ...).
    @param d    the battle data
    @param old  the role
    @param new  its new name, or None to only look
    @return "where" per expression
    """
-   return follow(d, _renamed(role_words(old), role_words(new) if new else None), new is not None)
+   mapping = _renamed(role_words(old), role_words(new) if new else None)
+
+   def rename(word: str) -> str | None:
+      """!One word."""
+      head, _dot, element = word.partition(".")
+      return f"{new or old}.{element}" if head == old and element.isdigit() else mapping.get(word)
+   return follow_words(d, rename, new is not None)
 
 
 def species_field_word(name: str) -> str:

@@ -10,7 +10,7 @@ The list shows each method; the tabs edit the selected one:
 - Tables: a method's group tables, keyed by a species field's values or the first type; the grid's cells name the
   group a pair gives (empty: none).
 - Rules: the ordered result rules (recipe, table with its pick, expression; none matching: refused), each with an
-  optional `when`.
+  optional `when` and an optional chance (how many times in how many it counts; the next rules come otherwise).
 - Moves: who picks the result's moves (ordered, random, the player), how many, and the move sources (C9: each
   source's From, the one slot role it reads, and whether the chosen moves are pushed after the result's own).
 - Messages: the battle message at each moment (unfit, refused, combined, no room ...).
@@ -254,6 +254,12 @@ class CombinationPanel(BattlePanel):
       self.rules.currentRowChanged.connect(lambda _r: None if self._filling else self._fill_rule())
       ## The selected rule's `when`.
       self.rule_when = self._expr_edit("(always)", lambda t: self._set_rule(when=t or None))
+      ## The selected rule's chance: how many times ...
+      self.rule_chance = self._expr_edit("(always)", lambda _t: self.apply_chance())
+      ## ... in how many.
+      self.rule_out_of = QtWidgets.QSpinBox()
+      self.rule_out_of.setRange(1, cb_model.out_of_limits()[1])
+      self.rule_out_of.editingFinished.connect(lambda: self.apply_chance())
       ## The selected table rule's pick: which members.
       self.pick_where = self._expr_edit("(any member)", lambda _t: self.apply_pick())
       ## The pick's order.
@@ -266,13 +272,15 @@ class CombinationPanel(BattlePanel):
       self.pick_else.activated.connect(lambda _i: self.apply_pick())
       form = QtWidgets.QFormLayout()
       form.addRow("When", self.rule_when)
+      form.addRow("Chance", self.rule_chance)
+      form.addRow("Out of", self.rule_out_of)
       form.addRow("Pick where", self.pick_where)
       form.addRow("Pick order", self.pick_order)
       form.addRow("Pick", self.pick_choose)
       form.addRow("Else", self.pick_else)
       row = QtWidgets.QHBoxLayout()
-      row.addWidget(button("Recipe...", lambda: self.add_recipe(), "Inputs (species, FIELD=VALUE, type=TYPE) give"
-                                                                    " a species"))
+      row.addWidget(button("Recipe...", lambda: self.add_recipe(), "Inputs (species, any, FIELD=VALUE, type=TYPE,"
+                                                                    " when=CONDITION) give a species"))
       row.addWidget(button("Table...", lambda: self.add_table_rule(), "A table's group, a member picked"))
       row.addWidget(button("Expression...", lambda: self.add_expression(), "A species index expression"))
       row.addWidget(button("Remove", lambda: self.remove_rule()))
@@ -359,12 +367,17 @@ class CombinationPanel(BattlePanel):
          row.addWidget(c, 1)
          row.addWidget(s)
          self.inputs.append((c, s))
+      ## What the conditions read besides the inputs: context values, flags and variables.
+      self.state = QtWidgets.QLineEdit()
+      self.state.setPlaceholderText("Context values, flags and variables (NAME=VALUE, flag.NAME=1, var.NAME=5)")
+      self.state.editingFinished.connect(lambda: None if self._filling else self.run_preview())
       ## What they give.
       self.preview_text = QtWidgets.QLabel()
       self.preview_text.setWordWrap(True)
       self.preview_text.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextSelectableByMouse)
       lay = QtWidgets.QVBoxLayout(box)
       lay.addLayout(row)
+      lay.addWidget(self.state)
       lay.addWidget(self.preview_text)
       return box
 
@@ -514,7 +527,7 @@ class CombinationPanel(BattlePanel):
       self._fill_rule()
 
    def _fill_rule(self) -> None:
-      """!Shows the selected rule's when and pick.
+      """!Shows the selected rule's when, chance and pick.
       @return None
       """
       m, k = self.current(), self.rules.currentRow()
@@ -522,6 +535,15 @@ class CombinationPanel(BattlePanel):
       rule = rules[k] if 0 <= k < len(rules) else None
       self.rule_when.setEnabled(rule is not None)
       self.rule_when.setText(str(rule.get("when", "")) if rule else "")
+      chance = rule.get("chance") if rule else None
+      chance = chance if isinstance(chance, dict) else {}
+      self.rule_chance.setEnabled(rule is not None)
+      self.rule_chance.setText(str(chance.get("value", "")))
+      out_of = chance.get("out_of", cb_model.out_of_limits()[0])
+      self.rule_out_of.setEnabled(bool(chance))
+      self.rule_out_of.blockSignals(True)
+      self.rule_out_of.setValue(out_of if isinstance(out_of, int) else cb_model.out_of_limits()[0])
+      self.rule_out_of.blockSignals(False)
       is_table = rule is not None and cb_model.rule_kind(rule) == "table"
       p = rule.get("pick") if is_table else None
       p = {"where": p} if isinstance(p, str) else p if isinstance(p, dict) else {}
@@ -650,7 +672,8 @@ class CombinationPanel(BattlePanel):
             text = "(choose the inputs)"
          else:
             try:
-               text = cb_model.preview_text(cb_model.preview(p, name, records), records)
+               context, game = cb_model.parse_state(self.state.text())
+               text = cb_model.preview_text(cb_model.preview(p, name, records, context, game), records)
             except DocumentError as e:   # the battle data does not compile now: the errors line says why
                text = f"(no preview: {e})"
       self.preview_text.setText(text)
@@ -816,19 +839,18 @@ class CombinationPanel(BattlePanel):
 
    def add_recipe(self, matchers: list[Any] | None = None, result: str | None = None) -> bool:
       """!Adds a recipe rule.
-      @param matchers  species names, {FIELD: VALUE} or {"type": TYPE}, or None to ask
+      @param matchers  species names, "any", {FIELD: VALUE}, {"type": TYPE} or {"when": CONDITION}, or None to ask
       @param result    the species, or None to ask
       @return True when added
       """
       if self.current() is None:
          return False
       if matchers is None:
-         text, ok = QtWidgets.QInputDialog.getText(self, "Add recipe", "Inputs (comma separated: species, "
-                                                   "FIELD=VALUE or type=TYPE):")
+         text, ok = QtWidgets.QInputDialog.getText(self, "Add recipe", "Inputs (comma separated: species, any, "
+                                                   "FIELD=VALUE, type=TYPE or when=CONDITION):")
          if not ok:
             return False
-         matchers = [{x.split("=", 1)[0].strip(): x.split("=", 1)[1].strip()} if "=" in x else x.strip()
-                     for x in text.split(",") if x.strip()]
+         matchers = cb_model.parse_matchers(text)
       if result is None:
          species = cb_model.species_names(self.battle_doc())
          result, ok = QtWidgets.QInputDialog.getItem(self, "Add recipe", "Gives:", species, 0, False)
@@ -889,6 +911,16 @@ class CombinationPanel(BattlePanel):
       """
       k = self.rules.currentRow()
       return k >= 0 and self._set(lambda d, n: cb_model.set_rule(d, n, k, **parts), "Combination rule")
+
+   def apply_chance(self) -> bool:
+      """!States the selected rule's chance from the editors (no value: the rule always counts).
+      @return True when it went through
+      """
+      k = self.rules.currentRow()
+      if self._filling or k < 0:
+         return False
+      value, out_of = self.rule_chance.text().strip(), self.rule_out_of.value()
+      return self._set(lambda d, n: cb_model.set_chance(d, n, k, value, out_of), "Combination rule")
 
    def apply_pick(self) -> bool:
       """!States the selected table rule's pick from the editors.
