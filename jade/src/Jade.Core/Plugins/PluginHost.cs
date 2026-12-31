@@ -67,7 +67,8 @@ internal sealed class PluginRequest
          File.WriteAllBytes(script, script_data());
          ProgramRun answered = Programs.run(PythonEditor.script(script), limit, utf8.GetBytes(text));
 
-         if (answered.exit_code != 0 || JsonText.parse(answered.output) is not JsonArray answers)
+         if (answered.exit_code != 0 || answered.output.Length == 0 ||
+             JsonText.parse(answered.output) is not JsonArray answers)
          {
             string said = answered.errors.TrimEnd().Split('\n')[^1];
             string reason = said.Length > 0 ? said : $"Python ended with code {answered.exit_code} without an answer";

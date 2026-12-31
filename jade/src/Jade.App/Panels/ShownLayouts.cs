@@ -249,7 +249,7 @@ internal sealed class ShownScroll : Shown
    protected override void show(Node? before)
    {
       Node content = ((Scroll)node).content;
-      (IReadOnlyList<Shown> controls, bool is_new) = inside.update([content]);
+      (IReadOnlyList<Shown> controls, bool is_new) = inside.update(new Node[] { content });
 
       if (is_new)
       {
@@ -310,7 +310,7 @@ internal sealed class ShownGroup : Shown
    {
       Group group = (Group)node;
       heading.Text = group.title;
-      (IReadOnlyList<Shown> controls, bool is_new) = inside.update([group.content]);
+      (IReadOnlyList<Shown> controls, bool is_new) = inside.update(new Node[] { group.content });
 
       if (!is_new)
       {
@@ -379,7 +379,7 @@ internal sealed class ShownTabs : Shown
 
       int selected = tabs.tabs.ToList().FindIndex(tab => tab.id == tabs.selected);
       bar.SelectedItem = selected >= 0 ? bar.Items[selected] : null;
-      (IReadOnlyList<Shown> controls, bool is_new) = inside.update([tabs.content]);
+      (IReadOnlyList<Shown> controls, bool is_new) = inside.update(new Node[] { tabs.content });
 
       if (is_new)
       {

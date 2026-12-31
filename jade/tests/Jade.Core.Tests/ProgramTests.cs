@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using Jade.Core.Documents;
 using Jade.Core.Engine;
@@ -46,6 +47,21 @@ public sealed class ProgramTests : IDisposable
          command, TimeSpan.FromSeconds(SHORT_LIMIT), null, lines => seen.AddRange(lines.Select(line => line.text))));
       Assert.Equal(["first"], seen);
       Assert.Throws<DocumentError>(() => Programs.run(["no-such-program-here"], null));
+   }
+
+   [Fact]
+   public void a_slow_python_script_is_read_to_its_end()
+   {
+      string script = Path.Combine(Directory.CreateTempSubdirectory("jade-script-").FullName, "slow.py");
+      File.WriteAllText(script, """
+         import sys, time
+         time.sleep(3)
+         print(len(sys.stdin.buffer.read()), "read")
+         """);
+      Stopwatch time = Stopwatch.StartNew();
+      ProgramRun run = Programs.run(PythonEditor.script(script), TimeSpan.FromSeconds(30), new byte[100_000]);
+      Directory.Delete(Path.GetDirectoryName(script)!, true);
+      Assert.True(run.output == "100000 read\n", $"{run} after {time.Elapsed}");
    }
 
    [Fact]
