@@ -222,10 +222,11 @@ class ExtensionTests(EventWorld):
    """!The extension: map tool, overlay, hover text, validator, commands."""
 
    def registry(self) -> Registry:
-      """!The studio's built-in extensions.
+      """!The studio's built-in extensions, as a window has them (its own tools: the kind and action the tests set
+      stay out of later windows).
       @return Registry
       """
-      return loader.builtin_registry()
+      return loader.builtin_registry().copy()
 
    def test_tool_overlay_hover(self) -> None:
       """!Place, move and remove with the Events tool; the overlay and hover text show events.

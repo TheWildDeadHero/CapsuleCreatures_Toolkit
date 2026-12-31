@@ -201,6 +201,7 @@ class ScriptWindow(QtWidgets.QMainWindow):
          [("Open scripts...", lambda: self.open_project()), ("New scripts...", lambda: self.new_project())],
          "script-editor", lambda p: self.open_project(p),
          skip=("Continue without scripts", lambda: self.show_editor()), recent_title="Recent scripts")
+      self.start.delete_with(self)
       self.resize(WINDOW_WIDTH, WINDOW_HEIGHT)
       self._update_title()
       if path:

@@ -25,6 +25,7 @@ except ImportError:   # the headless toolkit (core only)
 
 from capsule_studio.core import battle, inventory  # noqa: E402
 from capsule_studio.core.structure import combination, species_fields, storage  # noqa: E402
+from qt_test_case import QtTestCase  # noqa: E402
 from sample_data import DATA, make_field_game  # noqa: E402
 from test_combination import (ALTAR, BREEZLE, ELEMENTS, FIT_LEVEL, GLIMMET, GROUP_FIELD, GROUP_VALUES,  # noqa: E402
                               GROVE, ROLES, SANDBOX_SCRIPTS, SAVE, SPROUTLE, TIDEPUP, UNFIT_LEVEL)
@@ -40,7 +41,7 @@ TABS = ["Method", "Slots", "Tables", "Rules", "Moves", "Messages"]
 
 
 @unittest.skipIf(QtWidgets is None, "PySide6 is not installed (run in the toolkit environment)")
-class CombinationPageTests(unittest.TestCase):
+class CombinationPageTests(QtTestCase):
    """!The Combination page and the Species page's combination parts."""
 
    @classmethod

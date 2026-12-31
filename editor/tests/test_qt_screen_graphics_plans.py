@@ -24,6 +24,7 @@ except ImportError:   # the headless toolkit (core only)
    QtWidgets = None
 
 from capsule_studio.core import gba_memory, indexed_png, screen_graphics as sg, screen_plans as sp  # noqa: E402
+from qt_test_case import QtTestCase  # noqa: E402
 from sample_data import copy_engine_apps  # noqa: E402
 from test_screen_graphics_plans import (BG_PALETTE, CURSOR, OBJ_PALETTE, OVER, PATTERN_MAP,  # noqa: E402
                                         PATTERN_TILES, REPORT)
@@ -33,7 +34,7 @@ SHOTS_ENV = "CAPSULE_SHOTS"
 
 
 @unittest.skipIf(QtWidgets is None, "PySide6 is not installed (run in the toolkit environment)")
-class QtScreenGraphicsPlansTests(unittest.TestCase):
+class QtScreenGraphicsPlansTests(QtTestCase):
    """!Drives the screen graphics and plans panels."""
 
    @classmethod

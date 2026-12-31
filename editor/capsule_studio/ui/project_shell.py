@@ -82,6 +82,7 @@ class ProjectWindow(QtWidgets.QMainWindow):
          [("Open project...", lambda: self.open_project())],
          "project-settings", lambda p: self.open_project(p),
          skip=("Continue without a project", lambda: self.show_editor()), recent_title="Recent projects")
+      self.start.delete_with(self)
       self.resize(WINDOW_WIDTH, WINDOW_HEIGHT)
       self._update_title()
       if path:

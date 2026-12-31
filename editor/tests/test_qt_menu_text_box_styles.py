@@ -27,6 +27,7 @@ except ImportError:   # the headless toolkit (core only)
    QtWidgets = None
 
 from capsule_studio.core import engine, game_block, inventory, menu_styles, text_boxes  # noqa: E402
+from qt_test_case import QtTestCase  # noqa: E402
 from test_qt_battle import QtBattleTestCase  # noqa: E402
 
 ## Folder of the pictures, or None.
@@ -68,7 +69,7 @@ def shot(app: QtWidgets.QApplication, w: QtWidgets.QWidget, name: str) -> None:
 
 
 @unittest.skipIf(QtWidgets is None, "PySide6 is not installed (run in the toolkit environment)")
-class QtMenuTextBoxStylesTests(unittest.TestCase):
+class QtMenuTextBoxStylesTests(QtTestCase):
    """!Drives the menu and text box styles scene editor panels, the shell and the data view."""
 
    @classmethod

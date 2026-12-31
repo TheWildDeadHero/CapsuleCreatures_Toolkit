@@ -5,6 +5,27 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
 
 ## Unreleased
 
+- **Fixed**: map tools shared their options between windows. Choosing
+  **Take cells out of the set** (or another event kind, object action or
+  encounter slot) in one window's tool changed the same tool in every
+  other map window of the program, and the next one opened with it. Each
+  window now has its own map tools (`Registry.copy()`), so a tool starts as
+  loaded. The doors and overrides test that failed only in the full suite
+  (`test_override_sets_tab`: the tool still erasing after an earlier test)
+  passes in any order.
+
+- **Fixed**: the Studio kept what it closed. Opening another game left the
+  start page, the documents and the last compile of every page the new game
+  has no file for, and a closed code page window of the battle editor stayed
+  in memory. All of it is freed now, and a refresh that was still waiting no
+  longer runs on a page that is gone.
+
+- **Tests**: windows a test opens are deleted when it ends
+  (`tests/qt_test_case.py`: `QtTestCase`), so the whole suite in one process
+  no longer collects over a million widgets, about 9 GB, and minutes of
+  cleaning up at exit. The build buttons test, which timed out in such a
+  process, waits for the build itself and reports what a hung one was doing.
+
 - **Worlds, regions and subregions**: the World page's **Regions** tab
   edits the world's worlds tree (add, rename and remove worlds, regions
   and subregions; move maps between subregions; build the tree from the

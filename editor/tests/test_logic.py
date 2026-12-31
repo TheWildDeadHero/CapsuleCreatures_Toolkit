@@ -6,11 +6,13 @@ Uses a copy of the engine's Starter sample (test_battle.BattleTestCase).
 """
 from __future__ import annotations
 
+import gc
 import io
 import json
 import re
 import sys
 import unittest
+import weakref
 from contextlib import redirect_stdout
 from pathlib import Path
 
@@ -60,6 +62,30 @@ class LogicTestCase(BattleTestCase):
       lines = self.source(rel).splitlines()
       start = 0 if after is None else next(i for i, line in enumerate(lines) if after in line) + 1
       return next(i for i in range(start, len(lines)) if text in lines[i]) + 1
+
+
+class CacheTests(LogicTestCase):
+   """!The parse and the compile kept between calls."""
+
+   def test_closed_project_is_freed(self) -> None:
+      """!Parsing and checking keep their results for the next call, and nothing of a project nobody uses.
+      @return None
+      """
+      project = BattleProject.open(self.project.battle.path)
+      logic.owners(project)
+      checked = logic.diagnostics(project)
+      source = project.effect_source(PASSIVES)
+      parsed, compiled = source.parse_cache, project.check_cache
+      self.assertIsNotNone(parsed)
+      self.assertIsNotNone(compiled)
+      logic.owners(project)
+      self.assertEqual(logic.diagnostics(project), checked)
+      self.assertIs(source.parse_cache, parsed)   # used again, not made again
+      self.assertIs(project.check_cache, compiled)
+      left = [weakref.ref(project), weakref.ref(source)]
+      del project, source, parsed, compiled
+      gc.collect()
+      self.assertEqual([r() for r in left], [None, None])
 
 
 class OwnerTests(LogicTestCase):

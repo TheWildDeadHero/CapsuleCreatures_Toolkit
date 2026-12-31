@@ -14,7 +14,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_qt_battle import QtBattleTestCase, QtWidgets  # noqa: E402
+from test_qt_battle import QtBattleTestCase, QtCore, QtWidgets  # noqa: E402
 
 ## The studio repository (launchers, toolkit, .gitattributes).
 REPO = Path(__file__).resolve().parent.parent.parent
@@ -169,7 +169,14 @@ class NavigatorTests(QtBattleTestCase):
       self.assertEqual(pw.document.path, (self.root / "reference" / "project.json").resolve())
       panel.open_button.click()
       self.assertIs(w._code_page_window, pw)   # the same window again
+      deleted: list[bool] = []
+      pw.destroyed.connect(lambda _object=None: deleted.append(True))
       pw.close()
+      panel.open_button.click()   # closed: a new window, and the closed one is deleted
+      self.assertIsNot(w._code_page_window, pw)
+      QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+      self.assertEqual(deleted, [True])
+      w._code_page_window.close()
       self.close(w)
 
 

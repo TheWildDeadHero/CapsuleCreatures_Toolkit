@@ -23,11 +23,12 @@ except ImportError:   # the headless toolkit (core only)
 
 from capsule_studio.core import objects  # noqa: E402
 from capsule_studio.plugins.registry import STUDIO_HOSTS  # noqa: E402
+from qt_test_case import QtTestCase  # noqa: E402
 from sample_data import copy_engine_apps  # noqa: E402
 
 
 @unittest.skipIf(QtWidgets is None, "PySide6 is not installed (run in the toolkit environment)")
-class QtObjectTests(unittest.TestCase):
+class QtObjectTests(QtTestCase):
    """!Builds the Studio's world page on a copy of the sandbox world and drives the Objects tab."""
 
    @classmethod

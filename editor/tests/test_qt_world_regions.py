@@ -25,11 +25,12 @@ except ImportError:   # the headless toolkit (core only)
 
 from capsule_studio.core import world_regions as wr  # noqa: E402
 from capsule_studio.plugins.registry import STUDIO_HOSTS  # noqa: E402
+from qt_test_case import QtTestCase  # noqa: E402
 from sample_data import copy_engine_apps  # noqa: E402
 
 
 @unittest.skipIf(QtWidgets is None, "PySide6 is not installed (run in the toolkit environment)")
-class QtRegionsTests(unittest.TestCase):
+class QtRegionsTests(QtTestCase):
    """!The Regions panel and the map list."""
 
    @classmethod

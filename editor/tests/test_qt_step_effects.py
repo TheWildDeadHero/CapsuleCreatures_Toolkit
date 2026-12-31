@@ -26,6 +26,7 @@ except ImportError:   # the headless toolkit (core only)
 
 from capsule_studio.core import inventory, logic  # noqa: E402
 from capsule_studio.core.structure import step_effects  # noqa: E402
+from qt_test_case import QtTestCase  # noqa: E402
 from sample_data import make_field_game  # noqa: E402
 from test_step_effects import NAMES  # noqa: E402
 
@@ -38,7 +39,7 @@ SAVE_SHOT_SIZE = (1200, 980)
 
 
 @unittest.skipIf(QtWidgets is None, "PySide6 is not installed (run in the toolkit environment)")
-class StepEffectPagesTests(unittest.TestCase):
+class StepEffectPagesTests(QtTestCase):
    """!The Step effects page and the Test save page's step counters."""
 
    @classmethod

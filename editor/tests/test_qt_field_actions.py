@@ -27,6 +27,7 @@ except ImportError:   # the headless toolkit (core only)
 from capsule_studio.core import map_field  # noqa: E402
 from capsule_studio.core.structure import field_actions  # noqa: E402
 from capsule_studio.plugins.registry import STUDIO_HOSTS  # noqa: E402
+from qt_test_case import QtTestCase  # noqa: E402
 from sample_data import DATA, make_field_game  # noqa: E402
 from test_field_actions import ACTIONS, BUSH, CAVE, DARK, LIGHT_QUERY, SANDBOX_SCRIPTS  # noqa: E402
 from test_map_kinds import have_map_kinds  # noqa: E402
@@ -38,7 +39,7 @@ SHOT_SIZE = (1200, 760)
 
 
 @unittest.skipIf(QtWidgets is None, "PySide6 is not installed (run in the toolkit environment)")
-class FieldActionPagesTests(unittest.TestCase):
+class FieldActionPagesTests(QtTestCase):
    """!The Field actions page, the World page's Field panel and the lead preview."""
 
    @classmethod

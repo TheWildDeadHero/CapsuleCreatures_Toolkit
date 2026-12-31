@@ -31,6 +31,7 @@ except ImportError:   # the headless toolkit (core only)
 from capsule_studio.core import behaviors, events, maps, objects, sprites, tilesets  # noqa: E402
 from capsule_studio.core.document import Document  # noqa: E402
 from capsule_studio.plugins.registry import STUDIO_HOSTS  # noqa: E402
+from qt_test_case import QtTestCase  # noqa: E402
 from sample_data import copy_engine_maps  # noqa: E402
 from test_world_format import FRAME, SHEET_FRAMES, palette_png  # noqa: E402
 
@@ -44,7 +45,7 @@ CONTENT_SECONDS = 60
 
 
 @unittest.skipIf(QtWidgets is None, "PySide6 is not installed (run in the toolkit environment)")
-class QtWorldFormatTests(unittest.TestCase):
+class QtWorldFormatTests(QtTestCase):
    """!Drives the panels on a copy of the engine's map test world."""
 
    @classmethod
@@ -259,7 +260,7 @@ class _View:
 
 
 @unittest.skipIf(QtWidgets is None, "PySide6 is not installed (run in the toolkit environment)")
-class QtSpriteTests(unittest.TestCase):
+class QtSpriteTests(QtTestCase):
    """!The scene editor's animation panel: mirrored steps, streaming and the step table (I3)."""
 
    @classmethod
@@ -317,7 +318,7 @@ class QtSpriteTests(unittest.TestCase):
 
 
 @unittest.skipIf(QtWidgets is None or not os.environ.get(CONTENT_ENV), f"{CONTENT_ENV} names no imported content")
-class QtContentTests(unittest.TestCase):
+class QtContentTests(QtTestCase):
    """!The map editor on an imported world (private content, never part of this repository)."""
 
    def test_open_imported_world(self) -> None:

@@ -2010,10 +2010,10 @@ python3 -m unittest discover -s tests
 
 The `test_qt_*` files need PySide6, so run them in the toolkit environment
 (`../.venv/bin/python -m unittest discover -s tests`); they use Qt's
-offscreen platform and need no display. In one process the whole suite
-needs several GB of memory (more than 4.5 GB has been measured: memory is not
-given back between test files). To run it on a smaller machine, run one test
-file per process, as CI does:
+offscreen platform and need no display. A test class that opens windows
+derives from `QtTestCase` (`tests/qt_test_case.py`), which deletes them when
+each test ends; the whole suite in one process then stays under 1 GB. CI runs
+one test file per process, which tells more about a file that crashes:
 
 ```
 cd editor

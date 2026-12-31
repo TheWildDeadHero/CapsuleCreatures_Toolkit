@@ -24,6 +24,7 @@ except ImportError:   # the headless toolkit (core only)
 
 from capsule_studio.core import doors, draw_order, events, override_sets, sprite_grid, tilesets  # noqa: E402
 from capsule_studio.plugins.registry import STUDIO_HOSTS  # noqa: E402
+from qt_test_case import QtTestCase  # noqa: E402
 from sample_data import copy_engine_apps  # noqa: E402
 
 ## The sandbox's hut door and its anchor cell.
@@ -31,7 +32,7 @@ HUT, HUT_CELL = "door:HUT", (27, 20)
 
 
 @unittest.skipIf(QtWidgets is None, "PySide6 is not installed (run in the toolkit environment)")
-class QtDoorsOverridesTests(unittest.TestCase):
+class QtDoorsOverridesTests(QtTestCase):
    """!Drives the doors and overrides panels."""
 
    @classmethod

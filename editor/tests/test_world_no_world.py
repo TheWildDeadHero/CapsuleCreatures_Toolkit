@@ -28,6 +28,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 try:
@@ -38,6 +39,7 @@ except ImportError:   # the headless toolkit (core only)
 from capsule_studio.core import game_world, manifest_io, project, templates, tilesets  # noqa: E402
 from capsule_studio.core.document import DocumentError  # noqa: E402
 from capsule_studio.core.world import Project  # noqa: E402
+from qt_test_case import QtTestCase  # noqa: E402
 
 ## The template the game without a world is made from (the developer's case).
 TEMPLATE = "starter"
@@ -147,7 +149,7 @@ class CoreCreateTests(unittest.TestCase):
 
 
 @unittest.skipIf(QtWidgets is None, "PySide6 is not installed (run in the toolkit environment)")
-class StudioNoWorldTests(unittest.TestCase):
+class StudioNoWorldTests(QtTestCase):
    """!The Studio on a Starter game without a world, and the standalone map editor, with no world."""
 
    @classmethod

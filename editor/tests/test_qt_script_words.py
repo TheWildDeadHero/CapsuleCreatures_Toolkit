@@ -22,11 +22,12 @@ try:
 except ImportError:   # the headless toolkit (core only)
    QtWidgets = None
 
+from qt_test_case import QtTestCase  # noqa: E402
 from test_script_words import SOURCE  # noqa: E402
 
 
 @unittest.skipIf(QtWidgets is None, "PySide6 is not installed (run in the toolkit environment)")
-class ScriptWordsQtTests(unittest.TestCase):
+class ScriptWordsQtTests(QtTestCase):
    """!The window on the neutral script port source."""
 
    @classmethod

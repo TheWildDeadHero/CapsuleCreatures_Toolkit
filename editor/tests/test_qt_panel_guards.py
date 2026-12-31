@@ -20,6 +20,8 @@ try:
 except ImportError:   # the headless toolkit (core only)
    QtWidgets = None
 
+from qt_test_case import QtTestCase  # noqa: E402
+
 ## A plugin with two panels that need nothing: one hides stop() with a check box, one fails in its hooks.
 EXTENSION = '''
 from capsule_studio.plugins import registry
@@ -60,7 +62,7 @@ def register(ctx):
 
 
 @unittest.skipIf(QtWidgets is None, "PySide6 is not installed")
-class PanelGuardTests(unittest.TestCase):
+class PanelGuardTests(QtTestCase):
    """!The attribute guard and the hook guard."""
 
    @classmethod

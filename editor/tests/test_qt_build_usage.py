@@ -23,6 +23,7 @@ except ImportError:   # the headless toolkit (core only)
    QtWidgets = None
 
 from capsule_studio.core import exclusion, gba_memory  # noqa: E402
+from qt_test_case import QtTestCase  # noqa: E402
 import test_exclusion as sample_build  # noqa: E402   (a module, so its tests are not collected here again)
 
 ## Where the screenshots go when CAPSULE_SHOTS names a folder.
@@ -35,7 +36,7 @@ WINDOW_SIZE = (1100, 720)
 
 @unittest.skipIf(QtWidgets is None, "PySide6 is not installed (run in the toolkit environment)")
 @unittest.skipIf(sample_build.have_tools() is not None, f"{sample_build.have_tools()}")
-class BuildUsagePanelTests(unittest.TestCase):
+class BuildUsagePanelTests(QtTestCase):
    """!The panel in one project settings window."""
 
    @classmethod

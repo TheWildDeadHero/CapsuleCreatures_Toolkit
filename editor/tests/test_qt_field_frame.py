@@ -26,6 +26,7 @@ except ImportError:   # the headless toolkit (core only)
    QtWidgets = None
 
 from capsule_studio.core import field_profile as fp  # noqa: E402
+from qt_test_case import QtTestCase  # noqa: E402
 import test_field_profile as sample  # noqa: E402   (a module, so its tests are not collected here again)
 
 ## Where the screenshots go when CAPSULE_SHOTS names a folder.
@@ -38,7 +39,7 @@ WINDOW_SIZE = (1000, 720)
 
 @unittest.skipIf(QtWidgets is None, "PySide6 is not installed (run in the toolkit environment)")
 @unittest.skipIf(sample.have_compiler() is not None, f"{sample.have_compiler()}")
-class FieldFramePanelTests(unittest.TestCase):
+class FieldFramePanelTests(QtTestCase):
    """!The panel in one project settings window."""
 
    @classmethod
