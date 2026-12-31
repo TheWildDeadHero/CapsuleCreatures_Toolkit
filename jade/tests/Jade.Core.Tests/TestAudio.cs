@@ -85,7 +85,7 @@ internal sealed class TestAudio : IDisposable
       return page.panel;
    }
 
-   public string path(string file) => Path.Combine(folder, file);
+   public string path(string file) => Path.GetFullPath(Path.Combine(folder, file));
 
    /// <summary>A sound file of 8-bit samples.</summary>
    public string wav(string file, int samples)

@@ -25,7 +25,7 @@ public sealed class NewGameTests : IDisposable
 
    private WorldPage world_page => (WorldPage)studio.page_of("world");
 
-   private string path(string file) => Path.Combine(folder, file);
+   private string path(string file) => Path.GetFullPath(Path.Combine(folder, file));
 
    private Action click(string label)
    {

@@ -39,7 +39,7 @@ internal sealed class TestBattle : IDisposable
 
    public T panel<T>() where T : PagePanel => page.panels.OfType<T>().First();
 
-   public string path(string file) => Path.Combine(folder, file);
+   public string path(string file) => Path.GetFullPath(Path.Combine(folder, file));
 
    public void Dispose() => Directory.Delete(folder, true);
 }

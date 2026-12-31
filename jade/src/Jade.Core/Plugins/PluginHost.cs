@@ -69,7 +69,8 @@ internal sealed class PluginRequest
 
          if (answered.exit_code != 0 || JsonText.parse(answered.output) is not JsonArray answers)
          {
-            string reason = answered.errors.TrimEnd().Split('\n')[^1];
+            string said = answered.errors.TrimEnd().Split('\n')[^1];
+            string reason = said.Length > 0 ? said : $"Python ended with code {answered.exit_code} without an answer";
             return failed($"the plugins could not be asked: {reason}");
          }
 

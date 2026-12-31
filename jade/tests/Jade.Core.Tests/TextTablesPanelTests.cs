@@ -42,7 +42,8 @@ public sealed class TextTablesPanelTests : IDisposable
 
    private Node shown => page.panel.view();
 
-   private Document table => page.documents.First(document => document.path.EndsWith("en/texts.json"));
+   private Document table => page.documents.First(
+      document => document.path == Path.GetFullPath(Path.Combine(folder, "en/texts.json")));
 
    public void Dispose() => Directory.Delete(folder, true);
 

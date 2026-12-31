@@ -45,7 +45,7 @@ public sealed class PluginTests : IDisposable
       Directory.Delete(folder, true);
    }
 
-   private string path(string file) => Path.Combine(folder, file);
+   private string path(string file) => Path.GetFullPath(Path.Combine(folder, file));
 
    private void write(string file, string text)
    {
@@ -164,7 +164,7 @@ public sealed class PluginTests : IDisposable
       Assert.StartsWith("Novice Kit fights angry.\nThe AI adds 3", shown.find<Label>("preview_text").text);
 
       shown.find<TextField>("rival").commit(PARTY);
-      Assert.Contains("an opponent cannot be its own rival", shown.describe());
+      Assert.True(shown.describe().Contains("an opponent cannot be its own rival"), shown.describe());
       page.undo();
       shown.press("Remove block");
       Assert.Null(block());
@@ -198,6 +198,7 @@ public sealed class PluginTests : IDisposable
       page.show_panel("plugin-data");
       host.answer(path("moods.csv"));
       shown.press("Export...");
+      Assert.DoesNotContain(host.asked, line => line.StartsWith("Export:"));
       Assert.Equal("Exported moods.csv", said[^1]);
       string text = File.ReadAllText(path("moods.csv"));
       Assert.StartsWith("party,mood,bonus,rival\nNovice Kit,,,\n", text);
@@ -251,6 +252,7 @@ public sealed class PluginTests : IDisposable
       battle.edit("set", () => battle.data.array("parties")!.objects().First()["ext"] = JsonText.parse(
                      """{"sample.party_moods": {"rival": "Scholar Wen"}}"""));
       IReadOnlyList<string> places = page.plugins.follow_battle_rename("parties", "Scholar Wen", "Sage", "Rename");
+      Assert.Empty(page.plugins.failures);
       Assert.Equal(["sample.party_moods party Novice Kit: rival", "sample.tools: the world's Scholar Wen"], places);
       Assert.Equal("""{"rival": "Sage"}""", block());
       Document world = studio.workspace.documents.First(document => document.path.EndsWith("world.json"));

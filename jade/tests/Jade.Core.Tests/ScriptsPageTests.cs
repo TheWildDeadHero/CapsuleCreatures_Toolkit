@@ -49,7 +49,7 @@ public sealed class ScriptsPageTests : IDisposable
 
    private Table problems => page.view().find<Table>("problems");
 
-   private string path(string file) => Path.Combine(folder, file);
+   private string path(string file) => Path.GetFullPath(Path.Combine(folder, file));
 
    private void open() => page.open(path("scripts.json"));
 

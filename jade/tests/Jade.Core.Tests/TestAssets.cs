@@ -68,7 +68,7 @@ internal sealed class TestAssets : IDisposable
       return page.panel;
    }
 
-   public string path(string file) => Path.Combine(folder, file);
+   public string path(string file) => Path.GetFullPath(Path.Combine(folder, file));
 
    /// <summary>A picture file of one color.</summary>
    public string picture(string file, int w, int h, (byte, byte, byte) color)

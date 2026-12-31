@@ -9,6 +9,9 @@ namespace Jade.Core.Tests;
 [Collection(SharedSettings.NAME)]
 public sealed class ProgramTests : IDisposable
 {
+   /// <summary>Seconds a program gets that never ends; a shell takes a while to start on a busy Windows.</summary>
+   private const int SHORT_LIMIT = 3;
+
    private readonly Func<ProgramStart, IRunningProgram> usual = Programs.starter;
 
    public void Dispose() => Programs.starter = usual;
@@ -40,7 +43,7 @@ public sealed class ProgramTests : IDisposable
 
       List<string> seen = [];
       Assert.Throws<ProgramTimeoutError>(() => Programs.run(
-         command, TimeSpan.FromMilliseconds(300), null, lines => seen.AddRange(lines.Select(line => line.text))));
+         command, TimeSpan.FromSeconds(SHORT_LIMIT), null, lines => seen.AddRange(lines.Select(line => line.text))));
       Assert.Equal(["first"], seen);
       Assert.Throws<DocumentError>(() => Programs.run(["no-such-program-here"], null));
    }

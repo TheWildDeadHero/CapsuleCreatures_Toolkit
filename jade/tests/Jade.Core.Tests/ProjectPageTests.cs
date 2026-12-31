@@ -33,7 +33,7 @@ public sealed class ProjectPageTests : IDisposable
 
    private JsonObject data => page.project!.data;
 
-   private string path(string file) => Path.Combine(folder, file);
+   private string path(string file) => Path.GetFullPath(Path.Combine(folder, file));
 
    private void open(string panel)
    {

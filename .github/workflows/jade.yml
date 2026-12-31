@@ -74,10 +74,14 @@ jobs:
               dotnet-version: "10.0.x"
          - name: Unit tests
            run: dotnet test toolkit/jade/tests/Jade.Core.Tests
+         # Built and started also when a unit test fails, so one run shows everything that is wrong.
          - name: Application
+           id: application
+           if: ${{ !cancelled() }}
            run: dotnet publish toolkit/jade/src/Jade.App -c Release -p:Platform=x64 -o app
          # A window that fails to come up ends the process: that, or a logged error, fails the job.
          - name: Start it on a sample world
+           if: ${{ !cancelled() && steps.application.outcome == 'success' }}
            run: |
               $world = Resolve-Path engine/apps/sandbox_map/reference/project.json
               $app = Start-Process app/ProjectJade.exe -ArgumentList "`"$world`"" -PassThru

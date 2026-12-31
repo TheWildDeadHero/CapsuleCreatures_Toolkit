@@ -7,7 +7,7 @@ using Xunit;
 namespace Jade.Core.Tests;
 
 /// <summary>Opens the engine's sample games as a user does and looks at every tab of every page.</summary>
-[Collection(nameof(SharedSettings))]
+[Collection(SharedSettings.NAME)]
 public sealed class EveryPanelTests : IDisposable
 {
    private static readonly string[] folders = ["apps", "samples"];
