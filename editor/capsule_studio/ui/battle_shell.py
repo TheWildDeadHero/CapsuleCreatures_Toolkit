@@ -67,6 +67,7 @@ from .editors.logic.effects_panel import EffectsPanel
 from .editors.logic.formulas import RulesPanel
 from .editors.logic.pipelines import PipelinesPointsPanel
 from .editors.structure.battle_context import BattleContextPanel
+from .editors.structure.calls import CallsPanel
 from .editors.structure.categories import CategoriesPanel
 from .editors.structure.chart import TiersChartPanel
 from .editors.structure.combination import CombinationPanel
@@ -117,7 +118,8 @@ NAV_GROUPS: list[NavGroup] = [
                                TiersChartPanel, FlagsTagsPanel,
                                ConditionsPanel, DelayedHitsPanel, FormatsPanel, TurnPanel, ProgressionPanel,
                                TransformationPanel, FieldEffectsPanel, EncounterRulesPanel, FieldActionsPanel,
-                               StepEffectsPanel, CombinationPanel, NurseryPanel, TermsPanel, CodePageLinkPanel]),
+                               StepEffectsPanel, CombinationPanel, NurseryPanel, CallsPanel, TermsPanel,
+                               CodePageLinkPanel]),
    ("logic", "Logic", [EffectsPanel, RulesPanel, PipelinesPointsPanel, AiPanel, BenchPanel]),
 ]
 ## Group ids (battle_app --group, BattleWindow's group).

@@ -1954,7 +1954,7 @@ def _expressions(m: JsonDict) -> Iterator[tuple[JsonDict, str, str]]:
    @return (dict holding it, its key, "where" string) per expression
    """
    name = m.get(NAME_KEY)
-   yield from m.get(OWN_VALUES, ())   # a stand-in for the nurseries (_readers())
+   yield from m.get(OWN_VALUES, ())   # a stand-in for the nurseries or the calls (_readers())
    for k, sl in enumerate(slots_of(m)):
       if isinstance(sl.get(QUANTITY_KEY), str):
          yield sl, QUANTITY_KEY, f"{METHODS_KEY} {name}: slot {k} {QUANTITY_KEY}"
@@ -2011,15 +2011,16 @@ def _methods_of(d: JsonDict) -> list[JsonDict]:
 
 
 def _readers(d: JsonDict) -> list[JsonDict]:
-   """!What reads the combination language's words: the methods, and the nurseries' own expressions, each nursery's as a
-   method whose one input is the held record.
+   """!What reads the combination language's words: the methods, the nurseries' own expressions (as a method whose one
+   input is the held record) and the calls' (its inputs are the contact and the caller).
    @param d  core.battle.merged()
    @return live method dicts and stand-ins that hold the live expressions
    """
-   from . import nursery   # local: it imports this module
-   own = nursery.value_expressions(d)
-   stand_in = {INPUTS_KEY: {SLOTS_KEY: [{ROLE_KEY: nursery.record_word()}]}, OWN_VALUES: own}
-   return _methods_of(d) + ([stand_in] if own else [])
+   from . import calls, nursery   # local: they import this module
+   others = [([nursery.record_word()], nursery.value_expressions(d)),
+             (calls.record_words(), calls.value_expressions(d))]
+   return _methods_of(d) + [{INPUTS_KEY: {SLOTS_KEY: [{ROLE_KEY: word} for word in words]}, OWN_VALUES: own}
+                            for words, own in others if own]
 
 
 def _words(d: JsonDict, mapping: Mapping[str, str], write: bool) -> list[str]:

@@ -5,6 +5,19 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
 
 ## Unreleased
 
+- **Contacts and calls**: a new page, Structure > Contacts, edits the
+  structure manifest's `calls`: contact lists (how many creatures each
+  holds, what it accepts) and call methods (the list one reaches, who
+  calls, the condition, odds, fee, arrival, rest and what a call writes into
+  the contact's record), with the scripts that start when a call rings and
+  when a contact arrives or is lost. A line previews a call to one species.
+  Renames of roles, species fields, stats, step effects, scripts, flags and
+  variables follow into the section; what it names is not removed. The
+  game's scripts (`contact ...`) follow a rename of a list or a method.
+  Command line: `battle FILE calls show`, `add-list`, `add-method`,
+  `set-list`, `set-method`, `change`, `script`, `preview`, .... Needs the
+  engine of the same release.
+
 - **Several nurseries**: Structure > Nursery's **Nurseries** box adds,
   removes, renames and orders nurseries, each with its own method, step
   effect, slots, odds scale, experience and fee. **Experience** and **Fee**

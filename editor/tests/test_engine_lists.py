@@ -89,7 +89,8 @@ REEXPORTED = {"core/messages.py": ("battlec.texts",), "core/battle.py": ("battle
               "core/logic.py": ("battlec.pipelines", "battlec.logic"), "core/holders.py": ("battlec.pipelines",)}
 ## The studio modules that read a battlec part, with the names they read there: none of them is re-exported by
 ## battle_compiler (a re-exported one is read from battle_compiler instead): {module path: (part, names)}.
-INTERNAL_READS = {"core/structure/resources.py": ("battlec.resources", ("RESOURCE_NAME", "STORAGE_ROLE_BITS")),
+INTERNAL_READS = {"core/structure/calls.py": ("battlec.call", ("NAME",)),
+                  "core/structure/resources.py": ("battlec.resources", ("RESOURCE_NAME", "STORAGE_ROLE_BITS")),
                   "core/structure/record.py": ("battlec.layout", ("MAX_ROLE_BITS", "ROLE_SHAPES", "CUSTOM_NAME",
                                                                   "role_key", "stat_key", "ROLE_KEY_PREFIX")),
                   "core/structure/conditions.py": ("battlec.layout", ("status_id_bits",)),
