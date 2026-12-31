@@ -67,10 +67,10 @@ public sealed class PluginTests : IDisposable
       Directory.CreateDirectory(path("python"));
       Directory.CreateSymbolicLink(path("python/editor"), Path.Combine(place, "editor"));
       write("python/toolkit/env.py", """
-         import os, sys
+         import os, subprocess, sys
          os.environ["PYTHONPATH"] = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "editor")
          module = {"capsule-studio": "capsule_studio.cli"}[sys.argv[2]]
-         os.execv(sys.executable, [sys.executable, "-m", module] + sys.argv[3:])
+         sys.exit(subprocess.call([sys.executable, "-m", module] + sys.argv[3:]))
          """);
       Environment.SetEnvironmentVariable(PythonEditor.VARIABLE, path("python"));
    }

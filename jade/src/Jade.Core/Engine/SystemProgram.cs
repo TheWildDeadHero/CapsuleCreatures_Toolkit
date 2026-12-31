@@ -19,6 +19,7 @@ internal sealed class SystemProgram : IRunningProgram
 
    private readonly Process process;
    private readonly ConcurrentQueue<PrintedLine> printed = new();
+   private Stopwatch? since_end;
    private int closed_streams;
 
    /// <summary>Starts a program.</summary>
@@ -72,7 +73,9 @@ internal sealed class SystemProgram : IRunningProgram
          }
 
          // The last lines may still be on their way; a program it left behind may keep the output open for good.
-         return is_read || DateTime.Now - process.ExitTime > patience ? process.ExitCode : null;
+         // The time is taken here: Windows tells the exit code of an ending process before it knows when it ended.
+         since_end ??= Stopwatch.StartNew();
+         return is_read || since_end.Elapsed > patience ? process.ExitCode : null;
       }
    }
 
