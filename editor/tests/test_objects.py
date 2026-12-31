@@ -293,7 +293,7 @@ class ExtensionTests(EventWorld):
       """!Place, move and remove with the Objects tool; the overlay and hover text show objects.
       @return None
       """
-      reg = loader.builtin_registry()
+      reg = loader.builtin_registry().copy()   # its own tools: the actions set below stay in this test
       self.assertIn("objects", [p.panel_id for p in reg.panels("object-editor")])
       tool = next(t for t in reg.map_tools() if t.id.endswith("objects"))
       view = MapView(self.project, "meadow")

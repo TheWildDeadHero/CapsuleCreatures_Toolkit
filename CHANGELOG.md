@@ -5,6 +5,15 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
 
 ## Unreleased
 
+- **Fixed**: map tools shared their options between windows. Choosing
+  **Take cells out of the set** (or another event kind, object action or
+  encounter slot) in one window's tool changed the same tool in every
+  other map window of the program, and the next one opened with it. Each
+  window now has its own map tools (`Registry.copy()`), so a tool starts as
+  loaded. The doors and overrides test that failed only in the full suite
+  (`test_override_sets_tab`: the tool still erasing after an earlier test)
+  passes in any order.
+
 - **Contacts and calls**: a new page, Structure > Contacts, edits the
   structure manifest's `calls`: contact lists (how many creatures each
   holds, what it accepts) and call methods (the list one reaches, who

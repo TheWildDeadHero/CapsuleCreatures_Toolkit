@@ -62,11 +62,17 @@ tracking and saving work as for built-in edits). Extensions never write
 project files themselves. Everything an extension offers in a panel must
 also exist as a command (command-line parity), so it can be scripted and
 tested without Qt.
+
+A map tool instance holds the choices its options widget makes (paint or
+erase, the kind of event placed, the encounter slot): Registry.copy() gives
+the copy its own instance of each tool, so each window's choices are its
+own and the registry it was copied from keeps its tools as loaded.
 """
 from __future__ import annotations
 
 import argparse
 from collections.abc import Callable, Iterable
+from copy import copy as shallow_copy
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -93,6 +99,8 @@ MAP_EDITOR = "map-editor"
 STUDIO = "studio"
 ## Host ids whose panels the Studio's world page shows.
 STUDIO_HOSTS = (STUDIO, MAP_EDITOR)
+## Contribution kind of map tools (Registry.add()): each Registry.copy() gets its own instances.
+TOOL_KIND = "tool"
 ## Host id of the scene editor (asset manifests) and the Studio's Assets page.
 SCENE_EDITOR = "scene-editor"
 ## Host id of the battle editor and the Studio's Battle page (a plugin panel is a page of its Plugins group).
@@ -426,7 +434,7 @@ class Registry:
       """!Registered map tools.
       @return list of MapTool
       """
-      return self._of("tool")
+      return self._of(TOOL_KIND)
 
    def map_overlays(self) -> list[MapOverlay]:
       """!Registered overlays.
@@ -559,13 +567,15 @@ class Registry:
       return [(pid, path) for k, pid, path in self._items if k == "template"]
 
    def copy(self) -> Registry:
-      """!A registry holding the same plugins and contributions (to add more without changing this one).
+      """!A registry holding the same plugins and contributions (to add more without changing this one), with its
+      own instance of each map tool (a tool's options are the window's: choosing Erase in one window does not
+      change another window's tool, nor this registry's).
       @return Registry
       """
       r = Registry()
       r.plugins = dict(self.plugins)
       r.errors = list(self.errors)
-      r._items = list(self._items)
+      r._items = [(kind, plugin, shallow_copy(obj) if kind == TOOL_KIND else obj) for kind, plugin, obj in self._items]
       return r
 
    def forget(self, plugin_ids: Iterable[str]) -> None:
@@ -658,7 +668,7 @@ class ExtensionContext:
       if tool.stroke not in STROKES:
          raise RegistrationError(f"plugin {self.plugin.id}: stroke must be one of {', '.join(STROKES)}")
       self._ident(tool, "map tool")
-      self._r.add("tool", self.plugin.id, tool)
+      self._r.add(TOOL_KIND, self.plugin.id, tool)
 
    def add_map_overlay(self, overlay: MapOverlay) -> None:
       """!Registers an overlay.
