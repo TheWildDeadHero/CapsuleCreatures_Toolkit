@@ -326,6 +326,7 @@ class StudioWindow(QtWidgets.QMainWindow):
           ("Open a sample...", lambda: self.open_sample())],
          "studio", lambda p: self.open_game(p),
          skip=("Continue without a project", lambda: self.show_editor()), recent_title="Recent projects")
+      self.start.delete_with(self)
       self.nav.currentRowChanged.connect(lambda row: self._show_row(row))
       self.resize(WINDOW_WIDTH, WINDOW_HEIGHT)
       self._update_title()

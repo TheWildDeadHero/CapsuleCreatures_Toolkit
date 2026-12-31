@@ -27,6 +27,7 @@ except ImportError:   # the headless toolkit (core only)
 
 from capsule_studio.core import battle, engine  # noqa: E402
 from capsule_studio.core.battle import BattleProject  # noqa: E402
+from qt_test_case import QtTestCase  # noqa: E402
 from sample_data import make_game  # noqa: E402
 from test_battle import add_cast  # noqa: E402
 
@@ -46,7 +47,7 @@ UNMAPPED = "é"
 
 
 @unittest.skipIf(QtWidgets is None, "PySide6 is not installed (run in the toolkit environment)")
-class QtBattleTestCase(unittest.TestCase):
+class QtBattleTestCase(QtTestCase):
    """!Base: a game copy per test and isolated recent-files settings.
 
    @var root

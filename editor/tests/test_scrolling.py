@@ -41,6 +41,7 @@ except ImportError:   # the headless toolkit (core only)
 
 import audio_fixture as af  # noqa: E402
 from capsule_studio.core import audio_render as ar  # noqa: E402
+from qt_test_case import QtTestCase  # noqa: E402
 from sample_data import copy_engine_apps  # noqa: E402
 
 ## A window this small makes the panels' content taller (and wider) than their views (pixels).
@@ -130,7 +131,7 @@ def wheel(over: QtWidgets.QWidget, local: QtCore.QPoint, notches: int = -1) -> Q
 
 
 @unittest.skipIf(QtWidgets is None, "PySide6 is not installed (run in the toolkit environment)")
-class ScrollingTests(unittest.TestCase):
+class ScrollingTests(QtTestCase):
    """!Opens every editor window and Studio page on copies of the map sandbox, the Starter and a tiny audio game."""
 
    @classmethod

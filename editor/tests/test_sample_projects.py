@@ -29,6 +29,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 try:
@@ -39,6 +40,7 @@ except ImportError:   # the headless toolkit (core only)
 from capsule_studio.cli.main import main as cli  # noqa: E402
 from capsule_studio.core import engine, manifest_io, samples, starter_scene, templates  # noqa: E402
 from capsule_studio.core.document import DocumentError  # noqa: E402
+from qt_test_case import QtTestCase  # noqa: E402
 
 ## The samples the release ships (the engine's release.yml SAMPLE_TARGETS).
 RELEASE_SAMPLES = ("sandbox_map", "starter_battle")
@@ -384,7 +386,7 @@ class SampleCliTests(unittest.TestCase):
 
 
 @unittest.skipIf(QtWidgets is None, "PySide6 is not installed (run in the toolkit environment)")
-class StudioOpenSampleTests(unittest.TestCase):
+class StudioOpenSampleTests(QtTestCase):
    """!The Studio's Open a sample...: menu, start window, the copy opened on its pages."""
 
    @classmethod

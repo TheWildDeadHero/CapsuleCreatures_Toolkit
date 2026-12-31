@@ -24,6 +24,7 @@ except ImportError:   # the headless toolkit (core only)
    QtWidgets = None
 
 from capsule_studio.plugins.registry import STUDIO_HOSTS  # noqa: E402
+from qt_test_case import QtTestCase  # noqa: E402
 from test_plugin_data import OTHER_PARTY, PARTY, SAMPLE_ID, make_game, read_json  # noqa: E402
 
 ## Times pending events are run by settle().
@@ -31,7 +32,7 @@ SETTLE_ROUNDS = 3
 
 
 @unittest.skipIf(QtWidgets is None, "PySide6 is not installed (run in the toolkit environment)")
-class QtPluginDataTests(unittest.TestCase):
+class QtPluginDataTests(QtTestCase):
    """!The world page on a copy of the map sandbox listing the sample plugin."""
 
    @classmethod

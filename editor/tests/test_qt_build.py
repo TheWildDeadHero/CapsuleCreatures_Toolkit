@@ -11,6 +11,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import TYPE_CHECKING
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -23,14 +24,23 @@ except ImportError:   # the headless toolkit (core only)
    QtWidgets = None
 
 from capsule_studio.core import game_build  # noqa: E402
+from qt_test_case import QtTestCase  # noqa: E402
 from sample_data import copy_engine_apps  # noqa: E402
 
-## How long a test build may take, milliseconds.
-BUILD_WAIT_MS = 20000
+if TYPE_CHECKING:
+   from capsule_studio.ui.build_bar import BuildBar
+
+## How long wait() lets a test build run before it calls it hung, milliseconds. The steps take a fraction of a second;
+## the limit is far beyond what a busy machine makes of that, so only a build that never ends reaches it.
+BUILD_HANG_MS = 300000
+## Milliseconds in a second.
+MS_PER_SECOND = 1000
+## Lines of the Build log a hang's report shows.
+HANG_LOG_LINES = 20
 
 
 @unittest.skipIf(QtWidgets is None, "PySide6 is not installed (run in the toolkit environment)")
-class QtBuildTests(unittest.TestCase):
+class QtBuildTests(QtTestCase):
    """!The Studio on a copy of the map sandbox game."""
 
    @classmethod
@@ -82,18 +92,44 @@ class QtBuildTests(unittest.TestCase):
          return [plan]
       return plans
 
-   def wait(self, bar: object) -> bool:
-      """!Waits for the build to finish.
-      @param bar  the BuildBar
-      @return whether it succeeded
+   def wait(self, bar: BuildBar) -> bool:
+      """!Waits until the build finishes; fails the test, saying what the build was doing, when it hangs.
+      @param bar  the BuildBar, just after build() or build_and_debug()
+      @return whether the build succeeded
       """
       result: list[bool] = []
       loop = QtCore.QEventLoop()
-      bar.finished.connect(lambda ok: (result.append(ok), loop.quit()))
-      QtCore.QTimer.singleShot(BUILD_WAIT_MS, loop.quit)
+      finished = bar.finished.connect(lambda ok: (result.append(ok), loop.quit()))
+      watchdog = QtCore.QTimer()
+      watchdog.setSingleShot(True)
+      watchdog.timeout.connect(loop.quit)
+      watchdog.start(BUILD_HANG_MS)
       if bar.busy():
          loop.exec()
-      return bool(result and result[0])
+      watchdog.stop()
+      bar.finished.disconnect(finished)
+      if not result:   # never taken for a build that failed
+         report = self.hang_report(bar)
+         bar.stop()   # the window goes with the test; its program must not outlive it
+         self.fail(report)
+      return result[0]
+
+   def hang_report(self, bar: BuildBar) -> str:
+      """!What a build that did not finish was doing.
+      @param bar  the BuildBar
+      @return the running step's program and state, and the end of the Build log
+      """
+      log = "\n".join(bar.log.lines()[-HANG_LOG_LINES:])   # before the question below, which moves the build on
+      proc = bar.process
+      if proc is None:
+         doing = "no program runs, and the build did not say it finished"
+      else:
+         command = " ".join([proc.program(), *proc.arguments()])
+         doing = f"{command!r} (process {proc.processId()}) is {proc.state().name}"
+         # Asks the system, not the event loop: tells a program that hangs from an event loop too busy to see it end.
+         if proc.waitForFinished(0):
+            doing += f", but had ended with exit status {proc.exitCode()}: the event loop did not handle it in time"
+      return f"the build did not finish within {BUILD_HANG_MS // MS_PER_SECOND} s: {doing}. Build log:\n{log}"
 
    def test_buttons_choices_and_build(self) -> None:
       """!Drop-downs list this computer's targets; choices are remembered per game; a build saves, logs and runs.

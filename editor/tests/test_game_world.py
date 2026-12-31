@@ -17,6 +17,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 try:
@@ -28,6 +29,7 @@ from capsule_studio.cli.main import main as cli  # noqa: E402
 from capsule_studio.core import game_world, manifest_io, project, tilesets  # noqa: E402
 from capsule_studio.core.document import DocumentError  # noqa: E402
 from capsule_studio.core.world import Project  # noqa: E402
+from qt_test_case import QtTestCase  # noqa: E402
 
 ## The fixture world's maps, in the order they are added.
 SOURCE_MAPS = ["square_field", "square_room"]
@@ -266,7 +268,7 @@ class CommandTests(GameWorldTestCase):
 
 
 @unittest.skipIf(QtWidgets is None, "PySide6 is not installed (run in the toolkit environment)")
-class QtAddWorldTests(unittest.TestCase):
+class QtAddWorldTests(QtTestCase):
    """!The Studio's Add world to game... on a game without a world."""
 
    @classmethod

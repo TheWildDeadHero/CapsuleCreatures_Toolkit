@@ -14,6 +14,18 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
   (`test_override_sets_tab`: the tool still erasing after an earlier test)
   passes in any order.
 
+- **Fixed**: the Studio kept what it closed. Opening another game left the
+  start page, the documents and the last compile of every page the new game
+  has no file for, and a closed code page window of the battle editor stayed
+  in memory. All of it is freed now, and a refresh that was still waiting no
+  longer runs on a page that is gone.
+
+- **Tests**: windows a test opens are deleted when it ends
+  (`tests/qt_test_case.py`: `QtTestCase`), so the whole suite in one process
+  no longer collects over a million widgets, about 9 GB, and minutes of
+  cleaning up at exit. The build buttons test, which timed out in such a
+  process, waits for the build itself and reports what a hung one was doing.
+
 - **Contacts and calls**: a new page, Structure > Contacts, edits the
   structure manifest's `calls`: contact lists (how many creatures each
   holds, what it accepts) and call methods (the list one reaches, who

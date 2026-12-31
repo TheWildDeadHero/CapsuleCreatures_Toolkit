@@ -223,6 +223,7 @@ class BattleWindow(QtWidgets.QMainWindow):
          [("Open battle data...", lambda: self.open_battle()), ("New battle data...", lambda: self.new_battle())],
          "battle-editor", lambda path: self.open_battle(path),
          skip=("Continue without battle data", lambda: self.show_editor()), recent_title="Recent battle data")
+      self.start.delete_with(self)
       if len(self.panels) > 1:
          # [RZ] the navigator and the page are panes: drag the boundary (the navigator starts NAV_WIDTH wide)
          ## The navigator | page splitter.
@@ -408,6 +409,8 @@ class BattleWindow(QtWidgets.QMainWindow):
       from .project_shell import ProjectWindow   # local: only this button needs the project settings window
       w = self._code_page_window
       if w is None or not w.isVisible() or w.document is None or w.document.path != found.resolve():
+         if w is not None and not w.isVisible():
+            w.deleteLater()   # closed before (it asked about its changes then): Qt keeps a closed window
          w = self._code_page_window = ProjectWindow(found)
       w.show_panel("codepage")
       w.show()
@@ -546,7 +549,7 @@ class BattleWindow(QtWidgets.QMainWindow):
       """
       if not self._refresh_pending:
          self._refresh_pending = True
-         QtCore.QTimer.singleShot(0, lambda: self._refresh_now())
+         QtCore.QTimer.singleShot(0, self, lambda: self._refresh_now())   # not once the window is deleted
 
    def _refresh_now(self) -> None:
       """!Runs the refresh changed() scheduled.

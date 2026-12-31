@@ -190,9 +190,9 @@ The toolkit environment (`.venv/`) is created in this folder, so a checkout's
 
 ## Tests
 
-`editor/README.md` ("Tests") says how to run the editor's test suite. In one
-process it needs several GB of memory; `.github/scripts/run_unit_suites.py`
-runs one test file per process, as CI does.
+`editor/README.md` ("Tests") says how to run the editor's test suite, in one
+process or, as CI does, one test file per process
+(`.github/scripts/run_unit_suites.py`).
 
 ## Licence and credits
 

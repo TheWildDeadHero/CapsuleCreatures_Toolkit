@@ -25,6 +25,7 @@ except ImportError:   # the headless toolkit (core only)
 
 from capsule_studio.core import engine, events  # noqa: E402
 from capsule_studio.plugins.registry import STUDIO_HOSTS  # noqa: E402
+from qt_test_case import QtTestCase  # noqa: E402
 
 ## Folder of the pictures, or None.
 SHOTS = Path(os.environ["CAPSULE_SHOTS"]) if os.environ.get("CAPSULE_SHOTS") else None
@@ -39,7 +40,7 @@ ONLY_EN = "text:FIELD_OPTIONS.ONLY_EN"
 
 
 @unittest.skipIf(QtWidgets is None, "PySide6 is not installed (run in the toolkit environment)")
-class QtFieldOptionsTests(unittest.TestCase):
+class QtFieldOptionsTests(QtTestCase):
    """!Drives the field options panels."""
 
    @classmethod

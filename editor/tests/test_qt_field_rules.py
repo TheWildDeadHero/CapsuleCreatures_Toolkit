@@ -26,6 +26,7 @@ except ImportError:   # the headless toolkit (core only)
 
 from capsule_studio.core import field_rules  # noqa: E402
 from capsule_studio.plugins.registry import STUDIO_HOSTS  # noqa: E402
+from qt_test_case import QtTestCase  # noqa: E402
 from test_placeholders import MANIFEST, SOURCE  # noqa: E402
 from sample_data import copy_engine_apps  # noqa: E402
 
@@ -34,7 +35,7 @@ TOP_LEVEL = 15
 
 
 @unittest.skipIf(QtWidgets is None, "PySide6 is not installed (run in the toolkit environment)")
-class QtFieldTests(unittest.TestCase):
+class QtFieldTests(QtTestCase):
    """!The world's field rules and the scripts' placeholders."""
 
    @classmethod

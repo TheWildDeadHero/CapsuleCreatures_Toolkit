@@ -136,6 +136,9 @@ class Project:
       self._map_heads: dict[Path, tuple[int, JsonDict]] = {}
       ## C8: the battle field actions the last world save made follow ("field action NAME: OLD -> NEW").
       self.followed_battle: list[str] = []
+      ## What extensions keep about the open world, by a name of theirs. It lives as long as the Project; a table in
+      ## the extension would keep every Project whose entry names it.
+      self.extension_data: dict[str, Any] = {}
 
    @classmethod
    def open(cls, path: str | Path, workspace: Workspace | None = None) -> Project:

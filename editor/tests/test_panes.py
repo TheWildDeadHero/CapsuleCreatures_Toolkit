@@ -39,6 +39,7 @@ except ImportError:   # the headless toolkit (core only)
 
 import audio_fixture as af  # noqa: E402
 from capsule_studio.core import audio_render as ar  # noqa: E402
+from qt_test_case import QtTestCase  # noqa: E402
 from sample_data import copy_engine_apps  # noqa: E402
 
 ## Largest minimum size a window may ask for (pixels): an 800 x 600 screen, the smallest still in use (netbooks,
@@ -105,7 +106,7 @@ def drag(handle: QtWidgets.QSplitterHandle, delta: int) -> None:
 
 
 @unittest.skipIf(QtWidgets is None, "PySide6 is not installed (run in the toolkit environment)")
-class PanesTests(unittest.TestCase):
+class PanesTests(QtTestCase):
    """!Opens every editor window and Studio page and checks their panels' boundaries and scroll bars."""
 
    @classmethod

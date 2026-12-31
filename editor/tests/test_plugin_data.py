@@ -7,6 +7,7 @@ sample plugin (samples/plugins/party_moods: a connector and a Studio extension w
 """
 from __future__ import annotations
 
+import gc
 import io
 import json
 import shutil
@@ -14,6 +15,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
+import weakref
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from typing import Any
@@ -215,6 +217,24 @@ class CoreTests(PluginDataWorld):
       shown = data.complete(SAMPLE_ID, "party", data.get(SAMPLE_ID, "party", PARTY))
       self.assertEqual(preview.render(data, "party", PARTY, shown), f"{PARTY} fights angry.\nThe AI adds 4 to its "
                                                                    "scores.")
+
+
+class ExtensionTests(PluginDataWorld):
+   """!The plugin data extension's validator."""
+
+   def test_closed_world_is_freed(self) -> None:
+      """!The validator keeps a world's plugin data for the next check, and nothing of a world nobody uses.
+      @return None
+      """
+      reg = loader.builtin_registry()
+      project = Project.open(self.world)
+      reg.validate(project)
+      kept = dict(project.extension_data)
+      self.assertEqual([type(v) for v in kept.values()], [plugin_data.PluginData])
+      left = weakref.ref(project)
+      del project, kept
+      gc.collect()
+      self.assertIsNone(left())
 
 
 class PluginHostTests(PluginDataWorld):

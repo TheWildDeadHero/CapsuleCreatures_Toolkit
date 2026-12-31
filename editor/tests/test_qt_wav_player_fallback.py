@@ -10,12 +10,15 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 try:
    from PySide6 import QtWidgets
 except ImportError:   # the headless toolkit (core only)
    QtWidgets = None
+
+from qt_test_case import QtTestCase  # noqa: E402
 
 if QtWidgets is not None:
    from capsule_studio.ui.editors import audio_common  # noqa: E402
@@ -27,7 +30,7 @@ LENGTH = 2.0
 
 
 @unittest.skipIf(QtWidgets is None, "PySide6 is not installed (run in the toolkit environment)")
-class QtWavPlayerFallbackTests(unittest.TestCase):
+class QtWavPlayerFallbackTests(QtTestCase):
    """!The audio editor's playing fallbacks."""
 
    @classmethod

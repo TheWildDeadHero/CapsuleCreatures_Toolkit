@@ -23,6 +23,7 @@ try:
 except ImportError:   # the headless toolkit (core only)
    QtWidgets = None
 
+from qt_test_case import QtTestCase  # noqa: E402
 import text_fixture as fx  # noqa: E402
 from capsule_studio.core import engine, fonts, interactions, screen_plans as sp  # noqa: E402
 from capsule_studio.plugins.registry import STUDIO_HOSTS  # noqa: E402
@@ -37,7 +38,7 @@ GLYPH_HEIGHT = 3
 
 
 @unittest.skipIf(QtWidgets is None, "PySide6 is not installed (run in the toolkit environment)")
-class QtS6bTests(unittest.TestCase):
+class QtS6bTests(QtTestCase):
    """!Drives the text windows and interactions panel parts."""
 
    @classmethod

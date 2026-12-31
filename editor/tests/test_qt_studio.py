@@ -6,11 +6,13 @@ one game. Skipped when PySide6 is missing; uses Qt's offscreen platform.
 """
 from __future__ import annotations
 
+import gc
 import os
 import shutil
 import sys
 import tempfile
 import unittest
+import weakref
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -23,11 +25,15 @@ except ImportError:   # the headless toolkit (core only)
    QtWidgets = None
 
 from capsule_studio.core import engine, project  # noqa: E402
+from qt_test_case import QtTestCase, open_windows  # noqa: E402
 from sample_data import copy_engine_apps  # noqa: E402
+
+## Times deletions run to reach everything a deleted page deletes in turn.
+DELETE_ROUNDS = 3
 
 
 @unittest.skipIf(QtWidgets is None, "PySide6 is not installed (run in the toolkit environment)")
-class QtStudioTests(unittest.TestCase):
+class QtStudioTests(QtTestCase):
    """!Builds the map editor, the standalone world tools and the Studio on a copy of the map sandbox game."""
 
    @classmethod
@@ -100,6 +106,47 @@ class QtStudioTests(unittest.TestCase):
       from capsule_studio.ui import event_app, location_app, object_app
       for mod in (event_app, object_app, location_app):
          self.assertTrue(callable(mod.main))
+
+   def test_closed_pages_are_freed(self) -> None:
+      """!Opening another game deletes the windows of the pages it has no file for, with their start pages, and lets
+      go of the old game's documents; a page reset by itself goes too, whatever page it is.
+      @return None
+      """
+      from capsule_studio.ui.studio_shell import PAGES, StudioWindow
+      other = self.root / "starter_battle" / "reference" / "project.json"   # no world, no scripts
+      w = StudioWindow()
+      for game in (self.manifest, other):   # once, so both games' first windows are counted
+         self.assertTrue(w.open_game(game))
+      self.settle()
+      self.delete_deferred()
+      before = len(open_windows())
+      old_game = weakref.ref(w.workspace)
+      for game in (self.manifest, other):
+         self.assertTrue(w.open_game(game))
+      self.settle()
+      self.delete_deferred()
+      self.assertEqual(len(open_windows()), before)
+      self.assertIsNone(old_game())
+      for page in PAGES:
+         window = w.window_of(page.page_id)
+         gone: list[str] = []
+         window.destroyed.connect(lambda _object=None: gone.append("window"))
+         start = getattr(window, "start", None)   # the Assets page has none
+         if start is not None:
+            start.destroyed.connect(lambda _object=None: gone.append("start page"))
+         w.reset_page(page.page_id)
+         self.delete_deferred()
+         self.assertEqual(gone, ["window"] if start is None else ["window", "start page"], page.page_id)
+         self.assertIsNot(w.window_of(page.page_id), window)   # built again when it is next shown
+      w.close()
+
+   def delete_deferred(self) -> None:
+      """!Runs the deletions asked for, then collects what only they kept.
+      @return None
+      """
+      for _ in range(DELETE_ROUNDS):   # a deleted window asks for its start page's deletion
+         QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete)
+         gc.collect()
 
    def test_studio_opens_the_game(self) -> None:
       """!Every file the project names opens on its page; menus and shortcuts follow the page in front.

@@ -208,6 +208,7 @@ class WorldWindow(QtWidgets.QMainWindow):
          [("Open world...", lambda: self.open_world()), ("New world...", lambda: self.new_world())],
          self.tool_name, lambda path: self.open_world(path),
          skip=("Continue without a world", lambda: self.show_editor()), recent_title="Recent worlds")
+      self.start.delete_with(self)
       ## The empty state, shown instead of the panels while no world is open.
       self.empty = NoWorldPage()
       self.empty.set_message(NO_WORLD_HEADING, NO_WORLD_TEXT,
@@ -388,7 +389,7 @@ class WorldWindow(QtWidgets.QMainWindow):
       """
       if not self._refresh_pending:
          self._refresh_pending = True
-         QtCore.QTimer.singleShot(0, lambda: self._refresh_now())
+         QtCore.QTimer.singleShot(0, self, lambda: self._refresh_now())   # not once the window is deleted
 
    def _refresh_now(self) -> None:
       """!Runs the refresh changed() scheduled.

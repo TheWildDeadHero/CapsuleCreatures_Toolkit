@@ -25,6 +25,7 @@ except ImportError:   # the headless toolkit (core only)
 
 from capsule_studio.core import battle, inventory  # noqa: E402
 from capsule_studio.core.structure import nursery, species_fields  # noqa: E402
+from qt_test_case import QtTestCase  # noqa: E402
 from sample_data import make_field_game  # noqa: E402
 from test_nursery import BREEZLE, CHECK, GROVE, SAVE, SPROUTLE, SPROUTLE_CYCLES, STEPS  # noqa: E402
 
@@ -39,7 +40,7 @@ NEW_CYCLES = 6
 
 
 @unittest.skipIf(QtWidgets is None, "PySide6 is not installed (run in the toolkit environment)")
-class NurseryPageTests(unittest.TestCase):
+class NurseryPageTests(QtTestCase):
    """!The Nursery page and the nursery parts of the other pages."""
 
    @classmethod
