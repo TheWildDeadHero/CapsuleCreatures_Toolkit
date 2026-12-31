@@ -22,6 +22,7 @@ try:
 except ImportError:   # the headless toolkit (core only)
    QtWidgets = None
 
+from qt_test_case import QtTestCase  # noqa: E402
 from test_imported_content import CONTENT, CONTENT_ENV, SLOW_SECONDS, timed  # noqa: E402
 
 ## Folder of the pictures, or None.
@@ -43,7 +44,7 @@ TOO_LONG = " and a few more words than the box holds"
 
 
 @unittest.skipIf(QtWidgets is None or CONTENT is None, f"needs PySide6 and {CONTENT_ENV}")
-class ImportedContentQtTests(unittest.TestCase):
+class ImportedContentQtTests(QtTestCase):
    """!The windows on the content."""
 
    @classmethod

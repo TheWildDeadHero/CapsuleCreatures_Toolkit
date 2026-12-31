@@ -457,8 +457,8 @@ def _spans(text: str, rel: str) -> list[_Span]:
    return out
 
 
-class _Cached(NamedTuple):
-   """!One source's parse in the cache."""
+class ParseCache(NamedTuple):
+   """!One source's latest parse (SourceDocument.parse_cache)."""
 
    ## The source's revision when it was parsed.
    revision: int
@@ -470,10 +470,6 @@ class _Cached(NamedTuple):
    result: Any
 
 
-## Parse cache: SourceDocument -> _Cached.
-_PARSED: weakref.WeakKeyDictionary[Any, _Cached] = weakref.WeakKeyDictionary()
-
-
 def _parse_shared(rel: str, doc: Any) -> _Parsed:
    """!One source, parsed, from the cache while the source's revision is unchanged (the result is shared:
    read it, never change it; _parse() gives a copy to change).
@@ -483,7 +479,7 @@ def _parse_shared(rel: str, doc: Any) -> _Parsed:
    @throws DocumentError on a syntax error (file, line and column in the message)
    """
    text = doc.text
-   hit = _PARSED.get(doc)
+   hit = doc.parse_cache
    if hit is not None and (hit.revision, hit.rel, hit.text) == (doc.revision, rel, text):
       result = hit.result
    else:
@@ -494,7 +490,7 @@ def _parse_shared(rel: str, doc: Any) -> _Parsed:
          result = _Parsed(rel, doc, text, ast, positions, list(zip(nodes, _spans(text, rel))))
       except ec.EffectError as e:
          result = DocumentError(str(e))
-      _PARSED[doc] = _Cached(doc.revision, rel, text, result)
+      doc.parse_cache = ParseCache(doc.revision, rel, text, result)
    if isinstance(result, DocumentError):
       raise DocumentError(str(result))
    return result
@@ -1267,9 +1263,13 @@ class _Checked(NamedTuple):
    diagnostics: list[Diagnostic]
 
 
-## Compile cache: BattleProject -> (every Document's (id, revision), _Checked).
-_CHECKED: weakref.WeakKeyDictionary[Any, tuple[tuple[tuple[int, int], ...], _Checked]] = \
-   weakref.WeakKeyDictionary()
+class CheckCache(NamedTuple):
+   """!A project's latest compile of every source (BattleProject.check_cache)."""
+
+   ## Every Document's (id, revision) when it was compiled.
+   key: tuple[tuple[int, int], ...]
+   ## The compile.
+   result: _Checked
 
 
 def _check(project: BattleProject) -> _Checked:
@@ -1278,11 +1278,11 @@ def _check(project: BattleProject) -> _Checked:
    @return the result
    """
    key = tuple((id(d), d.revision) for d in project.documents())
-   hit = _CHECKED.get(project)
-   if hit is not None and hit[0] == key:
-      return hit[1]
+   hit = project.check_cache
+   if hit is not None and hit.key == key:
+      return hit.result
    result = _compile_all(project)
-   _CHECKED[project] = (key, result)
+   project.check_cache = CheckCache(key, result)
    return result
 
 

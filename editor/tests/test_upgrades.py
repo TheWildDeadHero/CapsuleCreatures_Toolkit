@@ -24,6 +24,7 @@ except ImportError:   # the headless toolkit (core only)
    QtWidgets = None
 
 from capsule_studio.core import engine, upgrades  # noqa: E402
+from qt_test_case import QtTestCase  # noqa: E402
 from sample_data import copy_engine_apps  # noqa: E402
 
 ## The invented kind the tests register a step for.
@@ -41,7 +42,7 @@ def widget_1_to_2(data: dict[str, Any], context: Any) -> dict[str, Any]:
    return data
 
 
-class UpgradeCase(unittest.TestCase):
+class UpgradeCase(QtTestCase):
    """!A copy of the map sandbox game with one outdated file, and the test step registered."""
 
    def setUp(self) -> None:

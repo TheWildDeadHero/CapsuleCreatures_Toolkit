@@ -100,6 +100,7 @@ class AudioWindow(QtWidgets.QMainWindow):
          [("Open audio manifest...", lambda: self.open_file()), ("New audio manifest...", lambda: self.new_file())],
          TOOL, lambda p: self.open_file(p), skip=("Continue without a manifest", lambda: self.show_editor()),
          recent_title="Recent audio manifests")
+      self.start.delete_with(self)
       self.resize(WINDOW_WIDTH, WINDOW_HEIGHT)
       self._update_title()
       if path:

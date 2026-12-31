@@ -88,7 +88,7 @@ class NameListBox(QtWidgets.QGroupBox):
       lay.addLayout(row)
       lay.addWidget(self.used_by)
       ## C6: the tag whose holders keep the weather from acting (tags only), or none.
-      self.suppress = QtWidgets.QComboBox()
+      self.suppress = QtWidgets.QComboBox(self)   # the box's even where it does not show, so it goes with the box
       self.suppress.setToolTip("While a battler holding this tag is on the field the weather does not act "
                                "(a weather-calming passive)")
       self.suppress.activated.connect(lambda _i: self.set_weather_suppress())
@@ -97,6 +97,8 @@ class NameListBox(QtWidgets.QGroupBox):
          suppress_row.addWidget(QtWidgets.QLabel("Weather suppressed by"))
          suppress_row.addWidget(self.suppress, 1)
          lay.addLayout(suppress_row)
+      else:
+         self.suppress.hide()
 
    def set_weather_suppress(self) -> bool:
       """!Names the weather-suppressing tag from the combo (C6).

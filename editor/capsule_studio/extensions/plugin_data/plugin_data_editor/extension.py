@@ -1,7 +1,6 @@
 """!Registers the plugin data editor with the plugin host."""
 from __future__ import annotations
 
-import weakref
 from typing import TYPE_CHECKING
 
 from capsule_studio.core import plugin_data
@@ -17,8 +16,8 @@ if TYPE_CHECKING:
 
    from .panel import PluginDataPanel
 
-## The plugin data of each open Project (its checks are cached between validations).
-_DATA: weakref.WeakKeyDictionary[Project, plugin_data.PluginData | None] = weakref.WeakKeyDictionary()
+## The Project.extension_data key of its plugin data (kept, so that its checks are cached between validations).
+DATA_KEY = "plugin_data"
 
 
 def _panel(host: WorldWindow) -> PluginDataPanel:
@@ -43,9 +42,10 @@ def data_of(project: Project) -> plugin_data.PluginData | None:
    @param project  core.world.Project
    @return PluginData, or None when the world is not part of a game or lists no plugin with a connector
    """
-   if project not in _DATA:
-      _DATA[project] = plugin_data.for_project(project)
-   return _DATA[project]
+   kept = project.extension_data   # a local name for "in": Doxygen 1.12 misreads "in x.y"
+   if DATA_KEY not in kept:
+      kept[DATA_KEY] = plugin_data.for_project(project)
+   return kept[DATA_KEY]
 
 
 def _validate(project: Project, map_name: str | None) -> list[Diagnostic]:

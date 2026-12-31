@@ -289,7 +289,7 @@ class OverrideSetTests(D30World):
       """!The map tool paints the panel's choice; the overlay and hover text show the cells; the commands work.
       @return None
       """
-      reg = loader.builtin_registry()
+      reg = loader.builtin_registry().copy()   # its own tools: Erase below stays in this test (as in a window)
       tool = next(t for t in reg.map_tools() if t.id.endswith("overrides"))
       maptools = sys.modules[type(tool).__module__]   # the module the plugin host loaded (its SELECTION)
       view = MapView(self.project, "showcase")

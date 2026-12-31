@@ -25,11 +25,12 @@ try:
 except ImportError:   # the headless toolkit (core only)
    QtWidgets = None
 
+from qt_test_case import QtTestCase  # noqa: E402
 import text_fixture as fx  # noqa: E402
 
 
 @unittest.skipIf(QtWidgets is None, "PySide6 is not installed (run in the toolkit environment)")
-class TextPanelTests(unittest.TestCase):
+class TextPanelTests(QtTestCase):
    """!The four panels on the fixture game."""
 
    @classmethod

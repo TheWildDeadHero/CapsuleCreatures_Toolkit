@@ -28,6 +28,7 @@ except ImportError:   # the headless toolkit (core only)
 
 import audio_fixture as af  # noqa: E402
 from capsule_studio.core import audio, audio_render as ar  # noqa: E402
+from qt_test_case import QtTestCase  # noqa: E402
 
 ## Where the screenshots go when CAPSULE_SHOTS names a folder.
 SHOTS_ENV = "CAPSULE_SHOTS"
@@ -38,7 +39,7 @@ RENDER_WAIT = 300
 
 
 @unittest.skipIf(QtWidgets is None, "PySide6 is not installed (run in the toolkit environment)")
-class QtAudioEditorTests(unittest.TestCase):
+class QtAudioEditorTests(QtTestCase):
    """!Drives the audio editor."""
 
    @classmethod

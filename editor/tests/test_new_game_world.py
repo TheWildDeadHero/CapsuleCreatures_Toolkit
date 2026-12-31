@@ -24,6 +24,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 try:
@@ -35,6 +36,7 @@ from capsule_studio.cli.main import main as cli  # noqa: E402
 from capsule_studio.core import (encounters, engine, game_world, manifest_io, maps,  # noqa: E402
                                  starter_world, templates)
 from capsule_studio.core.world import Project  # noqa: E402
+from qt_test_case import QtTestCase  # noqa: E402
 
 ## Times the event loop runs to settle (scheduled refreshes post more events).
 SETTLE_ROUNDS = 4
@@ -189,7 +191,7 @@ class NewGameWorldTests(unittest.TestCase):
 
 
 @unittest.skipIf(QtWidgets is None, "PySide6 is not installed (run in the toolkit environment)")
-class StudioNewGameWorldTests(unittest.TestCase):
+class StudioNewGameWorldTests(QtTestCase):
    """!The Studio's New game opens straight into the new game's world with its map shown."""
 
    @classmethod
