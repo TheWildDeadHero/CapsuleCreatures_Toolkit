@@ -46,7 +46,7 @@ class NavigatorTests(QtBattleTestCase):
                                           "conditions", "delayed_hits", "formats", "turn", "progression",
                                           "growth_training", "field_effects",
                                           "encounter_rules", "field_actions", "step_effects", "combination", "nursery",
-                                          "terms",
+                                          "calls", "terms",
                                           "text"])
       self.assertEqual(ids["logic"], ["effects", "rules", "pipelines", "ai", "bench"])
       for gid, panel_ids in ids.items():

@@ -29,6 +29,89 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
   label`, `regions advanced [--duplicate-display-names on|off]`, `regions
   map-set|map-clear`.
 
+- **Contacts and calls**: a new page, Structure > Contacts, edits the
+  structure manifest's `calls`: contact lists (how many creatures each
+  holds, what it accepts) and call methods (the list one reaches, who
+  calls, the condition, odds, fee, arrival, rest and what a call writes into
+  the contact's record), with the scripts that start when a call rings and
+  when a contact arrives or is lost. A line previews a call to one species.
+  Renames of roles, species fields, stats, step effects, scripts, flags and
+  variables follow into the section; what it names is not removed. The
+  game's scripts (`contact ...`) follow a rename of a list or a method.
+  Command line: `battle FILE calls show`, `add-list`, `add-method`,
+  `set-list`, `set-method`, `change`, `script`, `preview`, .... Needs the
+  engine of the same release.
+
+- **Several nurseries**: Structure > Nursery's **Nurseries** box adds,
+  removes, renames and orders nurseries, each with its own method, step
+  effect, slots, odds scale, experience and fee. **Experience** and **Fee**
+  take the nursery's own expression instead of the ruleset's pipeline. The
+  first **Add** turns the one nursery into the first of a list, so scripts
+  that name none and older saves still mean it. The game's scripts
+  (`in NAME`) follow a rename, renames of fields, roles, methods and step
+  effects follow into every nursery, and a nursery that a script names is
+  not removed. The Test save page fills each nursery. Command line:
+  `nursery add NAME METHOD CHECK`, `remove`, `rename`, `move`,
+  `nursery set KEY VALUE --in NAME`, `nursery fee ... --in NAME`,
+  `testsave nursery ... --in NAME`. Needs the engine of the same release.
+
+- **Combination inputs from the boxes**: Structure > Combination's
+  **Method** tab has **Inputs may come out of the storage boxes**. Command
+  line: `combine set NAME from_boxes on`. Needs the engine of the same
+  release.
+
+- **Choosable inheritance**: Structure > Combination's **Moves** tab has a
+  second page, **Other lists**: up to four lists of the creatures' record
+  that the result inherits besides its moves (a custom role of several
+  elements, `stat_genes`, ...). Each has who picks (ordered, random,
+  player), a limit, the one input it reads, the role of the amounts beside
+  its values, an expression for how much of an entry carries over
+  (`entry.best`, `entry.sum`, ...), whether the result's own entries stay,
+  and what menus call the entries. The preview shows what each list offers.
+  Renames of slot and record roles follow into them, and a record role a
+  list uses is not removed. Command line: `combine lists NAME add ROLE`,
+  `set ROLE --limit N --amount EXPR ...`, `move`, `remove`. Needs the engine
+  of the same release.
+
+- **Several combination results**: Structure > Combination's **Rules** tab
+  has **Results** (first, player, random, best): the first rule that matches
+  gives the result, or every match is offered and the player, a draw by
+  weight or the highest weight picks one. Each rule has a **Weight**, and a
+  table's pick may give `every` member. The preview lists the results with
+  their fees and weights. Renames follow into weights and into the scripts'
+  `combine options NAME` and `combine option NAME`. Command line:
+  `combine set NAME result_chooser WHO`, `combine rule NAME weight K EXPR`,
+  `combine rule NAME add ... --weight EXPR`, `--choose every`. Needs the
+  engine of the same release.
+
+- **Combination ingredients**: Structure > Combination's **Slots** tab has
+  **Items**, **Quantity** and **Afterwards** for each slot: a slot takes a
+  creature or a quantity of an item from the bag, and says what happens to
+  its own input (kept, consumed, changed). The **Method** tab has **Their
+  held items** (lost, bag, result) and takes one input or more; recipes take
+  `item=ITEM`; the preview's item inputs have the item and how many the bag
+  holds. Item renames follow into slots, recipes and quantities, a slot's
+  and a method's into `field.combine_item(ROLE)`, and removals are refused
+  while one is read. Command line:
+  `combine slot NAME K --item ITEM,... --quantity N --afterwards WHAT`
+  (`--record` for a creature again), `combine set NAME held_items WHERE`,
+  `combine preview NAME ... item=ITEM:HELD`. Needs the engine of the same
+  release.
+- **Fixed**: the effect logic page reported `input.METHOD.ROLE` as unknown,
+  though the engine takes it.
+
+- **Combination conditions**: Structure > Combination's **Rules** tab has
+  **Chance** and **Out of** for each result rule, recipes take `any` and
+  `when=CONDITION` inputs, and the preview has a line for context values,
+  flags and variables; it says when a chance may change the result.
+  Renames of moves, passives, stats, roles, types, fields, flags and
+  variables follow into every condition (after a slot's role too), and
+  removals are refused while one reads them. Command line:
+  `combine rule NAME add ... --chance EXPR --out-of N`,
+  `combine rule NAME chance K EXPR`,
+  `combine preview ... --context flag.NAME=V`. Needs the engine of the same
+  release.
+
 - **Bestiary research**: a **Research** tab edits the bestiary's research
   function: tasks (an event the engine counts, a save counter of the
   entry, steps giving points, an optional move and entries) and the

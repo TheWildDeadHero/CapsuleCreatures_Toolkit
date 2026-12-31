@@ -621,9 +621,10 @@ def image_of(save: Document, project: BattleProject, platform: str | None = None
    if values and not banks:
       raise DocumentError("the test save's step counters need the game's scripts (their implicit variables)")
    held, result = nursery.image_parts(save, compiled)   # B2: the nursery's records and its waiting result
+   others = {k: v for k, v in nursery.image_nurseries(save, compiled).items() if k > 0}
    image = bytes(engine.tool("save_layout").image(compiled, bag, banks=banks, boxes=boxes,
                                                   current_box=storage_model.current_box(save), values=values,
-                                                  nursery=held, nursery_result=result))
+                                                  nursery=held, nursery_result=result, nurseries=others))
    from . import game_block
    return game_block.with_game(image, save)   # S5 (N3): the game's own block in the Game section
 

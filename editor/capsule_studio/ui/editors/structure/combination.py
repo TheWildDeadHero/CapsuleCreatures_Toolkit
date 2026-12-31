@@ -1,23 +1,30 @@
-"""!The Combination page (engine B1, D-28 section 1): the structure manifest's "combine_methods", the ways two or more
-creatures become one (a fusion, a synthesis, an altar).
+"""!The Combination page (engine B1, D-28 section 1): the structure manifest's "combine_methods", the ways creatures
+and items become a creature (a fusion, a synthesis, an altar).
 
 The list shows each method; the tabs edit the selected one:
 - Method: its label, kind (nursery methods compile but only immediate ones run end to end), how the result arrives,
-  what happens to the inputs (kept or consumed: removed only once the result is placed), whether eggs may be inputs,
+  what happens to the inputs (kept or consumed: removed only once the result is placed), where the items go that
+  consumed creatures hold, whether eggs may be inputs,
   the input count, and the level, odds and fee expressions (odds / fee empty: none).
 - Slots: each input's role (the method's expressions and the effect logic's `input.ROLE` follow a rename) and its
-  requirement (the growth `when` language over the input's record).
+  requirement (the growth `when` language over the input's record), or the items it takes instead of a creature and
+  how many of one; what happens to its own input (empty: what the method says; changed: a creature that stays with
+  what the logic wrote to it).
 - Tables: a method's group tables, keyed by a species field's values or the first type; the grid's cells name the
   group a pair gives (empty: none).
 - Rules: the ordered result rules (recipe, table with its pick, expression; none matching: refused), each with an
-  optional `when`.
+  optional `when` and an optional chance (how many times in how many it counts; the next rules come otherwise).
+  Results says what several matches do: the first gives the result, or every one is offered and the player, a draw by
+  each rule's weight or the highest weight picks; a table's pick may then give every member.
 - Moves: who picks the result's moves (ordered, random, the player), how many, and the move sources (C9: each
-  source's From, the one slot role it reads, and whether the chosen moves are pushed after the result's own).
+  source's From, the one slot role it reads, and whether the chosen moves are pushed after the result's own). Its
+  "Other lists" are what the result inherits by choice besides its moves: any list the creatures store, each with who
+  picks, how many, the input it reads and how much of an entry carries over.
 - Messages: the battle message at each moment (unfit, refused, combined, no room ...).
 Below the tabs: a preview of what the method gives (the engine's Python mirror, no random parts) for typed species
-and levels or for a test save's boxed creatures. Add / Remove / Rename / Up / Down edit the list (a method the effect
-logic or the scripts name is not removed; a rename follows both). Every choice list is the engine's
-(core.structure.combination).
+and levels or for a test save's boxed creatures (an item slot's input: the item and how many the bag holds); it lists
+every result a method offers. Add / Remove / Rename / Up / Down edit the list (a method the effect logic or the scripts
+name is not removed; a rename follows both). Every choice list is the engine's (core.structure.combination).
 """
 from __future__ import annotations
 
@@ -37,10 +44,11 @@ if TYPE_CHECKING:
    from ...panel import PanelHost
 
 ## What the page says above the list.
-NOTE = ("A combination method makes one creature out of two or more: a script runs it (`combine open NAME`), the "
-        "player picks the inputs, each slot's requirement must hold, then the first result rule that matches names "
-        "the result (none: refused). Its level, its moves and what the inputs leave it (the `on combine` logic: "
-        "inherit ...) follow; consumed inputs go once it is placed.")
+NOTE = ("A combination method makes one creature out of others, items from the bag, or both: a script runs it "
+        "(`combine open NAME`), the player picks the inputs, each slot's requirement must hold, then the first result "
+        "rule that matches names the result (none: refused; or one is picked among all that match). Its level, its "
+        "moves and what the inputs leave it (the `on combine` logic: inherit ...) follow; consumed inputs go once it "
+        "is placed.")
 ## Starting width of the method list, pixels.
 LIST_WIDTH = 180
 ## What a preview input shows when it is empty.
@@ -49,20 +57,38 @@ NO_INPUT = "(none)"
 TYPED_INPUTS = "(type species and levels)"
 ## What a message chooser shows for no message.
 NO_MESSAGE = "(none)"
+## The property of a preview input's number that says it counts an item.
+ITEM_INPUT = "item_input"
 ## Preview inputs' level range.
 LEVEL_RANGE = (1, 100)
 ## Most a move limit spin box offers (0: the layout's move slots).
 MAX_MOVE_LIMIT = 16
-## Slot grid columns: the role, the requirement.
-SLOT_ROLE_COLUMN, SLOT_REQUIRES_COLUMN = 0, 1
-## Slot grid column count.
-SLOT_COLUMNS = 2
+## Most of an item the preview's bag holds.
+HELD_RANGE = (0, 999)
+## How many of an item the preview's bag holds to begin with.
+HELD_START = 99
+## Slot grid columns: the role, the requirement, the items it takes, how many of one, what happens to its input.
+SLOT_ROLE_COLUMN, SLOT_REQUIRES_COLUMN, SLOT_ITEMS_COLUMN, SLOT_QUANTITY_COLUMN, SLOT_AFTERWARDS_COLUMN = range(5)
+## Slot grid headers and their help, in column order.
+SLOT_HEADERS = (("Role", "The slot's name in expressions (ROLE.level) and in effect logic (input.ROLE)"),
+                ("Requires", "A condition over the creature given (empty: any creature)"),
+                ("Items", "What it takes from the bag: an item, several, or any (empty: a creature)"),
+                ("Quantity", "How many of the item: a number or an expression"),
+                ("Afterwards", "What happens to this input"))
+## Starting widths of the slot grid's columns but the last, pixels.
+SLOT_WIDTHS = (90, 170, 140, 100)
+## The Afterwards column's choice for what the method says.
+METHOD_AFTERWARDS = "as the method"
 ## Move source grid columns: used, the limit, all, (C9) the one slot role it reads.
 SOURCE_ON_COLUMN, SOURCE_LIMIT_COLUMN, SOURCE_ALL_COLUMN, SOURCE_FROM_COLUMN = 0, 1, 2, 3
 ## Move source grid column count.
 SOURCE_COLUMNS = 4
 ## The From column's choice for a source reading every input.
 ANY_INPUT_TEXT = "every input"
+## The pages inside the Moves tab.
+MOVES_PAGE, LISTS_PAGE = "Moves", "Other lists"
+## The amounts chooser's choice for a list of values without amounts.
+NO_AMOUNTS = "(none)"
 ## Height of the grids, pixels.
 GRID_HEIGHT = 170
 
@@ -93,6 +119,8 @@ class CombinationPanel(BattlePanel):
       self.selected = None
       ## The selected table's name, or None.
       self.table_name = None
+      ## The selected list's role, or None (it stays selected when the lists are filled again).
+      self.list_role = None
       ## The methods.
       self.list = QtWidgets.QListWidget()
       self.list.currentTextChanged.connect(lambda text: self._picked(text))
@@ -166,9 +194,16 @@ class CombinationPanel(BattlePanel):
       self.afterwards = QtWidgets.QComboBox()
       self.afterwards.activated.connect(
          lambda _i: self._set(lambda d, n: cb_model.set_afterwards(d, n, self.afterwards.currentText())))
+      ## Where the items go that consumed creatures hold.
+      self.held_items = QtWidgets.QComboBox()
+      self.held_items.activated.connect(
+         lambda _i: self._set(lambda d, n: cb_model.set_held_items(d, n, self.held_items.currentText())))
       ## Eggs may be inputs.
       self.eggs = QtWidgets.QCheckBox("Eggs may be inputs")
       self.eggs.clicked.connect(lambda on: self._set(lambda d, n: cb_model.set_allow_eggs(d, n, bool(on))))
+      ## Inputs may come out of the storage boxes.
+      self.from_boxes = QtWidgets.QCheckBox("Inputs may come out of the storage boxes")
+      self.from_boxes.clicked.connect(lambda on: self._set(lambda d, n: cb_model.set_from_boxes(d, n, bool(on))))
       ## Fewest and most inputs.
       self.count_lo, self.count_hi = QtWidgets.QSpinBox(), QtWidgets.QSpinBox()
       for s in (self.count_lo, self.count_hi):
@@ -192,7 +227,9 @@ class CombinationPanel(BattlePanel):
       form.addRow("Kind", self.kind)
       form.addRow("Delivery", self.delivery)
       form.addRow("Inputs afterwards", self.afterwards)
+      form.addRow("Their held items", self.held_items)
       form.addRow("", self.eggs)
+      form.addRow("", self.from_boxes)
       form.addRow("Inputs", count_row)
       form.addRow("Level", self.level)
       form.addRow("Odds (of 100)", self.odds)
@@ -200,13 +237,18 @@ class CombinationPanel(BattlePanel):
       return w
 
    def _slots_tab(self) -> QtWidgets.QWidget:
-      """!The slots' roles and requirements.
+      """!The slots' roles, requirements, items, quantities and what happens to their inputs.
       @return the tab
       """
       w = QtWidgets.QWidget()
       ## One row per slot.
-      self.slots = QtWidgets.QTableWidget(0, SLOT_COLUMNS)
-      self.slots.setHorizontalHeaderLabels(["Role (input.ROLE)", "Requires (empty: any)"])
+      self.slots = QtWidgets.QTableWidget(0, len(SLOT_HEADERS))
+      for column, (text, tip) in enumerate(SLOT_HEADERS):
+         header = QtWidgets.QTableWidgetItem(text)
+         header.setToolTip(tip)
+         self.slots.setHorizontalHeaderItem(column, header)
+      for column, width in enumerate(SLOT_WIDTHS):
+         self.slots.setColumnWidth(column, width)
       self.slots.horizontalHeader().setStretchLastSection(True)
       self.slots.setMinimumHeight(GRID_HEIGHT)
       self.slots.itemChanged.connect(lambda item: self._slot_edited(item))
@@ -249,11 +291,28 @@ class CombinationPanel(BattlePanel):
       @return the tab
       """
       w = QtWidgets.QWidget()
+      ## Who picks when several rules match.
+      self.result_chooser = QtWidgets.QComboBox()
+      self.result_chooser.setToolTip("first: the first rule that matches gives the result; player: a menu of every "
+                                     "match; random: a draw by weight; best: the highest weight")
+      self.result_chooser.activated.connect(
+         lambda _i: self._set(lambda d, n: cb_model.set_result_chooser(d, n, self.result_chooser.currentText())))
       ## The rules, in order.
       self.rules = QtWidgets.QListWidget()
       self.rules.currentRowChanged.connect(lambda _r: None if self._filling else self._fill_rule())
       ## The selected rule's `when`.
       self.rule_when = self._expr_edit("(always)", lambda t: self._set_rule(when=t or None))
+      ## The selected rule's chance: how many times ...
+      self.rule_chance = self._expr_edit("(always)", lambda _t: self.apply_chance())
+      ## ... in how many.
+      self.rule_out_of = QtWidgets.QSpinBox()
+      self.rule_out_of.setRange(1, cb_model.out_of_limits()[1])
+      self.rule_out_of.editingFinished.connect(lambda: self.apply_chance())
+      ## The selected rule's weight among the results offered.
+      self.rule_weight = self._expr_edit(f"({cb_model.DEFAULT_WEIGHT}) e.g. 3, result.level",
+                                         lambda t: self.apply_weight(t))
+      self.rule_weight.setToolTip("How much the rule counts when a draw or the highest weight picks "
+                                  "(0: it is left out)")
       ## The selected table rule's pick: which members.
       self.pick_where = self._expr_edit("(any member)", lambda _t: self.apply_pick())
       ## The pick's order.
@@ -266,28 +325,113 @@ class CombinationPanel(BattlePanel):
       self.pick_else.activated.connect(lambda _i: self.apply_pick())
       form = QtWidgets.QFormLayout()
       form.addRow("When", self.rule_when)
+      form.addRow("Chance", self.rule_chance)
+      form.addRow("Out of", self.rule_out_of)
+      form.addRow("Weight", self.rule_weight)
       form.addRow("Pick where", self.pick_where)
       form.addRow("Pick order", self.pick_order)
       form.addRow("Pick", self.pick_choose)
       form.addRow("Else", self.pick_else)
       row = QtWidgets.QHBoxLayout()
-      row.addWidget(button("Recipe...", lambda: self.add_recipe(), "Inputs (species, FIELD=VALUE, type=TYPE) give"
-                                                                    " a species"))
+      row.addWidget(button("Recipe...", lambda: self.add_recipe(), "Inputs (species, any, FIELD=VALUE, type=TYPE,"
+                                                                    " item=ITEM, when=CONDITION) give a species"))
       row.addWidget(button("Table...", lambda: self.add_table_rule(), "A table's group, a member picked"))
       row.addWidget(button("Expression...", lambda: self.add_expression(), "A species index expression"))
       row.addWidget(button("Remove", lambda: self.remove_rule()))
       row.addWidget(button("Up", lambda: self.move_rule(-1)))
       row.addWidget(button("Down", lambda: self.move_rule(1)))
       row.addStretch(1)
+      top = QtWidgets.QFormLayout()
+      top.addRow("Results", self.result_chooser)
       lay = QtWidgets.QVBoxLayout(w)
+      lay.addLayout(top)
       lay.addWidget(self.rules, 1)
       lay.addLayout(row)
       lay.addLayout(form)
       return w
 
    def _moves_tab(self) -> QtWidgets.QWidget:
-      """!The move chooser and the sources.
+      """!What the result inherits by choice: its moves, and any other list a creature stores.
       @return the tab
+      """
+      ## The moves' page and the other lists' one.
+      self.inherited = QtWidgets.QTabWidget()
+      self.inherited.addTab(self._moves_page(), MOVES_PAGE)
+      self.inherited.addTab(self._lists_page(), LISTS_PAGE)
+      return self.inherited
+
+   def _lists_page(self) -> QtWidgets.QWidget:
+      """!The lists besides the moves and the selected one's parts.
+      @return the page
+      """
+      w = QtWidgets.QWidget()
+      ## The lists, in the order they are chosen in.
+      self.lists = QtWidgets.QListWidget()
+      self.lists.currentRowChanged.connect(lambda _r: None if self._filling else self._list_picked())
+      ## What the role holds.
+      self.list_entries = QtWidgets.QComboBox()
+      self.list_entries.setToolTip("values: a list of values, 0 is an empty one; places: one amount per place")
+      self.list_entries.activated.connect(lambda _i: self.set_list(entries=self.list_entries.currentText()))
+      ## The role with an amount beside each value.
+      self.list_amounts = QtWidgets.QComboBox()
+      self.list_amounts.activated.connect(lambda _i: self.set_list(amounts=self._chosen(self.list_amounts, NO_AMOUNTS)))
+      ## The one input it reads.
+      self.list_from = QtWidgets.QComboBox()
+      self.list_from.activated.connect(
+         lambda _i: self.set_list(**{"from": self._chosen(self.list_from, ANY_INPUT_TEXT)}))
+      ## Who picks.
+      self.list_chooser = QtWidgets.QComboBox()
+      self.list_chooser.activated.connect(lambda _i: self.set_list(chooser=self.list_chooser.currentText()))
+      ## How many (0: as many as the role has).
+      self.list_limit = QtWidgets.QSpinBox()
+      self.list_limit.setSpecialValueText("as many as fit")
+      self.list_limit.editingFinished.connect(
+         lambda: None if self._filling else self.set_list(limit=self.list_limit.value()))
+      ## The result's own entries stay.
+      self.list_fill = QtWidgets.QCheckBox("The result's own entries stay in the room left")
+      self.list_fill.clicked.connect(lambda on: self.set_list(fill=bool(on)))
+      ## How much of an entry carries over.
+      self.list_amount = self._expr_edit("(entry.best) e.g. (entry.sum + result.level) / 2",
+                                         lambda t: self.set_list(amount=t.strip()))
+      self.list_amount.setToolTip("Reads " + ", ".join(f"entry.{part}" for part in
+                                                       cb_model.expression_words()["entry"]) +
+                                  " besides the inputs and the result; 0 or less leaves a value out")
+      ## What menus call the entries.
+      self.list_names = self._expr_edit(f"{', '.join(cb_model.list_name_words())}, or names, comma separated",
+                                        lambda t: self.set_list(names=cb_model.parse_names(t)))
+      row = QtWidgets.QHBoxLayout()
+      row.addWidget(button("Add...", lambda: self.add_list(), "Another list the creatures store"))
+      row.addWidget(button("Remove", lambda: self.remove_list(), "The result keeps its own entries"))
+      row.addWidget(button("Up", lambda: self.move_list(-1)))
+      row.addWidget(button("Down", lambda: self.move_list(1)))
+      row.addStretch(1)
+      form = QtWidgets.QFormLayout()
+      form.addRow("Holds", self.list_entries)
+      form.addRow("Amounts beside", self.list_amounts)
+      form.addRow("From", self.list_from)
+      form.addRow("Chooser", self.list_chooser)
+      form.addRow("Limit", self.list_limit)
+      form.addRow("", self.list_fill)
+      form.addRow("Amount", self.list_amount)
+      form.addRow("Names", self.list_names)
+      lay = QtWidgets.QVBoxLayout(w)
+      lay.addWidget(self.lists, 1)
+      lay.addLayout(row)
+      lay.addLayout(form)
+      return w
+
+   @staticmethod
+   def _chosen(box: QtWidgets.QComboBox, none: str) -> str | None:
+      """!A chooser's choice.
+      @param box   the combo box
+      @param none  its choice for nothing
+      @return the choice, or None
+      """
+      return None if box.currentText() == none else box.currentText()
+
+   def _moves_page(self) -> QtWidgets.QWidget:
+      """!The move chooser and the sources.
+      @return the page
       """
       w = QtWidgets.QWidget()
       ## Who picks.
@@ -346,7 +490,7 @@ class CombinationPanel(BattlePanel):
       ## Typed inputs or a test save's boxed creatures.
       self.save = QtWidgets.QComboBox()
       self.save.activated.connect(lambda _i: self._fill_preview_inputs())
-      ## Per input: species (or boxed creature) and level.
+      ## Per input: species (or boxed creature) and level, or an item and how many the bag holds.
       self.inputs = []
       row = QtWidgets.QHBoxLayout()
       row.addWidget(self.save)
@@ -355,16 +499,22 @@ class CombinationPanel(BattlePanel):
          c.activated.connect(lambda _i: self.run_preview())
          s = QtWidgets.QSpinBox()
          s.setRange(*LEVEL_RANGE)
+         s.setProperty(ITEM_INPUT, False)
          s.valueChanged.connect(lambda _v: None if self._filling else self.run_preview())
          row.addWidget(c, 1)
          row.addWidget(s)
          self.inputs.append((c, s))
+      ## What the conditions read besides the inputs: context values, flags and variables.
+      self.state = QtWidgets.QLineEdit()
+      self.state.setPlaceholderText("Context values, flags and variables (NAME=VALUE, flag.NAME=1, var.NAME=5)")
+      self.state.editingFinished.connect(lambda: None if self._filling else self.run_preview())
       ## What they give.
       self.preview_text = QtWidgets.QLabel()
       self.preview_text.setWordWrap(True)
       self.preview_text.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextSelectableByMouse)
       lay = QtWidgets.QVBoxLayout(box)
       lay.addLayout(row)
+      lay.addWidget(self.state)
       lay.addWidget(self.preview_text)
       return box
 
@@ -426,7 +576,9 @@ class CombinationPanel(BattlePanel):
       set_combo(self.kind, cb_model.kinds(), row["kind"])
       set_combo(self.delivery, cb_model.deliveries(), row["delivery"])
       set_combo(self.afterwards, cb_model.afterwards_choices(), row["afterwards"])
+      set_combo(self.held_items, cb_model.held_items_choices(), row["held_items"])
       set_check(self.eggs, m.get("allow_eggs", False))
+      set_check(self.from_boxes, cb_model.from_boxes(m))
       for s in (self.count_lo, self.count_hi):
          s.setMinimum(lim["min_inputs"])
          set_spin_max(s, lim["inputs"])
@@ -441,6 +593,7 @@ class CombinationPanel(BattlePanel):
       self._fill_tables(m)
       self._fill_rules(m)
       self._fill_moves(m)
+      self._fill_lists(m)
       choices = [NO_MESSAGE, *cb_model.message_choices(doc)]
       msgs = m.get("messages") if isinstance(m.get("messages"), dict) else {}
       for moment, c in self.messages.items():
@@ -456,9 +609,33 @@ class CombinationPanel(BattlePanel):
       self.slots.setRowCount(len(slots))
       for k, s in enumerate(slots):
          self.slots.setItem(k, SLOT_ROLE_COLUMN, QtWidgets.QTableWidgetItem(str(s.get("role", ""))))
-         self.slots.setItem(k, SLOT_REQUIRES_COLUMN, QtWidgets.QTableWidgetItem(str(s.get("requires", ""))))
+         item = cb_model.is_item_slot(s)
+         # A key only the other kind of slot has is shown empty and cannot be typed
+         self._slot_cell(k, SLOT_REQUIRES_COLUMN, str(s.get("requires", "")), not item)
+         self._slot_cell(k, SLOT_ITEMS_COLUMN, cb_model.items_text(s), True)
+         self._slot_cell(k, SLOT_QUANTITY_COLUMN, str(s.get("quantity", 1)) if item else "", item)
+         after = self.slots.cellWidget(k, SLOT_AFTERWARDS_COLUMN)
+         if not isinstance(after, QtWidgets.QComboBox):
+            after = QtWidgets.QComboBox()
+            after.activated.connect(lambda _i, row=k, c=after: self.set_slot_afterwards(row, c.currentText()))
+            self.slots.setCellWidget(k, SLOT_AFTERWARDS_COLUMN, after)
+         set_combo(after, [METHOD_AFTERWARDS, *cb_model.slot_afterwards_choices(item)],
+                   s.get("afterwards", METHOD_AFTERWARDS))
       self.slots.setVerticalHeaderLabels([f"input {k + 1}" for k in range(len(slots))])
       self.slots.blockSignals(False)
+
+   def _slot_cell(self, k: int, column: int, text: str, on: bool) -> None:
+      """!Fills one cell of the slot grid.
+      @param k       slot index
+      @param column  the column
+      @param text    its text
+      @param on      False: it cannot be edited
+      @return None
+      """
+      cell = QtWidgets.QTableWidgetItem(text)
+      if not on:
+         cell.setFlags(cell.flags() & ~(QtCore.Qt.ItemFlag.ItemIsEditable | QtCore.Qt.ItemFlag.ItemIsEnabled))
+      self.slots.setItem(k, column, cell)
 
    def _fill_tables(self, m: dict[str, Any]) -> None:
       """!Fills the table chooser and the grid of the chosen table.
@@ -503,6 +680,7 @@ class CombinationPanel(BattlePanel):
       @param m  the method
       @return None
       """
+      set_combo(self.result_chooser, cb_model.result_choosers(), cb_model.result_chooser_of(m))
       row = self.rules.currentRow()
       self.rules.blockSignals(True)
       self.rules.clear()
@@ -514,7 +692,7 @@ class CombinationPanel(BattlePanel):
       self._fill_rule()
 
    def _fill_rule(self) -> None:
-      """!Shows the selected rule's when and pick.
+      """!Shows the selected rule's when, chance, weight and pick.
       @return None
       """
       m, k = self.current(), self.rules.currentRow()
@@ -522,6 +700,18 @@ class CombinationPanel(BattlePanel):
       rule = rules[k] if 0 <= k < len(rules) else None
       self.rule_when.setEnabled(rule is not None)
       self.rule_when.setText(str(rule.get("when", "")) if rule else "")
+      chance = rule.get("chance") if rule else None
+      chance = chance if isinstance(chance, dict) else {}
+      self.rule_chance.setEnabled(rule is not None)
+      self.rule_chance.setText(str(chance.get("value", "")))
+      out_of = chance.get("out_of", cb_model.out_of_limits()[0])
+      self.rule_out_of.setEnabled(bool(chance))
+      self.rule_out_of.blockSignals(True)
+      self.rule_out_of.setValue(out_of if isinstance(out_of, int) else cb_model.out_of_limits()[0])
+      self.rule_out_of.blockSignals(False)
+      offers = m is not None and cb_model.offers_results(m)
+      self.rule_weight.setEnabled(rule is not None and offers)   # only a method that offers its results takes one
+      self.rule_weight.setText(str(rule.get("weight", "")) if rule else "")
       is_table = rule is not None and cb_model.rule_kind(rule) == "table"
       p = rule.get("pick") if is_table else None
       p = {"where": p} if isinstance(p, str) else p if isinstance(p, dict) else {}
@@ -529,7 +719,7 @@ class CombinationPanel(BattlePanel):
          w.setEnabled(is_table)
       self.pick_where.setText(str(p.get("where", "")))
       self.pick_order.setText(str(p.get("order", "")))
-      set_combo(self.pick_choose, cb_model.pick_choices(), p.get("choose", cb_model.pick_choices()[0]))
+      set_combo(self.pick_choose, cb_model.pick_choices(offers), p.get("choose", cb_model.pick_choices()[0]))
       set_combo(self.pick_else, cb_model.pick_fallbacks(), p.get("else", cb_model.pick_fallbacks()[0]))
 
    def _fill_moves(self, m: dict[str, Any]) -> None:
@@ -543,7 +733,7 @@ class CombinationPanel(BattlePanel):
       set_check(self.fill, mv.get("fill", True))
       set_check(self.push, bool(mv.get("push", False)))
       given = {s.get("kind"): s for s in cb_model.sources_of(m)}
-      roles = cb_model.roles_of(m)
+      roles = cb_model.record_roles(m)
       kinds = cb_model.move_sources()
       self.sources.blockSignals(True)
       self.sources.setRowCount(len(kinds))
@@ -571,6 +761,63 @@ class CombinationPanel(BattlePanel):
          role.setEnabled(s is not None)
       self.sources.blockSignals(False)
 
+   def _fill_lists(self, m: dict[str, Any]) -> None:
+      """!Fills the lists besides the moves.
+      @param m  the method
+      @return None
+      """
+      given = cb_model.lists_of(m)
+      roles = [str(x.get("role")) for x in given]
+      self.lists.blockSignals(True)
+      self.lists.clear()
+      self.lists.addItems([cb_model.list_text(x) for x in given])
+      if roles:
+         self.lists.setCurrentRow(roles.index(self.list_role) if self.list_role in roles else 0)
+      self.lists.blockSignals(False)
+      self._list_picked()
+
+   def _list_picked(self) -> None:
+      """!Another list was picked.
+      @return None
+      """
+      x = self._current_list()
+      self.list_role = str(x.get("role")) if x is not None else None
+      self._fill_list()
+
+   def _current_list(self) -> dict[str, Any] | None:
+      """!The selected list (live).
+      @return the list, or None
+      """
+      m, k = self.current(), self.lists.currentRow()
+      given = cb_model.lists_of(m) if m is not None else []
+      return given[k] if 0 <= k < len(given) else None
+
+   def _fill_list(self) -> None:
+      """!Shows the selected list's parts.
+      @return None
+      """
+      doc, m, x = self.battle_doc(), self.current(), self._current_list()
+      for w in (self.list_entries, self.list_amounts, self.list_from, self.list_chooser, self.list_limit,
+                self.list_fill, self.list_amount, self.list_names):
+         w.setEnabled(x is not None)
+      if x is None or m is None or doc is None:
+         return
+      role = str(x.get("role"))
+      amounts = cb_model.amount_roles(doc, role)
+      values, places = cb_model.list_entry_choices()
+      by_place = cb_model.is_per_stat(role)   # its places are its stats: nothing to say
+      set_combo(self.list_entries, [places] if by_place else [values, places],
+                x.get("entries", places if by_place else values))
+      set_combo(self.list_amounts, [NO_AMOUNTS, *amounts], x.get("amounts", NO_AMOUNTS))
+      self.list_amounts.setEnabled(bool(amounts) and self.list_entries.currentText() == values)
+      set_combo(self.list_from, [ANY_INPUT_TEXT, *cb_model.record_roles(m)], x.get("from", ANY_INPUT_TEXT))
+      set_combo(self.list_chooser, cb_model.choosers(), x.get("chooser", cb_model.choosers()[0]))
+      set_spin_max(self.list_limit, cb_model.list_roles(doc).get(role, x.get("limit", 0)))
+      set_spin(self.list_limit, x.get("limit", 0))
+      set_check(self.list_fill, x.get("fill", True))
+      self.list_amount.setText(str(x.get("amount", "")))
+      self.list_names.setText(cb_model.names_text(x.get("names")))
+
    def _fields(self) -> list[dict[str, Any]]:
       """!The species fields.
       @return field dicts
@@ -580,7 +827,8 @@ class CombinationPanel(BattlePanel):
       return list(species_fields.fields(doc)) if doc is not None else []
 
    def _fill_preview_inputs(self, run: bool = True) -> None:
-      """!Fills the preview's input choosers: species with a level, or a test save's boxed creatures.
+      """!Fills the preview's input choosers: species with a level, or a test save's boxed creatures; an item slot's:
+      its items with how many the bag holds.
       @param run  True to run the preview afterwards
       @return None
       """
@@ -592,14 +840,42 @@ class CombinationPanel(BattlePanel):
       boxed = self._boxed()
       choices = [NO_INPUT, *([self._boxed_text(b) for b in boxed] if boxed is not None
                              else cb_model.species_names(self.battle_doc()) if p is not None else [])]
+      slots = cb_model.slots_of(m) if m is not None else []
+      doc = self.battle_doc()
+      place = 0   # the next creature slot's place among them (a save's boxed creatures fill those in order)
       for k, (c, s) in enumerate(self.inputs):
          keep = c.currentText()
-         default = choices[k + 1] if boxed is not None and k + 1 < len(choices) else NO_INPUT
+         if doc is not None and k < len(slots) and cb_model.is_item_slot(slots[k]):
+            items = [NO_INPUT, *cb_model.item_choices(doc, slots[k])]
+            set_combo(c, items, keep if keep in items else NO_INPUT)
+            self._preview_number(s, True)
+            c.setVisible(k < count)
+            s.setVisible(k < count)
+            continue
+         place += 1
+         default = choices[place] if boxed is not None and place < len(choices) else NO_INPUT
          set_combo(c, choices, keep if keep in choices and keep != NO_INPUT else default)
+         self._preview_number(s, False)
          c.setVisible(k < count)
          s.setVisible(k < count and boxed is None)
       if run:
          self.run_preview()
+
+   @staticmethod
+   def _preview_number(s: QtWidgets.QSpinBox, item: bool) -> None:
+      """!Makes a preview input's number a level, or how many of an item the bag holds.
+      @param s     its spin box
+      @param item  an item's
+      @return None
+      """
+      if bool(s.property(ITEM_INPUT)) == item:
+         return
+      s.blockSignals(True)
+      s.setProperty(ITEM_INPUT, item)
+      s.setRange(*(HELD_RANGE if item else LEVEL_RANGE))
+      s.setValue(HELD_START if item else LEVEL_RANGE[0])
+      s.setToolTip("How many the bag holds" if item else "Level")
+      s.blockSignals(False)
 
    def _boxed(self) -> list[dict[str, Any]] | None:
       """!The chosen test save's boxed creatures.
@@ -623,7 +899,7 @@ class CombinationPanel(BattlePanel):
 
    def preview_records(self) -> list[dict[str, Any]]:
       """!The preview's inputs.
-      @return records ({"species", "level"} or a boxed creature's)
+      @return records ({"species", "level"} or a boxed creature's; an item slot's {"item", "held"})
       """
       m = self.current()
       count = cb_model.count_of(m)[1] if m is not None else 0
@@ -633,6 +909,9 @@ class CombinationPanel(BattlePanel):
       for c, s in self.inputs[:count]:
          text = c.currentText()
          if not text or text == NO_INPUT:
+            continue
+         if s.property(ITEM_INPUT):
+            out.append({"item": text, "held": s.value()})
             continue
          out.append(dict(by_text[text]) if text in by_text else {"species": text, "level": s.value()})
       return out
@@ -650,7 +929,8 @@ class CombinationPanel(BattlePanel):
             text = "(choose the inputs)"
          else:
             try:
-               text = cb_model.preview_text(cb_model.preview(p, name, records), records)
+               context, game = cb_model.parse_state(self.state.text())
+               text = cb_model.preview_text(cb_model.preview(p, name, records, context, game), records)
             except DocumentError as e:   # the battle data does not compile now: the errors line says why
                text = f"(no preview: {e})"
       self.preview_text.setText(text)
@@ -705,7 +985,7 @@ class CombinationPanel(BattlePanel):
       return self._set(lambda d, n: cb_model.set_count(d, n, lo, hi), "Combination inputs")
 
    def _slot_edited(self, item: QtWidgets.QTableWidgetItem) -> None:
-      """!A slot's role or requirement was typed.
+      """!A slot's role, requirement, items or quantity was typed.
       @param item  the cell
       @return None
       """
@@ -717,8 +997,12 @@ class CombinationPanel(BattlePanel):
             self.set_slot(k, role=text)
          else:
             self.host.changed()
-      else:
+      elif item.column() == SLOT_REQUIRES_COLUMN:
          self.set_slot(k, requires=text)
+      elif item.column() == SLOT_ITEMS_COLUMN:
+         self.set_slot_items(k, text)
+      elif item.column() == SLOT_QUANTITY_COLUMN:
+         self.set_slot_quantity(k, text)
 
    def set_slot(self, k: int, role: str | None = None, requires: str | None = None) -> bool:
       """!Sets a slot's role (followed by the expressions and the logic) or requirement ("" none).
@@ -728,6 +1012,31 @@ class CombinationPanel(BattlePanel):
       @return True when it went through
       """
       return self._set(lambda d, n: cb_model.set_slot(d, n, k, role, requires), "Combination slot")
+
+   def set_slot_items(self, k: int, text: str) -> bool:
+      """!Sets the items a slot takes.
+      @param k     slot index
+      @param text  names, comma separated, "any", or "" for a creature
+      @return True when it went through
+      """
+      return self._set(lambda d, n: cb_model.set_slot_item(d, n, k, cb_model.parse_items(text)), "Combination slot")
+
+   def set_slot_quantity(self, k: int, text: str) -> bool:
+      """!Sets how many of its item a slot takes.
+      @param k     slot index
+      @param text  a number or an expression ("": one)
+      @return True when it went through
+      """
+      return self._set(lambda d, n: cb_model.set_slot_quantity(d, n, k, text), "Combination slot")
+
+   def set_slot_afterwards(self, k: int, text: str) -> bool:
+      """!Sets what happens to a slot's own input.
+      @param k     slot index
+      @param text  one of the column's choices
+      @return True when it went through
+      """
+      after = None if text == METHOD_AFTERWARDS else text
+      return self._set(lambda d, n: cb_model.set_slot_afterwards(d, n, k, after), "Combination slot")
 
    def _table_picked(self) -> None:
       """!Another table was chosen.
@@ -816,19 +1125,19 @@ class CombinationPanel(BattlePanel):
 
    def add_recipe(self, matchers: list[Any] | None = None, result: str | None = None) -> bool:
       """!Adds a recipe rule.
-      @param matchers  species names, {FIELD: VALUE} or {"type": TYPE}, or None to ask
+      @param matchers  species names, "any", {FIELD: VALUE}, {"type": TYPE}, {"item": ITEM} or {"when": CONDITION},
+                       or None to ask
       @param result    the species, or None to ask
       @return True when added
       """
       if self.current() is None:
          return False
       if matchers is None:
-         text, ok = QtWidgets.QInputDialog.getText(self, "Add recipe", "Inputs (comma separated: species, "
-                                                   "FIELD=VALUE or type=TYPE):")
+         text, ok = QtWidgets.QInputDialog.getText(self, "Add recipe", "Inputs (comma separated: species, any, "
+                                                   "FIELD=VALUE, type=TYPE, item=ITEM or when=CONDITION):")
          if not ok:
             return False
-         matchers = [{x.split("=", 1)[0].strip(): x.split("=", 1)[1].strip()} if "=" in x else x.strip()
-                     for x in text.split(",") if x.strip()]
+         matchers = cb_model.parse_matchers(text)
       if result is None:
          species = cb_model.species_names(self.battle_doc())
          result, ok = QtWidgets.QInputDialog.getItem(self, "Add recipe", "Gives:", species, 0, False)
@@ -890,6 +1199,24 @@ class CombinationPanel(BattlePanel):
       k = self.rules.currentRow()
       return k >= 0 and self._set(lambda d, n: cb_model.set_rule(d, n, k, **parts), "Combination rule")
 
+   def apply_chance(self) -> bool:
+      """!States the selected rule's chance from the editors (no value: the rule always counts).
+      @return True when it went through
+      """
+      k = self.rules.currentRow()
+      if self._filling or k < 0:
+         return False
+      value, out_of = self.rule_chance.text().strip(), self.rule_out_of.value()
+      return self._set(lambda d, n: cb_model.set_chance(d, n, k, value, out_of), "Combination rule")
+
+   def apply_weight(self, text: str) -> bool:
+      """!States the selected rule's weight.
+      @param text  a number or an expression ("": 1)
+      @return True when it went through
+      """
+      k = self.rules.currentRow()
+      return k >= 0 and self._set(lambda d, n: cb_model.set_weight(d, n, k, text), "Combination rule")
+
    def apply_pick(self) -> bool:
       """!States the selected table rule's pick from the editors.
       @return True when it went through
@@ -936,6 +1263,58 @@ class CombinationPanel(BattlePanel):
       if present:
          return self._set(lambda d, n: cb_model.remove_source(d, n, kind), "Combination source")
       return False
+
+   def set_list(self, **parts: Any) -> bool:
+      """!Changes the selected list.
+      @param parts  combination.set_list()'s parts
+      @return True when it went through
+      """
+      x = self._current_list()
+      if x is None:
+         return False
+      role = str(x.get("role"))
+      return self._set(lambda d, n: cb_model.set_list(d, n, role, **parts), "Combination list")
+
+   def add_list(self, role: str | None = None) -> bool:
+      """!Adds a list the result inherits.
+      @param role  the record role, or None to ask
+      @return True when added
+      """
+      doc, m = self.battle_doc(), self.current()
+      if doc is None or m is None:
+         return False
+      if role is None:
+         used = {x.get(key) for x in cb_model.lists_of(m) for key in ("role", "amounts")}
+         roles = [r for r in cb_model.list_roles(doc) if r not in used]
+         role, ok = QtWidgets.QInputDialog.getItem(self, "Add list", "What the creatures store:", roles, 0, False)
+         if not ok or not role:
+            return False
+      if not self._set(lambda d, n: cb_model.add_list(d, n, role), "Add combination list"):
+         return False
+      self.list_role = role
+      self.host.changed()
+      return True
+
+   def remove_list(self) -> bool:
+      """!Removes the selected list.
+      @return True when removed
+      """
+      x = self._current_list()
+      if x is None:
+         return False
+      role = str(x.get("role"))
+      return self._set(lambda d, n: cb_model.remove_list(d, n, role), "Remove combination list")
+
+   def move_list(self, delta: int) -> bool:
+      """!Moves the selected list.
+      @param delta  -1 up, +1 down
+      @return True when it went through
+      """
+      x = self._current_list()
+      if x is None:
+         return False
+      role = str(x.get("role"))
+      return self._set(lambda d, n: cb_model.move_list(d, n, role, delta), "Move combination list")
 
    def apply_message(self, moment: str, key: str) -> bool:
       """!Sets a moment's message.

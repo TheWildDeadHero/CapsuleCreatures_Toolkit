@@ -57,7 +57,7 @@ BATTLE_ACTION_MODULES = ["structure_cmds", "tier_stage_cmds", "condition_cmds", 
                          "bench_cmds", "resource_cmds", "passive_slot_cmds", "message_cmds",
                          "species_field_cmds", "inventory_cmds", "ai_cmds", "delayed_hit_cmds", "growth_cmds",
                          "recruit_cmds", "field_effect_cmds", "field_action_cmds", "step_effect_cmds",
-                         "combine_cmds", "nursery_cmds",
+                         "combine_cmds", "nursery_cmds", "calls_cmds",
                          # D-51: the battle context's names (core.structure.battle_context)
                          "battle_context_cmds"]
 ## Exit status for usage errors.
