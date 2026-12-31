@@ -6,17 +6,19 @@ files, and a file saved by either is byte for byte the same.
 
 ## What works
 
-| Part of the Studio | State |
-|---|---|
-| Map editor: painting, layers, attributes, border, palette, map groups, new maps, tilesets, undo, save | first version |
-| Tileset tab, map settings, doors, overrides, world validation | not yet |
-| Events, objects, locations, encounters, bestiary | not yet |
-| Worlds, regions and subregions | maps compile with their levels' rules; no editor yet |
-| Assets, Scripts, Battle, Project and Audio pages, Build buttons | not yet |
-| Plugins | not yet |
+Every page of the Python editor is here: World (maps, tilesets, regions, doors, events, objects, encounters, locations,
+field rules, bestiary), Assets, Scripts, Battle, Project and Audio, with the Build buttons, new games, samples, upgrades
+and plugins. Sound is rendered by the program itself, without the engine's build tools.
 
-In the map editor itself, these are still missing: dragging maps between groups (a right click has **Move to**),
-plugin tools and overlays, New world, and the recent files list.
+What works in another way, or not yet:
+
+| Part | State |
+|---|---|
+| Plugins | their data, commands, checks and importers work here; a plugin's own panels, map tools and overlays open in the Python editor, which must be installed |
+| Reports of the command line | `jade` has the commands below; the Python editor's many others are not ported |
+| Record performance | times by panel, not by function |
+| Colors | typed or picked in fields, not in a dialog |
+| Battle lists | reordered with Up and Down, not by dragging; values change in place, without an Apply button |
 
 ## Building
 
@@ -50,36 +52,37 @@ jade dump FILE                     print every map's compiled data as JSON
 
 | Folder | Holds |
 |---|---|
-| `src/Jade.Core/Json` | JSON values that keep key order; reading and writing in the manifests' layout |
-| `src/Jade.Core/Documents` | `Document` (one file: data, undo, unsaved state) and `EditGroup` (one step across files) |
-| `src/Jade.Core/Worlds` | `World`; a map's layers, cells, dictionary, border and groups; a new map's place in the worlds tree |
-| `src/Jade.Core/Compilers` | the engine's tileset and map compilers and worlds tree in C#, palettes, PNG files, shapes |
-| `src/Jade.Core/Drawing` | pictures of maps and metatiles |
-| `src/Jade.Core/Editing` | `MapSession`: the map editor's state and actions without a window; strokes; palette layout |
-| `src/Jade.Cli` | the `jade` command |
-| `src/Jade.App` | the application: `MainWindow`, `Controls/` (shared), `Maps/` (the map editor) |
-| `tests/Jade.Core.Tests` | unit tests |
-| `tests/parity` | the comparison with the Python editor |
+| `src/Jade.Core/Panels` | what a page consists of: nodes (fields, lists, tables, pictures) and the panels that return them; a host for tests |
+| `src/Jade.Core/Pages` | the Studio, its pages and their panels, by page |
+| `src/Jade.Core/Json`, `Documents`, `Text` | JSON values and file layouts; files with undo, shared by all pages; code pages and texts |
+| `src/Jade.Core/Compilers` | the engine's compilers in C#: maps, worlds, assets, scripts, battles, effects, sequences, audio |
+| `src/Jade.Core/Worlds`, `Editing`, `Drawing`, `Fields`, `Bestiaries` | what the World page edits; `MapSession`, the map editor without a window |
+| `src/Jade.Core/Assets`, `Audio`, `Battles`, `Scripts` | what those pages edit; `Audio/Playback` is the engine's mixer |
+| `src/Jade.Core/Projects`, `Games`, `Builds`, `Saves`, `Plugins`, `Engine` | the project file, new games, builds, test saves, plugins, the engine's folder and programs that are started |
+| `src/Jade.Cli` | the `jade` command, and the functions the comparison calls (`Probes`) |
+| `src/Jade.App` | the application: `MainWindow`, `Panels/` (a control for each kind of node), `Maps/` (the map editor), `Controls/` |
+| `tests/Jade.Core.Tests` | unit tests; those that need the engine look for it in `CAPSULE_ENGINE` |
+| `tests/parity` | the comparisons with the Python editor and the engine's tools |
 
-Rules: nothing in `Jade.Core` knows about windows; the application only shows a session and passes input on, so the
-command line and the tests run the same code as a click.
+Rules: nothing in `Jade.Core` knows about windows; the application only shows nodes and passes input on, so the command
+line and the tests run the same code as a click. `PORTING.md` says how a part is written and checked.
 
 ## Staying the same as the Python editor
 
-The compilers exist twice: in the engine (Python, what the build runs) and here. `tests/parity/compare_with_onyx.py`
-keeps them the same. On every world of the engine it compares compiled maps field by field, saved files byte for byte
-after random edits, and which damaged files are refused. In worlds with a worlds tree it also tries random rules on the
-levels and the maps:
+The compilers and the editing exist twice: in Python and here. Each `tests/parity/compare_*.py` keeps one part the same.
+It gives both sides the engine's sample games, random edits and damaged files, and compares what they compile, write
+(byte for byte) and refuse (word for word):
 
 ```
-python3 tests/parity/compare_with_onyx.py --engine ../../engine --toolkit .. \
+python3 tests/parity/run_all.py --engine ../../engine --toolkit .. \
    --jade "dotnet src/Jade.Cli/bin/Release/net10.0/jade.dll"
 ```
 
-A change to the engine's `map_compiler.py`, `world_tree.py` or `display_names.py`, or to
-`editor/capsule_studio/core/maps.py`, needs the same change here; the comparison fails until it is made.
-Two differences are intended: Jade refuses names that aren't text and `{}` where a list belongs, and it paints a layer whose chunk grid is `null`, where the Python editor stops with an error.
+A change to one of the engine's tools or to `editor/capsule_studio/core` needs the same change here; the comparison fails
+until it is made.
+Where Python stops with an internal error on a damaged file, Jade refuses it with a message; the comparisons leave
+those files out, and a comment there says so.
 
 Both sides compile a map as the game's build does: in a world with a `worlds` tree, with the rules of the map's
 subregion, region and world filled in. A map's `flight_menu`, `transition`, `fade_rules` and `rule_modules` need such
-a tree. What the build counts over all maps together (at most 32 rule modules and 255 fade rules) Jade leaves to it.
+a tree.

@@ -1,3 +1,4 @@
+using Jade.Core.Compilers.Overworld;
 using System.Text.Json;
 using Jade.Core.Compilers;
 using Jade.Core.Documents;
@@ -16,7 +17,7 @@ public sealed record Compiled<T>(T? value, string? error) where T : class;
 /// An open world: its manifest and the tilesets and maps it lists. Each file is a document of its own, opened when it
 /// is first needed and saved with the others. Compiles are kept until something they read changes.
 /// </summary>
-public sealed class World
+public sealed partial class World
 {
    /// <summary>Compiled maps kept, the most recently used: a large world has hundreds.</summary>
    private const int MAP_CACHE_SIZE = 8;
@@ -29,9 +30,14 @@ public sealed class World
    private readonly OrderedDictionary<string, (string key, Compiled<CompiledMap> result)> map_cache = [];
    private (int revision, WorldTree? tree)? tree_cache;
 
-   private World(Document file)
+   /// <summary>The open game's documents, or null when the world keeps its own.</summary>
+   private readonly Workspace? workspace;
+
+   private World(string path, Workspace? workspace)
    {
-      this.file = file;
+      this.workspace = workspace;
+      file = workspace?.open(path, WORLD_SCHEMA, this) ?? Document.open(path, WORLD_SCHEMA);
+      watch_saves();
    }
 
    /// <summary>The world manifest's document.</summary>
@@ -47,11 +53,43 @@ public sealed class World
    public IReadOnlyList<string> behavior_names =>
       file.data.array("behaviors")?.objects().Select(b => b.text("name") ?? "?").ToList() ?? [];
 
+   /// <summary>The documents opened so far, the world's own first.</summary>
+   public IReadOnlyList<Document> open_documents => [file, .. documents.Values];
+
    /// <summary>Whether a document has unsaved changes.</summary>
    public bool dirty => file.dirty || documents.Values.Any(d => d.dirty);
 
    /// <summary>Opens a world file.</summary>
-   public static World open(string path) => new(Document.open(path, WORLD_SCHEMA));
+   public static World open(string path) => new(path, null);
+
+   /// <summary>Opens a world file whose documents a game's other pages share.</summary>
+   /// <param name="path">The world file.</param>
+   /// <param name="workspace">The game's documents.</param>
+   public static World open(string path, Workspace workspace) => new(path, workspace);
+
+   /// <summary>Writes a new, empty world.</summary>
+   /// <param name="path">Its file, in a folder that may not exist yet.</param>
+   /// <param name="name">Its name.</param>
+   /// <exception cref="DocumentError">The file exists.</exception>
+   public static void create(string path, string name)
+   {
+      if (File.Exists(path))
+      {
+         throw new DocumentError($"{path} already exists");
+      }
+
+      Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+      Document made = Document.create(path, WORLD_SCHEMA);
+      made.data["id"] = name;
+      made.save();
+   }
+
+   /// <summary>Lets go of the shared documents.</summary>
+   public void close()
+   {
+      file.changed -= note_save;
+      workspace?.release(this);
+   }
 
    // -- documents -------------------------------------------------------------------------------------------------
 
@@ -95,18 +133,18 @@ public sealed class World
 
    /// <summary>
    /// Adds a blank map (written with the next save). The first map of a world gets its start position, so it compiles;
-   /// in a world with a worlds tree the map goes into the start map's subregion.
+   /// in a world with a worlds tree the map goes into the start map's subregion, unless another one is given.
    /// </summary>
-   public Document add_map(string name, IReadOnlyList<string> tilesets, IReadOnlyList<string> group)
+   /// <param name="name">The map's name.</param>
+   /// <param name="tilesets">The tilesets it draws from.</param>
+   /// <param name="group">The map group it goes into; empty: none.</param>
+   /// <param name="subregion">The subregion of the worlds tree it goes into, or null for the start map's.</param>
+   public Document add_map(string name, IReadOnlyList<string> tilesets, IReadOnlyList<string> group,
+                           string? subregion = null)
    {
-      if (name.Length == 0 || name.Contains('/') || name.Contains(':') || name.Contains('\\'))
+      if (subregion is not null)
       {
-         throw new DocumentError("names have no '/', '\\' or ':'");
-      }
-
-      if (map_names.Contains(name))
-      {
-         throw new DocumentError($"the world already has a map {JsonText.repr(name)}");
+         WorldRegions.level_of(file.data, WorldRegions.SUBREGION, subregion);
       }
 
       if (tilesets.FirstOrDefault(t => !tileset_names.Contains(t)) is string unknown)
@@ -114,18 +152,8 @@ public sealed class World
          throw new DocumentError($"the world has no tileset {JsonText.repr(unknown)}");
       }
 
-      string relative = $"maps/{name}.json";
-      string path = resolve(relative);
-
-      if (documents.ContainsKey(path) || File.Exists(path))
+      return add("maps", name, MAP_SCHEMA, new_map(name, tilesets), () =>
       {
-         throw new DocumentError($"{relative} already exists");
-      }
-
-      file.edit("Add map", () =>
-      {
-         file.data.child_or_new("maps")[name] = relative;
-
          if (file.data.child("start") is null)
          {
             file.data["start"] = new JsonObject
@@ -139,13 +167,72 @@ public sealed class World
             MapGroups.move_map(file.data, name, group);
          }
 
-         WorldRegions.place_new_map(file.data, name);
+         WorldRegions.place_new_map(file.data, name, subregion);
+      });
+   }
+
+   /// <summary>Lists a new file in the world and starts its document.</summary>
+   /// <param name="kind">"maps" or "tilesets".</param>
+   /// <param name="name">Its name.</param>
+   /// <param name="schema">Its schema.</param>
+   /// <param name="data">What it starts with.</param>
+   /// <param name="also">Changes the world makes with it, or null.</param>
+   private Document add(string kind, string name, string schema, JsonObject data, Action? also = null)
+   {
+      if (name.Length == 0 || name.Contains('/') || name.Contains(':') || name.Contains('\\'))
+      {
+         throw new DocumentError("names have no '/', '\\' or ':'");
+      }
+
+      if (names(kind).Contains(name))
+      {
+         throw new DocumentError($"the world already has a {kind[..^1]} {JsonText.repr(name)}");
+      }
+
+      string relative = $"{kind}/{name}.json";
+      string path = resolve(relative);
+
+      if (documents.ContainsKey(path) || File.Exists(path))
+      {
+         throw new DocumentError($"{relative} already exists");
+      }
+
+      file.edit($"Add {kind[..^1]}", () =>
+      {
+         file.data.child_or_new(kind)[name] = relative;
+         also?.Invoke();
       });
 
-      Document document = new(new_map(name, tilesets), path, MAP_SCHEMA);
+      return start(path, schema, data);
+   }
+
+   /// <summary>Starts the document of a map or tileset the world lists already, with what it holds.</summary>
+   /// <exception cref="DocumentError">Its file exists.</exception>
+   internal Document adopt(string kind, string name, JsonObject data)
+   {
+      string path = path_of(kind, name);
+      return is_taken(path) ? throw new DocumentError($"{Path.GetFileName(path)} already exists")
+                            : start(path, kind == "maps" ? MAP_SCHEMA : TILESET_SCHEMA, data);
+   }
+
+   /// <summary>Starts the document of a file that is written with the next save.</summary>
+   private Document start(string path, string schema, JsonObject data)
+   {
+      Document document = new(data, path, schema);
       document.mark_unsaved();
-      documents[path] = document;
-      return document;
+      EditGroup.current?.on_rollback(() =>
+      {
+         documents.Remove(path);
+         workspace?.forget(document);
+      });
+      return keep(path, workspace?.adopt(document, this) ?? document);
+   }
+
+   private Document keep(string path, Document document)
+   {
+      // A change to a tileset may renumber the maps that use all of it: they are undone together.
+      document.groups_edits |= document.schema == TILESET_SCHEMA;
+      return documents[path] = document;
    }
 
    private static JsonObject new_map(string name, IEnumerable<string> tilesets)
@@ -192,19 +279,11 @@ public sealed class World
 
       if (File.Exists(path))
       {
-         return documents[path] = Document.open(path, schema);
+         return keep(path, workspace?.open(path, schema, this) ?? Document.open(path, schema));
       }
 
       // Listed but never written (an earlier save failed): it starts empty and is written with the next save.
-      JsonObject empty = schema == MAP_SCHEMA
-         ? new_map(name, [])
-         : new JsonObject
-         {
-            ["schema"] = schema, ["id"] = name, ["sheets"] = new JsonArray(), ["metatiles"] = new JsonArray(),
-         };
-      Document started = new(empty, path, schema);
-      started.mark_unsaved();
-      return documents[path] = started;
+      return start(path, schema, schema == MAP_SCHEMA ? new_map(name, []) : new_tileset(name));
    }
 
    // -- compiling -------------------------------------------------------------------------------------------------
@@ -219,7 +298,7 @@ public sealed class World
       }
 
       Compiled<Tileset> result = attempt(
-         () => TilesetCompiler.compile(name, tileset(name).path, tileset(name).data));
+         () => TilesetCompiler.compile(name, tileset(name).path, tileset(name).data, tileset(name).pending));
 
       // A failed compile may be waiting for an image to be fixed, so it is not kept.
       if (result.value is null)

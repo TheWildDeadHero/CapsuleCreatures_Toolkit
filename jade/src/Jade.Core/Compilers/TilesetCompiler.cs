@@ -11,18 +11,32 @@ namespace Jade.Core.Compilers;
 public sealed class TilesetCompiler
 {
    private const int MAX_SHEET_SIZE = 1024;
-   private const int MAX_ANIMATION_TILES = 32;
+
+   /// <summary>Tiles of an animation's frame.</summary>
+   public const int MAX_ANIMATION_TILES = 32;
+
    private const int MIN_ANIMATION_FRAMES = 2;
-   private const int MAX_ANIMATION_FRAMES = 255;
-   private const int DEFAULT_ANIMATION_PERIOD = 16;
-   private const int MAX_ANIMATION_PERIOD = 255;
+
+   /// <summary>Frames of an animation.</summary>
+   public const int MAX_ANIMATION_FRAMES = 255;
+
+   /// <summary>Screen frames an animation's frame stays when the manifest says nothing.</summary>
+   public const int DEFAULT_ANIMATION_PERIOD = 16;
+
+   /// <summary>Screen frames an animation's frame can stay.</summary>
+   public const int MAX_ANIMATION_PERIOD = 255;
 
    /// <summary>Targets of an animation besides its first one, and of a whole map.</summary>
    public const int MAX_ANIMATION_TARGETS = 64;
 
-   private const int BANK_COLORS = 16;
-   private const int MAX_PIXEL_4BPP = BANK_COLORS - 1;
-   private const int MAX_ENTRY = 0xFFFF;
+   /// <summary>Colors of a palette bank, the transparent one included.</summary>
+   public const int BANK_COLORS = 16;
+
+   /// <summary>Highest palette index of a tile's pixel.</summary>
+   public const int MAX_PIXEL_4BPP = BANK_COLORS - 1;
+
+   /// <summary>Highest map entry.</summary>
+   public const int MAX_ENTRY = 0xFFFF;
 
    /// <summary>Animation flag: no frame is loaded at map entry.</summary>
    private const int FROM_SHEET = 1;
@@ -39,6 +53,9 @@ public sealed class TilesetCompiler
    /// <summary>What a map shift does to an animation, as flag bits.</summary>
    private static readonly OrderedDictionary<string, int> on_shift =
       new() { ["keep"] = 0, ["reload"] = RELOAD_ON_SHIFT, ["restart"] = RELOAD_ON_SHIFT | RESTART_ON_SHIFT };
+
+   /// <summary>What a map shift can do to an animation.</summary>
+   public static IReadOnlyList<string> on_shift_words => on_shift.Keys.ToList();
 
    private static readonly FrozenSet<string> tileset_keys =
       ["schema", "id", "sheets", "metatiles", "animations", "place", "palettes"];
@@ -65,9 +82,12 @@ public sealed class TilesetCompiler
    private readonly JsonObject manifest;
    private readonly string folder;
    private readonly string where;
+   private readonly IReadOnlyDictionary<string, PixelImage>? unsaved;
 
-   private TilesetCompiler(string name, string path, JsonObject source)
+   private TilesetCompiler(string name, string path, JsonObject source,
+                           IReadOnlyDictionary<string, PixelImage>? unsaved)
    {
+      this.unsaved = unsaved;
       where = $"tileset {JsonText.repr(name)}";
       tileset = new Tileset(name);
       manifest = Manifests.check_keys(Manifests.strip(source), tileset_keys, where);
@@ -78,11 +98,24 @@ public sealed class TilesetCompiler
    /// <param name="name">Its name in the world.</param>
    /// <param name="path">Its manifest file (image paths are relative to it).</param>
    /// <param name="source">The manifest.</param>
+   /// <param name="unsaved">Images by path that are not written yet, or null.</param>
    /// <exception cref="ManifestError">The manifest breaks a rule.</exception>
-   public static Tileset compile(string name, string path, JsonObject source)
+   public static Tileset compile(string name, string path, JsonObject source,
+                                 IReadOnlyDictionary<string, PixelImage>? unsaved = null)
    {
-      return new TilesetCompiler(name, path, source).run();
+      return new TilesetCompiler(name, path, source, unsaved).run();
    }
+
+   /// <summary>The keys an animation can have.</summary>
+   /// <param name="is_fixed">Whether its tileset is a fixed one.</param>
+   public static IReadOnlySet<string> keys_of_animation(bool is_fixed)
+   {
+      return is_fixed ? fixed_animation_keys : animation_keys;
+   }
+
+   /// <summary>The keys an animation's target can have.</summary>
+   /// <param name="is_fixed">Whether its tileset is a fixed one.</param>
+   public static IReadOnlySet<string> keys_of_target(bool is_fixed) => is_fixed ? fixed_target_keys : target_keys;
 
    private Tileset run()
    {
@@ -217,7 +250,7 @@ public sealed class TilesetCompiler
          throw new ManifestError($"{at}: image paths are relative to the tileset");
       }
 
-      PixelImage image = read(path, at, PngFile.read);
+      PixelImage image = unsaved?.GetValueOrDefault(path) ?? read(path, at, PngFile.read);
       check_size(path, image.w, image.h, at);
 
       if (transparent is null)

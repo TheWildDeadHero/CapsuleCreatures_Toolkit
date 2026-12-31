@@ -166,6 +166,38 @@ public static class MapDictionary
       map["metatiles"] = ALL_METATILES;
    }
 
+   /// <summary>
+   /// Renumbers a map with an "all" dictionary after the metatiles of one of its tilesets changed their order.
+   /// </summary>
+   /// <param name="map">The map.</param>
+   /// <param name="tileset">The tileset that changed.</param>
+   /// <param name="before">Its metatiles before the change.</param>
+   /// <param name="metatiles">The metatiles of every tileset now.</param>
+   public static void follow_order(JsonObject map, string tileset, IReadOnlyList<string> before,
+                                   MetatileNames metatiles)
+   {
+      List<string> uses = tilesets(map);
+
+      if (uses_all(map) && uses.Contains(tileset))
+      {
+         renumber(map, every_metatile(uses, t => t == tileset ? before : metatiles(t)),
+                  every_metatile(uses, metatiles));
+      }
+   }
+
+   /// <summary>Changes a metatile's name in a map's own dictionary.</summary>
+   /// <returns>Whether the map names it.</returns>
+   public static bool rename(JsonObject map, string old, string name)
+   {
+      if (map.array("metatiles") is not JsonArray dictionary || dictionary.IndexOf(old) is not (>= 0 and int index))
+      {
+         return false;
+      }
+
+      dictionary[index] = name;
+      return true;
+   }
+
    // -- behaviors -------------------------------------------------------------------------------------------------
 
    /// <summary>A map's behavior dictionary; without one it is the world's first behavior.</summary>
@@ -278,7 +310,8 @@ public static class MapDictionary
       {
          string? name = v >= 0 && v < old.Count ? old[(int)v] : null;
          return name is not null && position.TryGetValue(name, out long index) ? index : throw new DocumentError(
-            $"metatile {name ?? v.ToString()} is painted on this map but leaves its dictionary; erase it first");
+            $"metatile {JsonText.repr(name is null ? v : name)} is painted on this map but leaves its dictionary; " +
+            $"erase it first");
       }));
    }
 
