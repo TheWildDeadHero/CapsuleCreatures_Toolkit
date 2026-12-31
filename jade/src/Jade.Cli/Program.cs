@@ -127,7 +127,7 @@ internal static class Program
       foreach (string name in world.map_names)
       {
          Compiled<CompiledMap> result = world.compiled_map(name);
-         maps[name] = result.value is CompiledMap map ? CompiledDump.of(map) : result.error;
+         maps[name] = result.value is CompiledMap map ? CompiledDump.of(map, world.resolved_map(name)) : result.error;
       }
 
       Console.WriteLine(JsonText.format_flat(maps));

@@ -2142,8 +2142,8 @@ How to use it: find the file here, run `python3 toolkit/code_map.py find NAME` f
    - class: `Checker, Mismatch`
    - type alias: `JsonDict`
    - function: `main`
-   - method: `Checker.__init__, Checker.compare_broken, Checker.compare_compiles, Checker.compare_edits, Checker.compare_layouts, Checker.copy_world, Checker.count, Checker.keep, Checker.places, Checker.python_action, Checker.python_apply, Checker.python_dump, Checker.random_action, Checker.random_cells, Checker.random_stamp, Checker.run_jade, Checker.shaped, Checker.worlds, Checker.write_out_empty_grids`
-   - constant: `BROKEN_PER_ROUND, BROKEN_VALUES, EDITS_PER_ROUND, FIELDS, MAX_SPAN, REACH, STRICTER, TOOLS, WORLD_FOLDERS`
+   - method: `Checker.__init__, Checker.compare_broken, Checker.compare_compiles, Checker.compare_edits, Checker.compare_layouts, Checker.compare_rules, Checker.copy_world, Checker.count, Checker.keep, Checker.places, Checker.python_action, Checker.python_apply, Checker.python_dump, Checker.random_action, Checker.random_cells, Checker.random_stamp, Checker.resolved_sources, Checker.run_jade, Checker.shaped, Checker.try_rule, Checker.worlds, Checker.write_out_empty_grids`
+   - constant: `BROKEN_PER_ROUND, BROKEN_VALUES, EDITS_PER_ROUND, FIELD_GROUP, FIELDS, MAX_SPAN, REACH, RESOLVED_KEYS, RULE_GROUPS, RULE_LOCATIONS, RULE_VALUES, RULES_PER_ROUND, STRICTER, TOOLS, WORLD_FOLDERS`
 
 ## `packaging/`
 

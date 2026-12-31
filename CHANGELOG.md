@@ -28,6 +28,13 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
   map kind follows into maps' own fade rules. Command line: `regions
   label`, `regions advanced [--duplicate-display-names on|off]`, `regions
   map-set|map-clear`.
+- **ProjectJade reads worlds trees**: maps compile with the rules their
+  subregion, region and world give them, a map may have its own
+  `flight_menu`, `transition`, `fade_rules` and `rule_modules`, and a tree
+  or a value that breaks a rule is refused in the engine's words. A new
+  map goes into the start map's subregion. There is no Regions editor in
+  Jade yet; saving keeps the tree and the advanced configuration. A map
+  border made smaller no longer keeps a phase of 0, 0 in the file.
 
 - **Contacts and calls**: a new page, Structure > Contacts, edits the
   structure manifest's `calls`: contact lists (how many creatures each

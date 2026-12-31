@@ -80,12 +80,17 @@ public sealed class MapCompiler
       this.rules = rules;
       where = $"map {JsonText.repr(name)}";
       JsonObject stripped = (JsonObject)Manifests.strip(source)!;
-      map = Manifests.check_keys(Manifests.map_without_extensions(stripped), map_keys, where);
+      JsonObject own = Manifests.map_without_extensions(stripped);
+
+      // In a world with a tree these keys are gone by now: WorldTree resolved them.
+      WorldTree.refuse_tree_keys(own, where);
+      map = Manifests.check_keys(own, map_keys, where);
    }
 
    /// <summary>Compiles a map.</summary>
    /// <param name="name">Its name in the world.</param>
-   /// <param name="source">The manifest.</param>
+   /// <param name="source">The manifest; in a world with a tree, as <see cref="WorldTree.resolved_map"/> gives it.
+   /// </param>
    /// <param name="tilesets">The compiled tilesets it may use, by name.</param>
    /// <param name="rules">What the world says about its maps.</param>
    /// <exception cref="ManifestError">The manifest breaks a rule.</exception>
