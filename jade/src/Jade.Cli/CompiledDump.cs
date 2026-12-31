@@ -6,8 +6,14 @@ namespace Jade.Cli;
 /// <summary>A compiled map as JSON, with the names the engine's map compiler uses, to compare the two.</summary>
 internal static class CompiledDump
 {
+   /// <summary>The keys of a map a worlds tree may fill in.</summary>
+   private static readonly string[] resolved_keys =
+      ["can_run", "darkness", "tags", "escape_point", "encounters", "location", "kind", "events"];
+
    /// <summary>Dumps a map.</summary>
-   public static JsonObject of(CompiledMap map)
+   /// <param name="map">The compiled map.</param>
+   /// <param name="resolved">The manifest it was compiled from.</param>
+   public static JsonObject of(CompiledMap map, JsonObject resolved)
    {
       return new JsonObject
       {
@@ -28,6 +34,7 @@ internal static class CompiledDump
          ["tags"] = (long)map.tags,
          ["object_view"] = numbers(map.object_view),
          ["override_sets"] = list(map.override_sets, override_set),
+         ["resolved"] = new JsonArray(resolved_keys.Select(key => Manifests.strip(resolved.get(key)))),
       };
    }
 

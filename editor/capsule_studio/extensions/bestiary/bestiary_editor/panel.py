@@ -49,6 +49,8 @@ NUMBER_COLUMN = FIXED_COLUMNS.index("#")
 KEY_COLUMN = FIXED_COLUMNS.index("Key")
 ## Entries table column of the species.
 SPECIES_COLUMN = FIXED_COLUMNS.index("Species")
+## Habitat by level table columns (the world's worlds tree).
+LEVEL_COLUMNS = ["Level", "Name", "Lives there", "Areas under it"]
 ## Habitat table columns.
 HABITAT_COLUMNS = ["Area", "Computed from the tables", "Override", "In the habitat", "Rarity"]
 ## Habitat table column of the area.
@@ -1178,11 +1180,26 @@ class HabitatTab(QtWidgets.QWidget):
       map_box.addWidget(self.legend)
       ## The habitat's spawn-rarity tiers.
       self.tiers = TiersBox(page)
-      ## Areas, Map and Tiers.
+      ## The habitat rolled up by the world's worlds tree: each level, the areas under it, whether the entry lives
+      ## there.
+      self.levels = QtWidgets.QTableWidget(0, len(LEVEL_COLUMNS))
+      self.levels.setHorizontalHeaderLabels(LEVEL_COLUMNS)
+      self.levels.verticalHeader().setVisible(False)
+      self.levels.setEditTriggers(QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers)
+      self.levels.horizontalHeader().setStretchLastSection(True)
+      ## Why the levels table is empty.
+      self.levels_note = QtWidgets.QLabel()
+      self.levels_note.setWordWrap(True)
+      by_level = QtWidgets.QWidget()
+      level_box = QtWidgets.QVBoxLayout(by_level)
+      level_box.addWidget(self.levels, 1)
+      level_box.addWidget(self.levels_note)
+      ## Areas, Map, Tiers and By level.
       self.views = QtWidgets.QTabWidget()
       self.views.addTab(areas, "Areas")
       self.views.addTab(maps, "Map")
       self.views.addTab(self.tiers, "Tiers")
+      self.views.addTab(by_level, "By level")
       right = QtWidgets.QVBoxLayout()
       right.addWidget(self.views, 1)
       right.addWidget(self.note)
@@ -1277,7 +1294,24 @@ class HabitatTab(QtWidgets.QWidget):
       else:
          self.hidden.setChecked(False)
       self._fill_map(b, key, view)
+      self._fill_levels(b, key, view)
       self._filling = False
+
+   def _fill_levels(self, b: bs.Bestiary | None, key: str | None, view: bs.HabitatView | None) -> None:
+      """!The habitat by level: every world, region and subregion, whether the chosen entry lives there, its areas.
+      @param b     the bestiary, or None
+      @param key   the chosen entry, or None
+      @param view  its habitat, or None
+      @return None
+      """
+      rows = b.habitat_levels(key) if b is not None and key is not None and view is not None else []
+      self.levels.setRowCount(len(rows))
+      for row, (kind, name, lives, under) in enumerate(rows):
+         for col, text in enumerate((kind, name, "yes" if lives else "", ", ".join(under))):
+            self.levels.setItem(row, col, _item(text))
+      self.levels.resizeColumnsToContents()
+      self.levels_note.setText("" if rows else "The world has no worlds tree (World page > Regions), or the entry "
+                               "has no habitat to roll up.")
 
    def _fill_map(self, b: bs.Bestiary | None, key: str | None, view: bs.HabitatView | None) -> None:
       """!Tints the world's maps by the chosen entry's tiers and writes the legend.

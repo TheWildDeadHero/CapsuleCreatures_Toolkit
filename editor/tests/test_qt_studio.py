@@ -75,8 +75,8 @@ class QtStudioTests(unittest.TestCase):
       self.settle()
       self.assertEqual([w.tabs.tabText(i) for i in range(w.tabs.count())],
                        ["Map", "Tileset", "Levels", "Movement modes", "Field", "Behaviors", "Doors and draw order",
-                        "Interactions", "Override sets"])   # F2, I2 / I3; S3: D-30 doors, draw order and override
-      # sets; S6b: C13b cell interaction rules
+                        "Interactions", "Regions", "Override sets"])
+      # F2, I2 / I3; S3: D-30 doors, draw order and override sets; S6b: C13b cell interaction rules; the worlds tree
       buttons = {b.text() for b in w.panels[0].findChildren(QtWidgets.QToolButton)}
       self.assertTrue({"Encounters", "Events", "Objects"} <= buttons, buttons)
       w.close()
@@ -117,7 +117,7 @@ class QtStudioTests(unittest.TestCase):
       world = w.windows["world"]
       self.assertEqual([world.tabs.tabText(i) for i in range(world.tabs.count())],
                        ["Map", "Tileset", "Levels", "Movement modes", "Field", "Behaviors", "Doors and draw order",
-                        "Interactions", "Bestiary", "Encounters", "Events", "Locations", "Objects",
+                        "Interactions", "Regions", "Bestiary", "Encounters", "Events", "Locations", "Objects",
                         "Override sets"])   # S3, S6b; the game's bestiary
       self.assertTrue(world.shows_map())
       for p in world.panels[len(WORLD_PANELS):]:

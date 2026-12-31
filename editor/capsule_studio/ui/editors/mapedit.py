@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from ...core import mapgroups, maps, mapview
+from ...core import mapgroups, maps, mapview, world_regions
 from ...plugins import MapView, Registry
 from ..panel import EditorPanel
 from ..qtimage import to_qimage
@@ -1731,6 +1731,18 @@ class MapPanel(EditorPanel):
       elif tuple(parent) != tuple(node[1][:-1]) or index is not None:   # not dropped back where it is
          self._run_edit("Move group", lambda: mapgroups.move_group(p.world, node[1], tuple(parent), index),
                             p.world)
+
+   def move_to_subregion(self, map_name: str, subregion: str) -> bool:
+      """!Moves a map into a subregion of the worlds tree (a drop on the map list).
+      @param map_name   the map
+      @param subregion  the subregion
+      @return True when moved
+      """
+      p = self.project()
+      if p is None:
+         self.explain("Move map")
+         return False
+      return self._run_edit("Move map", lambda: world_regions.move_map(p.world, map_name, subregion), p.world)
 
    def new_map(self, group: GroupPath = ()) -> None:
       """!Adds a blank map drawing from the tilesets chosen.
