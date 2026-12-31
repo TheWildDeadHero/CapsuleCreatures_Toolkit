@@ -1,0 +1,84 @@
+# Builds and tests ProjectTurquoise, the macOS application in turquoise/, when it or what it is compared with changes:
+#   core:  unit tests, and the comparison with the Python editor and the engine's compilers (Linux)
+#   macos: unit tests, the universal application, started on a sample world and photographed; kept as an artifact
+# Actions are pinned to full commit SHAs; the comment names the release tag.
+name: turquoise
+
+on:
+   push:
+      paths: ["turquoise/**", "jade/tests/parity/**", "editor/capsule_studio/core/**",
+              ".github/workflows/turquoise.yml"]
+   pull_request:
+      paths: ["turquoise/**", "jade/tests/parity/**", "editor/capsule_studio/core/**",
+              ".github/workflows/turquoise.yml"]
+   workflow_dispatch:
+
+concurrency:
+   group: ${{ github.workflow }}-${{ github.ref }}
+   cancel-in-progress: true
+
+permissions:
+   contents: read
+
+env:
+   ENGINE_REPO: TheWildDeadHero/CapsuleCreatures_Engine
+   PYTHONDONTWRITEBYTECODE: "1"
+
+jobs:
+   core:
+      runs-on: ubuntu-24.04
+      container: swift:6.2-noble
+      timeout-minutes: 30
+      steps:
+         - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+           with:
+              path: toolkit
+         - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+           with:
+              repository: ${{ env.ENGINE_REPO }}
+              path: engine
+         - name: Tools
+           run: apt-get update && apt-get install -y --no-install-recommends python3 zlib1g-dev
+         - name: Unit tests
+           run: swift test --package-path toolkit/turquoise
+         - name: Command line
+           run: swift build --package-path toolkit/turquoise -c release --product turquoise
+         - name: Comparison with the Python editor
+           run: |
+              python3 toolkit/jade/tests/parity/compare_with_onyx.py --engine engine --toolkit toolkit \
+                 --jade "$PWD/toolkit/turquoise/.build/release/turquoise" --rounds 4
+
+   macos:
+      runs-on: macos-15
+      timeout-minutes: 30
+      steps:
+         - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+           with:
+              path: toolkit
+         - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+           with:
+              repository: ${{ env.ENGINE_REPO }}
+              path: engine
+         - name: Unit tests
+           run: swift test --package-path toolkit/turquoise
+         - name: Application
+           run: toolkit/turquoise/packaging/make_app.sh "$PWD/app"
+         # The application writes a picture of its window and quits; it fails when the world does not open.
+         - name: Start it on a sample world
+           timeout-minutes: 3
+           run: |
+              mkdir -p report
+              "app/CapsuleCreatures Studio.app/Contents/MacOS/ProjectTurquoise" --snapshot "$PWD/report/window.png" \
+                 "$PWD/engine/apps/sandbox_map/reference/project.json"
+         # Zipped here: an artifact alone would lose the permission to run the program.
+         - name: Pack it
+           run: ditto -c -k --keepParent "app/CapsuleCreatures Studio.app" ProjectTurquoise-macos-universal.zip
+         - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+           if: always()
+           with:
+              name: turquoise-macos-report
+              path: report
+         - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+           with:
+              name: ProjectTurquoise-macos-universal
+              path: ProjectTurquoise-macos-universal.zip
