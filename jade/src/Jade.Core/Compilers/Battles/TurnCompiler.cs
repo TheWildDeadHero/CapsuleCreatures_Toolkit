@@ -362,9 +362,13 @@ internal static class TurnCompiler
 
    private static List<(int, int)> points(JsonArray given, string where)
    {
-      List<JsonArray> all = given.Select(value => value as JsonArray is { Count: >= PAIR } point
-                                            ? point
-                                            : throw new ManifestError($"{where}: [x, y]")).ToList();
+      // A text in place of a point is refused for its first letter, as the engine's tools do.
+      List<JsonArray> all = given.Select(value => value switch
+      {
+         JsonArray { Count: >= PAIR } point => point,
+         string { Length: > 0 } text => new JsonArray { text[..1], text },
+         _ => throw new ManifestError($"{where}: [x, y]"),
+      }).ToList();
 
       // Every x is checked before the first y, as the engine's tools do.
       List<int> left = all.Select(point => integer(point[0], 0, U8_MAX, where)).ToList();
