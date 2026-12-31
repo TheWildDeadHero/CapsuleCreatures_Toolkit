@@ -279,7 +279,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       let bar = NSMenu()
 
       add(to: bar, AppDelegate.APP_NAME,
-          [system_item("About \(AppDelegate.APP_NAME)", #selector(NSApplication.orderFrontStandardAboutPanel), ""),
+          [system_item("About \(AppDelegate.APP_NAME)", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""),
            .separator(),
            system_item("Hide \(AppDelegate.APP_NAME)", #selector(NSApplication.hide), "h"),
            hide_others,
