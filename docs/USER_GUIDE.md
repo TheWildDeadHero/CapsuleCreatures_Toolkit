@@ -192,7 +192,7 @@ The map editor and the world tools, on the game's world:
 
 | Tab | What it edits |
 |---|---|
-| Map | the maps: the map list (with groups as folders), tile layers and the attribute layer (collision, elevation, behavior, encounters, environment tag), the border; paint, rectangles, fill, pick, zoom |
+| Map | the maps: the map list (with groups as folders, or by worlds, regions and subregions in a world with a worlds tree: drop a map on a subregion to move it there), tile layers and the attribute layer (collision, elevation, behavior, encounters, environment tag), the border; paint, rectangles, fill, pick, zoom |
 | Tileset | the tilesets: sheet images (PNG, BMP, GIF, JPEG), metatiles made in the metatile maker or from sheet blocks, animations |
 | Levels | the world's 16 elevation levels: which levels meet, what arriving does, sprite priority |
 | Movement modes | how the walker moves: walking and running speeds, what each mode may enter (on foot, swimming, ...) |
@@ -200,7 +200,8 @@ The map editor and the world tools, on the game's world:
 | Behaviors | the terrain classes cells use: solid, passable, slide, ledge, push, walls |
 | Doors and draw order | door animations bound to metatiles, and which objects draw in front |
 | Interactions | what pressing A while facing a cell does when no object or sign answers: rules that start a script |
-| Bestiary | the game's bestiary: entries with one column per parameter, dexes (each its own numbering), the parameters the game declares, areas (groups of the world's maps) and each entry's habitat, computed from the encounter tables, with its overrides, its spawn-rarity tiers and the world's maps tinted by them, the reveal rules (what an entry shows once seen, caught, counted or at a research level), its held items (the unowned held items of its species) and the research tasks (counters the engine raises on events, steps giving points) and levels (**New bestiary...** for a game without one) |
+| Regions | the worlds tree: worlds, their regions, their subregions and the maps in each (every map in one subregion), and the rules each level gives its maps in four groups (field rules, encounters, battle rules, presentation): choose a level to see each rule's value there and which level it comes from, and set or clear it; choose a map to see every value it resolves to and its source (the map itself, its subregion, region or world). **From map groups** builds the tree from the map groups; a level is removed only once no map is left in it. **Shown name** gives the chosen level the name a player sees. The folded **Advanced configuration** section holds settings most games never need: **Shown names may repeat** (two locations, or two levels of a kind, may then show the same name; internal names stay unique) and, for a chosen map, its own flight menu scope, warp transition and fade rules (these win over its levels'; a map's fade rules are for warps leaving it) |
+| Bestiary | the game's bestiary: entries with one column per parameter, dexes (each its own numbering), the parameters the game declares, areas (groups of the world's maps) and each entry's habitat, computed from the encounter tables, with its overrides, its spawn-rarity tiers and the world's maps tinted by them, the habitat rolled up by the worlds tree (**By level**: each world, region and subregion, the areas under it and whether the entry lives there), the reveal rules (what an entry shows once seen, caught, counted or at a research level), its held items (the unowned held items of its species) and the research tasks (counters the engine raises on events, steps giving points) and levels (**New bestiary...** for a game without one) |
 | Encounters | encounter tables per map and slot, methods, conditions, the world's battle data (**Battle data...**) |
 | Events | warps, triggers, signs and step hooks, and warp transitions |
 | Locations | locations, their name banners and previews |
@@ -396,6 +397,10 @@ capsule-studio sample copy sandbox_map MyWorld                # a sample project
 capsule-studio project files MyGame/reference/project.json    # what a game names
 capsule-studio world validate MyGame/data/world.json          # compile a world with the engine
 capsule-studio world render MyGame/data/world.json meadow meadow.png   # draw a map to a PNG
+capsule-studio regions explain MyGame/data/world.json cave     # a map's rules from its subregion, region and world
+capsule-studio regions label MyGame/data/world.json region north "North Shore"   # the name a player sees
+capsule-studio regions advanced MyGame/data/world.json --duplicate-display-names on   # shown names may repeat
+capsule-studio regions map-set MyGame/data/world.json cave flight_menu subregion    # a map's own (advanced)
 capsule-studio usage MyGame --build build/gba-release          # what the game's data uses (its usage report)
 capsule-studio build MyGame --target gba                       # the Build button (release; --debug for debug)
 capsule-studio build MyGame --target gba --run                 # Build and Debug: build, then start it in mGBA

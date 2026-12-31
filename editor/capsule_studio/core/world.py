@@ -519,7 +519,8 @@ class Project:
       return self._add("tilesets", name, rel, TILESET_SCHEMA, None)
 
    def add_map(self, name: str, rel: str | None = None, fill: str | None = None, tilesets: Iterable[str] | None = None,
-               layers: Iterable[LayerSpec] | None = None, group: Sequence[str] | None = None) -> Document:
+               layers: Iterable[LayerSpec] | None = None, group: Sequence[str] | None = None,
+               subregion: str | None = None) -> Document:
       """!Adds a map (saved with save_all()): blank, or with one chunk and
       the border painted with @p fill on its back layer. A world without a
       start position gets one on this map, so it compiles.
@@ -529,11 +530,20 @@ class Project:
       @param tilesets  tilesets the map draws from (default: none, or fill's tileset)
       @param layers    (bg, priority, purpose) per tile layer, default maps.DEFAULT_LAYERS
       @param group     map group path to put it in (see core.mapgroups), or None for ungrouped
+      @param subregion  the worlds tree's subregion to put it in (core.world_regions); None in a world with a tree:
+                        the start map's subregion (else the first one), as every map of such a world is in one
       @return Document
       """
-      from . import mapgroups
+      from . import mapgroups, world_regions
       if group and mapgroups.find(self.world.data, tuple(group)) is None:
          raise DocumentError(f"no map group {'/'.join(group)!r}")
+      if subregion is not None and world_regions.find(self.world.data, "subregion", subregion) is None:
+         raise DocumentError(f"no subregion {subregion!r}")
+      if subregion is None and world_regions.has_tree(self.world.data):
+         start = self.world.data.get("start") if isinstance(self.world.data.get("start"), dict) else {}
+         subs = world_regions.levels(self.world.data, "subregion")
+         subregion = world_regions.subregion_of(self.world.data, str(start.get("map"))) or \
+            (subs[0][0].get("name") if subs else None)
       from . import maps
       tilesets = list(tilesets or [])
       unknown = [t for t in tilesets if t not in self.tileset_names()]
@@ -562,6 +572,8 @@ class Project:
             self.world.data["start"] = {"map": name, "x": NEW_START_X, "y": NEW_START_Y, "facing": "down"}
          if group:
             mapgroups.move_map(self.world, name, tuple(group))
+         if subregion is not None:
+            world_regions.move_map(self.world, name, subregion)
       return self._add("maps", name, rel, MAP_SCHEMA, data, start)
 
    def rename_metatile(self, tileset: str, old: str, new: str) -> list[str]:
@@ -732,7 +744,9 @@ class Project:
       else:
          try:
             tags, darkest = self._world_rules()
-            result = (mc.compile_map(name, path, tilesets, self.behavior_names() or None, sources={path: doc.data},
+            from . import world_regions   # with a worlds tree: the map as the compilers read it (its levels' values)
+            data = world_regions.resolved_map_data(self, name, doc.data)
+            result = (mc.compile_map(name, path, tilesets, self.behavior_names() or None, sources={path: data},
                                      tags=tags, darkest=darkest), None)
          except Exception as e:   # the compiler's ManifestErrors, plus asset compiler / key errors
             result = (None, str(e))

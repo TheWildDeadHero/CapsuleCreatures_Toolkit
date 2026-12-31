@@ -42,6 +42,7 @@ from .editors.mapedit import MapPanel
 from .editors.tileset import TilesetPanel
 from .editors.world_doors import WorldDoorsPanel
 from .editors.world_interactions import InteractionsPanel
+from .editors.world_regions import RegionsPanel
 from . import background, profiler
 from .panel import EditorPanel, guard_plugin_panel
 from .panes import fit_panel
@@ -52,9 +53,10 @@ if TYPE_CHECKING:
    from ..core.document import Document
 
 ## World panels, in tab order (the field rules after the map and tileset: S5c; the F2 Field panel; I2 / I3: the
-## world's behaviors; S3 (D-30): door bindings and the draw order rule; S6b (C13b): the cell interaction rules last).
+## world's behaviors; S3 (D-30): door bindings and the draw order rule; S6b (C13b): the cell interaction rules; the
+## worlds tree and its rules last).
 WORLD_PANELS = [MapPanel, TilesetPanel, LevelsPanel, ModesPanel, MapFieldPanel, BehaviorsPanel, WorldDoorsPanel,
-                InteractionsPanel]
+                InteractionsPanel, RegionsPanel]
 ## File dialog filter for worlds.
 WORLD_FILTER = "Worlds (world.json *.json);;All files (*)"
 ## Width of the window when it opens, pixels.

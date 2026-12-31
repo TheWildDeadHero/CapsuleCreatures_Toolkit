@@ -431,9 +431,11 @@ def rename_location(project: Project, old: str, new: str) -> None:
    if new in all_locs:
       raise DocumentError(f"there is a location {new!r} already")
    users = maps_of(project, old)
+   from . import world_regions
    with project.world.edit("Rename location") as w:
       # Rebuilt so the location keeps its place in the file.
       w["locations"] = {(new if k == old else k): v for k, v in all_locs.items()}
+      world_regions.rename_in_rules(w, ("location",), old, new)   # the worlds tree's levels naming it follow
    for n in users:
       with project.map(n).edit("Rename location") as data:
          data["location"] = new
@@ -447,6 +449,10 @@ def remove_location(project: Project, key: str) -> list[str]:
    @return the maps that had it
    """
    location(project, key)   # refuses an unknown key
+   from . import world_regions
+   levels = world_regions.rule_users(project.world.data, ("location",), key)
+   if levels:   # a level's rule would name a location the world no longer has
+      raise DocumentError(f"location {key!r} is named by {', '.join(levels)}: clear those rules first")
    users = maps_of(project, key)
    with project.world.edit("Remove location") as w:
       del w["locations"][key]

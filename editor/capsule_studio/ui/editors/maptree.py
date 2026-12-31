@@ -1,21 +1,22 @@
 """!The map editor's map list: the world's map groups as a tree (like
 common tile-map editors' map lists), with a filter, drag and drop to reorganise, and a
-context menu for groups and new maps."""
+context menu for groups and new maps. A world with a worlds tree lists its maps by it instead (worlds, regions,
+subregions; core.world_regions): dropping a map on a subregion moves it there."""
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from ...core import mapgroups
+from ...core import mapgroups, world_regions
 
 if TYPE_CHECKING:
    from .mapedit import MapPanel
 
 ## A map group's path: the group names from the top level down (empty: top level / ungrouped).
 GroupPath = tuple[str, ...]
-## What an item stands for: ("map", name) or ("group", path).
-Node = tuple[str, str | GroupPath]
+## What an item stands for: ("map", name), ("group", path) or ("level", (kind, name)) (a level of the worlds tree).
+Node = tuple[str, str | GroupPath | tuple[str, str]]
 ## A node of mapgroups.tree(): ("group", name, path, children) or ("map", name).
 TreeNode = tuple[str, str] | tuple[str, str, GroupPath, list["TreeNode"]]
 ## A world manifest (parsed JSON).
@@ -27,6 +28,8 @@ NODE_ROLE = QtCore.Qt.ItemDataRole.UserRole
 NODE_PATH = 2
 ## Index of a group node's children in a mapgroups.tree() node.
 NODE_CHILDREN = 3
+## Index of a level node's children in a world_regions.map_tree() node.
+LEVEL_CHILDREN = 2
 
 
 class MapTree(QtWidgets.QTreeWidget):
@@ -87,7 +90,21 @@ class MapTree(QtWidgets.QTreeWidget):
             nonlocal found
             shown = 0
             for n in nodes:
-               if n[0] == "group":
+               if n[0] in world_regions.KINDS:   # a level of the worlds tree: maps drop onto a subregion only
+                  item = QtWidgets.QTreeWidgetItem([f"{n[1]} ({n[0]})"])
+                  item.setIcon(0, self.group_icon)
+                  item.setData(0, NODE_ROLE, ("level", (n[0], n[1])))
+                  flags = item.flags() & ~QtCore.Qt.ItemFlag.ItemIsDragEnabled
+                  if n[0] != "subregion":
+                     flags &= ~QtCore.Qt.ItemFlag.ItemIsDropEnabled
+                  item.setFlags(flags)
+                  parent.addChild(item) if isinstance(parent, QtWidgets.QTreeWidgetItem) else \
+                      self.addTopLevelItem(item)
+                  inner = add(item, n[LEVEL_CHILDREN])
+                  item.setHidden(bool(self.filter) and inner == 0)
+                  item.setExpanded(True)
+                  shown += inner
+               elif n[0] == "group":
                   item = QtWidgets.QTreeWidgetItem([n[1]])
                   item.setIcon(0, self.group_icon)
                   item.setData(0, NODE_ROLE, ("group", n[NODE_PATH]))
@@ -111,7 +128,8 @@ class MapTree(QtWidgets.QTreeWidget):
                   if n[1] == current:
                      found = item
             return shown
-         add(self, mapgroups.tree(world_data, map_names))
+         by_tree = world_regions.has_tree(world_data)
+         add(self, world_regions.map_tree(world_data, map_names) if by_tree else mapgroups.tree(world_data, map_names))
          if found is not None:
             self.setCurrentItem(found)
       finally:
@@ -136,12 +154,12 @@ class MapTree(QtWidgets.QTreeWidget):
       @return group path (empty: top level / ungrouped)
       """
       node = self.node(item)
-      if node is None:
+      if node is None or node[0] == "level":
          return ()
       if node[0] == "group":
          return node[1]
       parent = self.node(item.parent()) if item.parent() is not None else None
-      return parent[1] if parent else ()
+      return parent[1] if parent and parent[0] == "group" else ()
 
    def _menu(self, pos: QtCore.QPoint) -> None:
       """!Context menu.
@@ -181,6 +199,15 @@ class MapTree(QtWidgets.QTreeWidget):
       pos = self.dropIndicatorPosition()
       tnode = self.node(target)
       on = QtWidgets.QAbstractItemView.DropIndicatorPosition
+      if dragged[0] == "level":
+         return   # levels move on the World page's Regions tab
+      if tnode is not None and tnode[0] == "level" or (target is not None and target.parent() is not None and
+                                                       self.node(target.parent())[0] == "level"):
+         # the worlds tree: a map dropped on a subregion, or next to one of its maps, moves into that subregion
+         holder = tnode if tnode[0] == "level" else self.node(target.parent())
+         if dragged[0] == "map" and holder[1][0] == "subregion":
+            QtCore.QTimer.singleShot(0, lambda: self.panel.move_to_subregion(dragged[1], holder[1][1]))
+         return
       if tnode is None or pos == on.OnViewport:
          parent, index = (), None
       elif pos == on.OnItem and tnode[0] == "group":
