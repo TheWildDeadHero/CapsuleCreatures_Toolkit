@@ -216,8 +216,8 @@ def played_song(rng: random.Random) -> str:
          lines += rng.choice(([f"NOTE {note}"], [f"NOTE {note}"], [f"NOTE {note}"],
                               [f"NOTE 0 {rng.choice((50, 60))} v100", f"WAIT {rng.choice((2, 6))}", "NOTE_OFF"],
                               [f"NOTE_OFF {rng.choice((50, 60))}"],
-                              [f"{rng.choice(('VOLUME', 'PAN', 'BEND', 'BEND_RANGE', 'FINE_TUNE',
-                                              'MOD_DEPTH'))} {number(0, 64)}"],
+                              [rng.choice(("VOLUME", "PAN", "BEND", "BEND_RANGE", "FINE_TUNE", "MOD_DEPTH"))
+                               + f" {number(0, 64)}"],
                               [f"LFO_SPEED {number(0, 20)}", f"LFO_DELAY {rng.randrange(5)}",
                                f"MOD_TYPE {rng.randrange(3)}", f"MOD_DEPTH {number(0, 20)}"],
                               [f"PRIORITY {number(0)}", f"TRANSPOSE {rng.randrange(-12, 13)}"],
