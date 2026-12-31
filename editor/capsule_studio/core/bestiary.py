@@ -795,6 +795,37 @@ class Bestiary:
                          [areas[a] for a in o["add"]] if o is not None else [],
                          [areas[a] for a in o["remove"]] if o is not None else [], h["hidden"][k])
 
+   def habitat_levels(self, key: str) -> list[tuple[str, str, bool, list[str]]]:
+      """!An entry's habitat rolled up by the world's worlds tree: every world, region and subregion, the areas that
+      sit under it (an area spanning subregions sits under their region) and whether the entry lives there (an
+      area of its habitat, after its override, sits under it).
+      @param key  the entry
+      @return [(kind, name, lives, areas)], worlds first, then regions, then subregions; [] without a tree, a habitat
+              or a compiled bestiary
+      """
+      result = self.compile()[0]
+      view = self.habitat(key)
+      if result is None or view is None or result.get("places") is None:
+         return []
+      places = result["places"]
+      areas = [a["name"] for a in result["areas"]]
+      lived = {r.area for r in view.records} if not view.hidden else set()
+      out = []
+      for kind in ("world", "region", "subregion"):
+         for index, name in enumerate(places["names"][kind]):
+            under = [areas[a] for a, p in enumerate(places["areas"]) if p is not None and p[kind] == index]
+            out.append((kind, name, any(a in lived for a in under), under))
+      return out
+
+   def area_places(self) -> dict[str, str]:
+      """!Where each area sits in the world's worlds tree.
+      @return {area: "subregion 'x'" / "region 'y'" / "world 'z'"}; empty without a tree; an area without maps left out
+      """
+      result = self.compile()[0]
+      if result is None or result.get("places") is None:
+         return {}
+      return {a["name"]: p["label"] for a, p in zip(result["areas"], result["places"]["areas"]) if p is not None}
+
    def area_tiers(self, key: str) -> dict[str, int | None]:
       """!The areas of an entry's habitat (after its override) with its most common tier in each.
       @param key  the entry

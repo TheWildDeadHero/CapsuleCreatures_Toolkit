@@ -27,6 +27,7 @@ public sealed class World
    private readonly Dictionary<string, Document> documents = [];
    private readonly Dictionary<string, (string key, Compiled<Tileset> result)> tileset_cache = [];
    private readonly OrderedDictionary<string, (string key, Compiled<CompiledMap> result)> map_cache = [];
+   private (int revision, WorldTree? tree)? tree_cache;
 
    private World(Document file)
    {
@@ -93,7 +94,8 @@ public sealed class World
    }
 
    /// <summary>
-   /// Adds a blank map (written with the next save). The first map of a world gets its start position, so it compiles.
+   /// Adds a blank map (written with the next save). The first map of a world gets its start position, so it compiles;
+   /// in a world with a worlds tree the map goes into the start map's subregion.
    /// </summary>
    public Document add_map(string name, IReadOnlyList<string> tilesets, IReadOnlyList<string> group)
    {
@@ -136,6 +138,8 @@ public sealed class World
          {
             MapGroups.move_map(file.data, name, group);
          }
+
+         WorldRegions.place_new_map(file.data, name);
       });
 
       Document document = new(new_map(name, tilesets), path, MAP_SCHEMA);
@@ -230,6 +234,23 @@ public sealed class World
       return result;
    }
 
+   /// <summary>
+   /// A map as the compilers read it: with the rules its levels give it when the world has a worlds tree, else its
+   /// manifest as it is.
+   /// </summary>
+   /// <exception cref="ManifestError">The tree, or a value of the map only the tree reads, breaks a rule.</exception>
+   public JsonObject resolved_map(string name)
+   {
+      if (tree_cache is not { } kept || kept.revision != file.revision)
+      {
+         kept = (file.revision, WorldTree.read(file.data, map_names));
+         tree_cache = kept;
+      }
+
+      Document source = map(name);
+      return kept.tree?.resolved_map(name, source.data, source.path, Path.GetFullPath(file.path)) ?? source.data;
+   }
+
    /// <summary>A map, compiled against the tilesets it draws from.</summary>
    public Compiled<CompiledMap> compiled_map(string name)
    {
@@ -238,7 +259,8 @@ public sealed class World
 
       if (compiled.Find(c => c.error is not null) is { } failed)
       {
-         return new Compiled<CompiledMap>(null, failed.error);
+         // The engine resolves the tree before it reads a tileset, so the tree's errors come first.
+         return new Compiled<CompiledMap>(null, attempt(() => resolved_map(name)).error ?? failed.error);
       }
 
       Dictionary<string, Tileset> tilesets = compiled.ToDictionary(c => c.value!.name, c => c.value!);
@@ -251,7 +273,7 @@ public sealed class World
       }
 
       Compiled<CompiledMap> result = attempt(
-         () => MapCompiler.compile(name, source.data, tilesets, MapCompiler.rules_of(file.data)));
+         () => MapCompiler.compile(name, resolved_map(name), tilesets, MapCompiler.rules_of(file.data)));
       map_cache.Remove(name);
       map_cache.Add(name, (key, result));
 

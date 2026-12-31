@@ -7,7 +7,9 @@ For every world of an engine checkout:
   - layout: every JSON file written by both editors' writers is compared byte for byte;
   - edit: random edits (painting, filling, layers, border, tilesets, undo and redo) run in both editors on copies of
     the world, and the saved files are compared byte for byte;
-  - broken: maps and tilesets damaged at random must be accepted or refused by both.
+  - broken: maps and tilesets damaged at random must be accepted or refused by both;
+  - rules: in a world with a worlds tree, random rules of its levels and maps, fitting or not, must resolve to the
+    same maps or be refused in the same words.
 
    python3 compare_with_onyx.py --engine ENGINE --toolkit TOOLKIT --jade "dotnet path/to/jade.dll" [--rounds N]
 """
@@ -33,6 +35,8 @@ JsonDict = dict[str, Any]
 EDITS_PER_ROUND = 40
 ## Damaged worlds tried per round.
 BROKEN_PER_ROUND = 6
+## Changes to a worlds tree's rules tried per round.
+RULES_PER_ROUND = 12
 ## Tools of the map editor that change cells.
 TOOLS = ("paint", "rectangle", "fill", "clear", "erase")
 ## Attribute fields the tools paint.
@@ -43,6 +47,30 @@ REACH = 6
 MAX_SPAN = 5
 ## Values put into a damaged manifest.
 BROKEN_VALUES = (None, True, -1, 0, 3, 99999, 1.5, "", "nothing", "a:b", [], [1], {}, {"x": 1})
+## Values put into a rule of a worlds tree's level or map, besides BROKEN_VALUES: some fit the test world, some don't.
+RULE_VALUES: dict[str, tuple[Any, ...]] = {
+   "can_run": (True, False),
+   "darkness": (0, 1, 4, 5),
+   "tags": (["wet"], ["dark", "quiet"], ["wet", "wet"], ["dry"], {"replace": ["dark"]}, {"replace": []},
+            {"replace": ["dry"]}, {"replace": ["dark"], "x": 1}),
+   "escape_point": (True, False),
+   "flight_menu": ("all", "world", "region", "subregion", "map"),
+   "encounters": ("tables.json", "../shared/tables.json", "/tables.json", "C:/tables.json"),
+   "rule_modules": (["standard"], ["night", "weather"], ["night", "night"], ["two words"], {"replace": ["night"]}),
+   "location": ("harbor", "nowhere"),
+   "kind": ("town", "cave", "sea"),
+   "transition": ("fade", "wipe_h", "spin"),
+   "fade_rules": ([{"from": "town", "in": "white"}], [{"to": "sea"}], [{"out": "red"}], [{"on": "town"}], ["town"]),
+}
+## The rules group of each rule of a level.
+RULE_GROUPS = {"encounters": "encounters", "rule_modules": "battle", "location": "presentation", "kind": "presentation",
+               "transition": "presentation", "fade_rules": "presentation"}
+## The rules group of every other rule.
+FIELD_GROUP = "field"
+## Locations given to a copy of a world whose rules are tried.
+RULE_LOCATIONS = {"harbor": {"name": "Harbor"}}
+## The keys of a map that a worlds tree may fill in, in the order `jade dump` prints them.
+RESOLVED_KEYS = ("can_run", "darkness", "tags", "escape_point", "encounters", "location", "kind", "events")
 ## What Jade refuses in a damaged file that the engine's compiler lets through (names that aren't text, {} for a list).
 STRICTER = ("must be text", "must be a list")
 ## Folders with worlds, below the engine checkout.
@@ -82,6 +110,10 @@ class Checker:
       self.manifest_io = manifest_io
       ## The engine's map compiler.
       self.compiler = studio_engine.tool("map_compiler")
+      ## The engine's worlds tree.
+      self.world_tree = studio_engine.tool("world_tree")
+      ## The engine's checks of the world's advanced configuration.
+      self.display_names = studio_engine.tool("display_names")
 
    def count(self, kind: str) -> None:
       """!Notes a comparison that agreed.
@@ -108,8 +140,31 @@ class Checker:
 
    # -- compiling ----------------------------------------------------------------------------------------------------
 
+   def resolved_sources(self, path: Path, name: str, doc: Any, map_names: list[str]) -> dict[Path, JsonDict]:
+      """!One map as the engine's build reads it: compile_world() checks the advanced configuration and the worlds
+      tree, and fills in the values the map's levels give, before it compiles a map.
+      @param path       world file
+      @param name       the map
+      @param doc        the map's Document
+      @param map_names  the world's maps
+      @return in-memory manifests for compile_map()
+      """
+      mc = self.compiler
+      w = mc.load_json(path, "world")
+      self.display_names.advanced(w)
+      where = f"map {name!r}"
+      own = Path(doc.path).resolve()
+      paths = {n: (path.parent / w["maps"][n]).resolve() for n in map_names}
+
+      def load(file: Path, wanted: str, sources: dict[Path, JsonDict]) -> JsonDict | None:
+         """!Reads this map only: another map's errors are that map's."""
+         return mc.load_json(file, wanted, sources) if wanted == where else None
+
+      _tree, sources = self.world_tree.resolved_sources(w, path, paths, {own: doc.data}, load)
+      return sources
+
    def python_dump(self, path: Path) -> JsonDict:
-      """!Every map of a world compiled by the engine's map compiler, in the form `jade dump` prints.
+      """!Every map of a world compiled as the engine's build does, in the form `jade dump` prints.
       @param path  world file
       @return map name -> compiled map, or the error's text
       """
@@ -120,15 +175,21 @@ class Checker:
       behaviors = project.behavior_names() or None
       for name in project.map_names():
          doc = project.map(name)
+         try:
+            sources = self.resolved_sources(path, name, doc, project.map_names())
+         except (self.display_names.AdvancedError, self.world_tree.TreeError) as e:
+            out[name] = str(e)
+            continue
          uses = [t for t in self.maps.tilesets_of(doc.data, project.tileset_names()) if t in project.tileset_names()]
          tilesets, error = project.compiled_tilesets(uses)
          if error is not None:
             out[name] = error
             continue
          try:
-            compiled = mc.compile_map(name, doc.path, tilesets, behaviors, sources={doc.path: doc.data},
+            compiled = mc.compile_map(name, doc.path, tilesets, behaviors, sources=sources,
                                       tags=mc.map_tags(w), darkest=len(mc.darkness_levels(w)), kinds=mc.map_kinds(w))
-            out[name] = self.shaped(compiled)
+            resolved = mc.load_json(doc.path, name, sources)
+            out[name] = self.shaped(compiled) | {"resolved": [resolved.get(key) for key in RESOLVED_KEYS]}
          except Exception as e:   # the compiler's own errors, and Python's on input it does not expect
             out[name] = str(e)
       return out
@@ -457,6 +518,62 @@ class Checker:
                            f"{json.dumps(container)[:300]}") from None
          self.count("damaged files")
 
+   def try_rule(self, w: JsonDict, maps: dict[Path, JsonDict]) -> str:
+      """!Changes one value of a worlds tree, or one rule of a level or a map.
+      @param w     world manifest with a tree, changed
+      @param maps  the world's map manifests by file, one of them possibly changed
+      @return what was changed, for a mismatch's report
+      """
+      kind = self.random.choice(["level rule"] * 4 + ["map rule"] * 4 + ["tree", "advanced"])
+      rule = self.random.choice(list(RULE_VALUES))
+      value = self.random.choice([*RULE_VALUES[rule], *RULE_VALUES[rule], self.random.choice(BROKEN_VALUES)])
+      if kind == "level rule":
+         levels = [node for top in w["worlds"] for region in top["regions"]
+                   for node in (top, region, *region["subregions"])]
+         level = self.random.choice(levels)
+         level.setdefault("rules", {}).setdefault(RULE_GROUPS.get(rule, FIELD_GROUP), {})[rule] = value
+         return f"{level['name']} {rule} = {value!r}"
+      if kind == "map rule":
+         file = self.random.choice(list(maps))
+         maps[file][rule] = value
+         return f"{file.name} {rule} = {value!r}"
+      value = self.random.choice(BROKEN_VALUES)
+      if kind == "advanced":
+         w["advanced"] = self.random.choice([value, {"duplicate_display_names": value}, {"oops": True}])
+         return f"advanced = {w['advanced']!r}"
+      container, key = self.random.choice([(w, "worlds"), *self.places(w["worlds"])])
+      if isinstance(container, dict) and self.random.random() < 0.2:
+         key = "oops"
+      # another level's name, label or map is what a tree must not repeat
+      container[key] = self.random.choice([value, copy.deepcopy(self.random.choice(list(self.places(w["worlds"])))[0])])
+      return f"tree {key!r} = {container[key]!r}"
+
+   def compare_rules(self, path: Path, scratch: Path) -> None:
+      """!Tries random rules in a world with a worlds tree and checks that both compilers resolve or refuse them alike.
+      @param path     world file
+      @param scratch  empty folder to work in
+      @return None
+      """
+      tried = self.copy_world(path, scratch / "rules")
+      good = json.loads(tried.read_text(encoding="utf-8"))
+      if "worlds" not in good:
+         return
+      good["locations"] = RULE_LOCATIONS
+      files = [tried.parent / rel for rel in good["maps"].values()]
+      good_maps = {file: json.loads(file.read_text(encoding="utf-8")) for file in files}
+      for _ in range(RULES_PER_ROUND):
+         w, maps = copy.deepcopy(good), copy.deepcopy(good_maps)
+         changed = [self.try_rule(w, maps)]
+         if self.random.random() < 0.5 and "tree" not in changed[0]:
+            changed.append(self.try_rule(w, maps))
+         for file, data in [(tried, w), *maps.items()]:
+            file.write_text(json.dumps(data), encoding="utf-8")
+         try:
+            self.compare_compiles(tried)
+         except Mismatch as e:
+            raise Mismatch(f"{e}\n  tried: {'; '.join(changed)}") from None
+         self.count("rule changes")
+
    # -- file layout --------------------------------------------------------------------------------------------------
 
    def compare_layouts(self, scratch: Path) -> None:
@@ -513,6 +630,7 @@ def main() -> int:
       for _ in range(args.rounds):
          attempt(checker.compare_edits, path)
          attempt(checker.compare_broken, path)
+         attempt(checker.compare_rules, path)
    print(", ".join(f"{n} {kind}" for kind, n in checker.counts.items()))
    for text in failures:
       print(f"MISMATCH {text}")

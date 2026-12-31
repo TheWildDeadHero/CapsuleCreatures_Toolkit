@@ -260,6 +260,58 @@ def button(text: str, slot: Callable[[], object], tip: str | None = None) -> QtW
    return b
 
 
+## Title of the sections holding settings most projects never need (CollapsibleSection).
+ADVANCED_TITLE = "Advanced configuration"
+
+
+class CollapsibleSection(QtWidgets.QWidget):
+   """!A titled section whose contents fold away: a header button with an arrow, the contents under it. It starts
+   collapsed unless asked otherwise ("Advanced configuration" sections: settings most projects never need)."""
+
+   def __init__(self, title: str = ADVANCED_TITLE, expanded: bool = False,
+                parent: QtWidgets.QWidget | None = None) -> None:
+      """!Builds the section; add the contents to its content layout.
+      @param title     the header's text
+      @param expanded  True to start open
+      @param parent    parent widget
+      """
+      super().__init__(parent)
+      ## The header: a checkable button with an arrow (checked: open).
+      self.toggle = QtWidgets.QToolButton()
+      self.toggle.setText(title)
+      self.toggle.setCheckable(True)
+      self.toggle.setChecked(expanded)
+      self.toggle.setToolButtonStyle(QtCore.Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+      self.toggle.setAutoRaise(True)
+      self.toggle.toggled.connect(lambda on: self.set_expanded(on))
+      ## The contents' holder (hidden while collapsed).
+      self.body = QtWidgets.QWidget()
+      ## The layout the contents go in.
+      self.content = QtWidgets.QVBoxLayout(self.body)
+      lay = QtWidgets.QVBoxLayout(self)
+      lay.setContentsMargins(0, 0, 0, 0)
+      lay.addWidget(self.toggle)
+      lay.addWidget(self.body)
+      self.set_expanded(expanded)
+
+   def set_expanded(self, on: bool) -> None:
+      """!Opens or folds the section.
+      @param on  True to open
+      @return None
+      """
+      if self.toggle.isChecked() != on:
+         self.toggle.setChecked(on)   # its toggled signal calls this again with the same value
+         return
+      self.toggle.setArrowType(QtCore.Qt.ArrowType.DownArrow if on else QtCore.Qt.ArrowType.RightArrow)
+      self.body.setVisible(on)
+
+   def expanded(self) -> bool:
+      """!Whether the section is open.
+      @return True when open
+      """
+      return self.toggle.isChecked()
+
+
 ## Default pause before a Debounce calls its function, milliseconds.
 DEBOUNCE_MS = 400
 

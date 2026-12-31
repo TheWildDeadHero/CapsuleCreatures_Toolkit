@@ -1283,6 +1283,18 @@ Worlds, maps and tilesets:
 ./capsule-studio world groups data/world.json                        # the map group tree
 ./capsule-studio world group-add data/world.json Overworld/Towns
 ./capsule-studio world group-move data/world.json meadow Overworld/Towns   # "-" for ungrouped
+./capsule-studio regions from-groups data/world.json                 # the worlds tree from the map groups
+./capsule-studio regions add data/world.json subregion lakeside --in north
+./capsule-studio regions move data/world.json meadow lakeside        # every map is in one subregion
+./capsule-studio regions set data/world.json region north can_run false   # VALUE is JSON (a bare word: a name)
+./capsule-studio regions set data/world.json subregion lakeside tags '{"replace": ["outdoors"]}'
+./capsule-studio regions rules data/world.json subregion lakeside   # its rules and the ones it inherits
+./capsule-studio regions explain data/world.json meadow             # what the map resolves to, and from where
+./capsule-studio regions label data/world.json region north "North Shore"   # the name a player sees (none: clear)
+./capsule-studio regions advanced data/world.json --duplicate-display-names on   # shown names may repeat
+./capsule-studio regions map-set data/world.json meadow transition white  # advanced: a map's own rule
+./capsule-studio regions map-clear data/world.json meadow transition
+./capsule-studio map data/world.json pier new --subregion lakeside --tilesets outdoor
 ./capsule-studio map data/world.json route2 new --group Overworld --tilesets outdoor
 ./capsule-studio map data/world.json route1 new --tilesets outdoor   # a blank map on BG3, BG2, BG1
 ./capsule-studio map data/world.json route1 tilesets outdoor cave

@@ -77,9 +77,12 @@ public sealed class MapBorder
          ["layers"] = new JsonArray(patterns.Select(p => new JsonArray(p.Select(MapCells.value)))),
       };
 
-      if ((phase_x, phase_y) != (0, 0))
+      // A smaller border may wrap the phase to nothing, which is not written.
+      (int x, int y) = (Stamp.wrap(phase_x, w), Stamp.wrap(phase_y, h));
+
+      if ((x, y) != (0, 0))
       {
-         border["phase"] = new JsonArray([(long)Stamp.wrap(phase_x, w), (long)Stamp.wrap(phase_y, h)]);
+         border["phase"] = new JsonArray([(long)x, (long)y]);
       }
 
       map["border"] = border;
