@@ -369,8 +369,10 @@ def remove_effect(doc: Document, name: str) -> None:
    @return None
    """
    _effect(doc, name)
-   from . import nursery   # local: it imports this module
-   named = users(doc, name) + nursery.uses(doc, "step_effect", name)   # B2: the egg cycle, the nursery check
+   from . import calls, nursery   # local: they import this module
+   # B2: the egg cycle, the nursery check; the incoming calls' checks
+   named = users(doc, name) + nursery.uses(doc, "step_effect", name) + \
+      calls.follow_step_effect(battle.merged(doc), name, None)
    if named:
       raise DocumentError(f"step effect {name!r} is used by {', '.join(named)}")
    _guarded(doc, lambda: _live(doc).remove(_effect(doc, name)))
@@ -391,8 +393,10 @@ def rename_effect(doc: Document, old: str, new: str, follow: bool = True) -> lis
    def change() -> list[str]:
       """!Renames it and its users."""
       e[NAME_KEY] = new
-      from . import nursery   # local: it imports this module
-      followed = nursery.follow_step_effect(battle.merged(doc), old, new)   # B2: the egg cycle, the nursery check
+      from . import calls, nursery   # local: they import this module
+      # B2: the egg cycle, the nursery check; the incoming calls' checks
+      followed = nursery.follow_step_effect(battle.merged(doc), old, new) + \
+         calls.follow_step_effect(battle.merged(doc), old, new)
       return logic.references(doc, LOGIC_LISTS, old, new, RENAME_LABEL) + [f"structure: {f}" for f in followed]
    places = _guarded(doc, change)
    return places + (follow_scripts(doc, old, new) if follow else [])

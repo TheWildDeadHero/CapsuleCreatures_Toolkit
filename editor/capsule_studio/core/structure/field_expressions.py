@@ -96,8 +96,8 @@ def scoped_holders(d: JsonDict) -> list[tuple[JsonDict, str, str, frozenset[str]
    rule's when, chance and expression, each pick's where: core.structure.combination's). One path for all of them, so a
    rename of anything an expression names (an item's `item.NAME`, a role, a species field, a stat, a script flag or
    variable) follows into each, and a removal is refused while any reads it. So do the
-   nurseries' own experience and fee expressions. What the eggs and nursery sections name besides is followed by
-   core.structure.nursery.
+   nurseries' own experience and fee expressions and those of the contact lists and call methods. What the eggs,
+   nursery and calls sections name besides is followed by core.structure.nursery and core.structure.calls.
    @param d  the battle data (core.battle.merged())
    @return (dict holding it, its key, "where" string, the slot roles its words may start with) per expression
    """
@@ -118,8 +118,9 @@ def scoped_holders(d: JsonDict) -> list[tuple[JsonDict, str, str, frozenset[str]
       # C9: the method's own expressions (the combination language: its words follow here too)
       roles = frozenset(combination.roles_of(m))
       out += [(*h, roles) for h in combination.method_expressions(m)]
-   from . import nursery   # local: it imports core.structure
-   return out + [(*h, frozenset({nursery.record_word()})) for h in nursery.value_expressions(d)]
+   from . import calls, nursery   # local: they import core.structure
+   out += [(*h, frozenset({nursery.record_word()})) for h in nursery.value_expressions(d)]
+   return out + [(*h, frozenset(calls.record_words())) for h in calls.value_expressions(d)]
 
 
 def follow(d: JsonDict, mapping: Mapping[str, str], write: bool = True) -> list[str]:
@@ -295,7 +296,8 @@ def follow_game_ref(d: JsonDict, kind: str, old: str, new: str | None) -> list[s
 
 
 def follow_script(d: JsonDict, old: str, new: str | None) -> list[str]:
-   """!A game script's rename (or its users): the field actions' and step effects' `script`, the eggs' hatch_script.
+   """!A game script's rename (or its users): the field actions' and step effects' `script`, the eggs' hatch_script,
+   the calls' event scripts.
    @param d    the battle data
    @param old  the script
    @param new  its new name, or None to only look
@@ -308,8 +310,9 @@ def follow_script(d: JsonDict, old: str, new: str | None) -> list[str]:
             found.append(f"{key}[{k}] {r.get(NAME_KEY)}: {SCRIPT_KEY}")
             if new is not None:
                r[SCRIPT_KEY] = new
-   from . import nursery   # local: it imports core.structure
-   return found + nursery.follow_script(d, old, new)   # B2: the eggs' hatch script
+   from . import calls, nursery   # local: they import core.structure
+   # B2: the eggs' hatch script; the scripts of the calls' events
+   return found + nursery.follow_script(d, old, new) + calls.follow_script(d, old, new)
 
 
 def battle_file(scripts_manifest: Path, manifest: JsonDict) -> Path | None:

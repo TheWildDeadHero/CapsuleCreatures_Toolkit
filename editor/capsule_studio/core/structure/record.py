@@ -1093,8 +1093,9 @@ def remove_role(doc: Document, name: str) -> None:
    from . import combination, field_expressions   # local: core.structure imports this module
    users += field_expressions.follow_role(battle.merged(doc), name, None)
    users += combination.follow_role(battle.merged(doc), name, None)   # the combination expressions' ROLE.R
-   from . import nursery   # local: it imports this module
+   from . import calls, nursery   # local: they import this module
    users += nursery.follow_role(battle.merged(doc), name, None)   # the egg role and the hatch counter
+   users += calls.follow_role(battle.merged(doc), name, None)     # what the calls change
    if users:
       raise DocumentError(f"role {name!r} is still used by: {', '.join(users[:battle.REFERENCES_SHOWN])}")
    custom = _is_custom(_listed(doc)[i])
@@ -1186,8 +1187,9 @@ def rename_role(doc: Document, old: str, new: str) -> bool:
       transformation.follow_role_rename(doc, old, new)
       field_expressions.follow_role(battle.merged(doc), old, new)   # lead rules, field action requirements
       combination.follow_role(battle.merged(doc), old, new)   # the combination expressions' ROLE.R
-      from . import nursery   # local: it imports this module
+      from . import calls, nursery   # local: they import this module
       nursery.follow_role(battle.merged(doc), old, new)   # the egg role and the hatch counter
+      calls.follow_role(battle.merged(doc), old, new)     # what the calls change
 
    before, _error = compile_record(doc)
    _guarded(doc, rename)
