@@ -65,7 +65,9 @@ class RegionsPanel(EditorPanel):
       ## True while the panel fills its widgets.
       self._filling = False
       ## The map node and advanced rule last chosen (chosen again when the tree refreshes on that map).
-      self._map_rule: tuple[tuple[str, str], str] | None = None
+      self._map_rule: tuple[tuple[str, str], str] | None
+      # Declared, then set: Doxygen 1.9.8 reads a later assignment of an annotated-and-set member as a new member.
+      self._map_rule = None
 
       # -- the tree
       note = QtWidgets.QLabel("Every map is in one subregion; a subregion's rules apply to its maps unless a map "
