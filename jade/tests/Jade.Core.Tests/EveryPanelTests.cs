@@ -1,3 +1,5 @@
+using Jade.Core.Assets.Texts;
+using Jade.Core.Documents;
 using Jade.Core.Engine;
 using Jade.Core.Json;
 using Jade.Core.Pages;
@@ -21,6 +23,12 @@ public sealed class EveryPanelTests : IDisposable
                     .SelectMany(place => Directory.EnumerateFiles(place, "project.json", SearchOption.AllDirectories))
                     .Where(path => JsonText.load(path).text("schema") == ProjectManifest.SCHEMA)
                     .Order(StringComparer.Ordinal);
+   }
+
+   [Fact]
+   public void a_font_file_that_is_missing_is_refused()
+   {
+      Assert.Throws<DocumentError>(() => CellFont.parse(Path.Combine(folder, "fonts/none.txt")));
    }
 
    [EngineFact]

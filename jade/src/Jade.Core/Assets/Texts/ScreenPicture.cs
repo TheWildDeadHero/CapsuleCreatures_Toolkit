@@ -1,5 +1,5 @@
 using Jade.Core.Compilers;
-using Jade.Core.Engine;
+using Jade.Core.Documents;
 using Jade.Core.Text;
 
 namespace Jade.Core.Assets.Texts;
@@ -24,10 +24,21 @@ public sealed record PageFont(CodePage page, IReadOnlyDictionary<int, byte[]> gl
 {
    private static PageFont? engine;
 
-   /// <summary>The engine's own page and font; without the engine its letters are not drawn.</summary>
-   public static PageFont ENGINE => EngineFolder.path is null
-      ? new PageFont(CodePage.DEFAULT, new Dictionary<int, byte[]>())
-      : engine ??= new PageFont(CodePage.DEFAULT, CellFont.glyphs(CodePage.DEFAULT));
+   /// <summary>The engine's own characters; none when there is no engine or its font file cannot be read.</summary>
+   public static PageFont ENGINE
+   {
+      get
+      {
+         try
+         {
+            return engine ??= new PageFont(CodePage.DEFAULT, CellFont.glyphs(CodePage.DEFAULT));
+         }
+         catch (DocumentError)
+         {
+            return new PageFont(CodePage.DEFAULT, new Dictionary<int, byte[]>());
+         }
+      }
+   }
 }
 
 /// <summary>Draws texts in 8 x 8 cells the way the game's screen shows them.</summary>

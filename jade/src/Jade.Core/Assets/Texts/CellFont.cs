@@ -51,10 +51,11 @@ public static class CellFont
    }
 
    /// <summary>Reads a font file: the rows of each character.</summary>
+   /// <exception cref="DocumentError">It cannot be read or breaks a rule.</exception>
    public static OrderedDictionary<string, string[]> parse(string file)
    {
       OrderedDictionary<string, string[]> found = [];
-      string[] lines = File.ReadAllLines(file);
+      string[] lines = read(file);
 
       for (int n = 0; n < lines.Length; n++)
       {
@@ -78,6 +79,18 @@ public static class CellFont
       }
 
       return found;
+   }
+
+   private static string[] read(string file)
+   {
+      try
+      {
+         return File.ReadAllLines(file);
+      }
+      catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+      {
+         throw new DocumentError($"{file}: cannot read ({e.Message})");
+      }
    }
 
    private static void check(string[] rows, string name, string where)
