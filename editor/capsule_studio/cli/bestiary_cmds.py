@@ -509,6 +509,10 @@ def _print_habitat(b: bs.Bestiary, key: str, full: bool) -> None:
    print(f"override: add {', '.join(view.added) or '-'}; remove {', '.join(view.removed) or '-'}; "
          f"hidden {'on' if view.hidden else 'off'}")
    print(f"habitat: {'hidden' if view.hidden else line(view.records)}")
+   levels = b.habitat_levels(key)   # the world's worlds tree: where it lives, by level
+   if levels:
+      lives = [f"{kind} {name}" for kind, name, there, _areas in levels if there]
+      print(f"lives in: {', '.join(lives) or 'none'}")
 
 
 def _decl_text(decl: dict[str, Any]) -> str:

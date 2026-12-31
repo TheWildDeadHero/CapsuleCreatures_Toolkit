@@ -151,6 +151,17 @@ public sealed class MapSessionTests : IDisposable
    }
 
    [Fact]
+   public void a_border_phase_that_wraps_to_nothing_is_not_kept()
+   {
+      session.resize_border(2, 1);
+      session.document!.edit("Phase", () => map.child("border")!["phase"] = new JsonArray([1L, 0L]));
+      session.resize_border(3, 1);
+      Assert.Equal([1L, 0L], map.child("border")!.array("phase")!);
+      session.resize_border(1, 2);
+      Assert.False(map.child("border")!.ContainsKey("phase"));
+   }
+
+   [Fact]
    public void a_new_map_is_saved_with_the_world_that_lists_it()
    {
       session.edit_groups("New group", world => MapGroups.add(world, [], "Towns"));

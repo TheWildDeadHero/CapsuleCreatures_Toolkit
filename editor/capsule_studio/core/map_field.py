@@ -61,6 +61,8 @@ ESCAPE_KEY = "escape_point"
 OBJECT_KIND_KEY = "kind"
 ## D-36 §3.2 F2: the world's map kinds (what the fade rules match a warp's maps by).
 MAP_KINDS_KEY = "map_kinds"
+## The worlds tree's rules naming each list's names (core.world_regions).
+TREE_RULES = {TAGS_KEY: ("tags",), MAP_KINDS_KEY: ("kind", "fade_rules")}
 ## D-36 §3.2 F2: a map's kind (one of the world's map kinds; none when left out).
 MAP_KIND_KEY = "kind"
 ## D-36 §3.2 F2: the world's fade rules ([{"from", "to", "out", "in"}]; the first that matches a warp wins).
@@ -335,8 +337,19 @@ def map_kind_users(project: Project, kind: str) -> list[str]:
    @return map names, then "fade rule N" strings
    """
    maps = [n for n, doc in _maps(project) if doc.data.get(MAP_KIND_KEY) == kind]
-   return maps + [f"fade rule {i + 1}" for i, r in enumerate(fade_rules(project.world))
-                  if kind in (r.get(s) for s in RULE_SIDES)]
+   own = [f"{n} fade rules" for n, doc in _maps(project) if _own_fades_name(doc.data, kind)]
+   return maps + own + [f"fade rule {i + 1}" for i, r in enumerate(fade_rules(project.world))
+                        if kind in (r.get(s) for s in RULE_SIDES)]
+
+
+def _own_fades_name(data: JsonDict, kind: str) -> bool:
+   """!Whether a map's own fade rules (advanced configuration of a world with a worlds tree) name a map kind.
+   @param data  the map manifest
+   @param kind  the map kind
+   @return True when one of its rules names it on either side
+   """
+   own = data.get(RULES_KEY)
+   return isinstance(own, list) and any(isinstance(r, dict) and kind in (r.get(s) for s in RULE_SIDES) for r in own)
 
 
 def _users(project: Project, key: str, name: str) -> list[str]:
@@ -346,9 +359,11 @@ def _users(project: Project, key: str, name: str) -> list[str]:
    @param name     the name
    @return the users' descriptions
    """
+   from . import world_regions   # the worlds tree's rules name tags and map kinds too
    if key == MAP_KINDS_KEY:
-      return map_kind_users(project, name)
+      return map_kind_users(project, name) + world_regions.rule_users(project.world.data, TREE_RULES[key], name)
    users = kind_users(project, name) if key == KINDS_KEY else tag_users(project, name)
+   users += world_regions.rule_users(project.world.data, TREE_RULES.get(key, ()), name)
    # C8: the game's battle field actions targeting it count too
    from .structure import field_actions   # local: core.structure imports core modules
    return users + field_actions.world_target_users(project.world.path, TARGET_KINDS[key], name)
@@ -410,6 +425,8 @@ def rename_name(project: Project, key: str, old: str, new: str) -> list[str]:
    def change() -> None:
       """!The world's list, and its fade rules naming a map kind."""
       live[live.index(old)] = new
+      from . import world_regions   # the worlds tree's rules follow
+      world_regions.rename_in_rules(project.world.data, TREE_RULES.get(key, ()), old, new)
       rules = project.world.data.get(RULES_KEY)
       if key == MAP_KINDS_KEY and isinstance(rules, list):
          for rule in (r for r in rules if isinstance(r, dict)):
@@ -420,9 +437,14 @@ def rename_name(project: Project, key: str, old: str, new: str) -> list[str]:
    changed = []
    for name, doc in _maps(project):
       if key == MAP_KINDS_KEY:
-         if doc.data.get(MAP_KIND_KEY) == old:
+         if doc.data.get(MAP_KIND_KEY) == old or _own_fades_name(doc.data, old):
             with doc.edit("Rename map kind"):
-               doc.data[MAP_KIND_KEY] = new
+               if doc.data.get(MAP_KIND_KEY) == old:
+                  doc.data[MAP_KIND_KEY] = new
+               for rule in doc.data.get(RULES_KEY) if _own_fades_name(doc.data, old) else []:
+                  for side in RULE_SIDES:   # the map's own fade rules (advanced configuration) follow
+                     if isinstance(rule, dict) and rule.get(side) == old:
+                        rule[side] = new
             changed.append(name)
       elif key == KINDS_KEY:
          hits = [o for o in doc.data.get("objects") or [] if isinstance(o, dict) and o.get(OBJECT_KIND_KEY) == old]

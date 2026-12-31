@@ -107,6 +107,8 @@ def register(sub: argparse._SubParsersAction) -> None:
    q.add_argument("metatile", nargs="?", help='"tileset/metatile" to fill with; leave out for a blank map')
    q.add_argument("--tilesets", nargs="+", default=[], metavar="TILESET", help="tilesets the map draws from")
    q.add_argument("--group", metavar="PATH", help='map group to put it in, like "Outside/Towns"')
+   q.add_argument("--subregion", metavar="NAME", help="the worlds tree's subregion to put it in (default: the start "
+                                                      "map's)")
    q.add_argument("--layers", nargs="+", metavar="BG:PRIORITY[:PURPOSE]",
                   help="tile layers (default 3:3:terrain 2:2:terrain 1:1:canopy)")
    q.set_defaults(run=cmd_map_new)
@@ -472,7 +474,7 @@ def cmd_map_new(args: argparse.Namespace) -> None:
    layers = [_layer_spec(t) for t in args.layers] if args.layers else None
    try:
       p.add_map(args.map, fill=args.metatile, tilesets=args.tilesets, layers=layers,
-                group=_group_path(args.group) if args.group else None)
+                group=_group_path(args.group) if args.group else None, subregion=args.subregion)
    except DocumentError as e:
       raise CommandError(str(e))
    _check(p)

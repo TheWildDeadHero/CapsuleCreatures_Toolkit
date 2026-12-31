@@ -5,6 +5,37 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
 
 ## Unreleased
 
+- **Worlds, regions and subregions**: the World page's **Regions** tab
+  edits the world's worlds tree (add, rename and remove worlds, regions
+  and subregions; move maps between subregions; build the tree from the
+  map groups) and the rules each level gives its maps (field rules,
+  encounters, battle rules, presentation), showing for a level each rule's
+  value and the level it comes from, and for a map every value it
+  resolves to with its source. The Map tab's list follows the tree (drop
+  a map on a subregion to move it), a new map goes into the start map's
+  subregion, one map previews with its levels' values, and renaming a map
+  tag, map kind or location follows into the levels' rules. The Bestiary's
+  habitat has a **By level** view (and `bestiary PROJECT habitat ENTRY`
+  a "lives in" line). Command line: `regions show|explain|rules|add|
+  rename|remove|move|set|clear|from-groups`, `map new --subregion`.
+- **Advanced configuration** on the Regions tab (a section folded away by
+  default): **Shown names may repeat** lets two locations, or two levels
+  of a kind, show the same name (the world's `"advanced":
+  {"duplicate_display_names": true}`); for a chosen map, its own flight
+  menu scope, warp transition and fade rules (kept out of the map's main
+  rules table). A chosen level gets a **Shown name** (its `label`). A
+  change the engine refuses is undone and its message shown. Renaming a
+  map kind follows into maps' own fade rules. Command line: `regions
+  label`, `regions advanced [--duplicate-display-names on|off]`, `regions
+  map-set|map-clear`.
+- **ProjectJade reads worlds trees**: maps compile with the rules their
+  subregion, region and world give them, a map may have its own
+  `flight_menu`, `transition`, `fade_rules` and `rule_modules`, and a tree
+  or a value that breaks a rule is refused in the engine's words. A new
+  map goes into the start map's subregion. There is no Regions editor in
+  Jade yet; saving keeps the tree and the advanced configuration. A map
+  border made smaller no longer keeps a phase of 0, 0 in the file.
+
 - **Contacts and calls**: a new page, Structure > Contacts, edits the
   structure manifest's `calls`: contact lists (how many creatures each
   holds, what it accepts) and call methods (the list one reaches, who
