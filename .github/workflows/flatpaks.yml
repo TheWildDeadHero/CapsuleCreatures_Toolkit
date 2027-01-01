@@ -1,0 +1,74 @@
+# Packs ProjectLapis and ProjectCarnelian as Flatpaks on a computer of each processor type, when the packing or the
+# editors' libraries change, or by hand. The files are kept as artifacts.
+# Actions are pinned to full commit SHAs; the comment names the release tag.
+name: flatpaks
+
+on:
+   push:
+      paths:
+         - "packaging/flatpak/**"
+         - "packaging/build_flatpak.py"
+         - "lapis/Cargo.lock"
+         - "lapis/app/CMakeLists.txt"
+         - "carnelian/Cargo.lock"
+         - ".github/workflows/flatpaks.yml"
+   pull_request:
+      paths:
+         - "packaging/flatpak/**"
+         - "packaging/build_flatpak.py"
+         - "lapis/Cargo.lock"
+         - "lapis/app/CMakeLists.txt"
+         - "carnelian/Cargo.lock"
+         - ".github/workflows/flatpaks.yml"
+   workflow_dispatch:
+
+concurrency:
+   group: ${{ github.workflow }}-${{ github.ref }}
+   cancel-in-progress: true
+
+permissions:
+   contents: read
+
+env:
+   ENGINE_REPO: TheWildDeadHero/CapsuleCreatures_Engine
+
+jobs:
+   editor:
+      name: ${{ matrix.editor }} (${{ matrix.arch }})
+      runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+      timeout-minutes: 90
+      strategy:
+         fail-fast: false
+         matrix:
+            editor: [lapis, carnelian]
+            arch: [x86_64, aarch64]
+            include:
+               - editor: lapis
+                 sdk: org.kde.Sdk//6.12
+               - editor: carnelian
+                 sdk: org.gnome.Sdk//51
+      steps:
+         - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+           with:
+              path: toolkit
+         - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+           with:
+              repository: ${{ env.ENGINE_REPO }}
+              path: engine
+         - name: Flatpak, and the SDK of this processor type
+           run: |
+              sudo apt-get update
+              sudo apt-get install -y --no-install-recommends flatpak flatpak-builder appstream
+              flatpak remote-add --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+              flatpak install --user --noninteractive --no-related flathub \
+                 ${{ matrix.sdk }} org.freedesktop.Sdk.Extension.rust-stable//26.08
+         # Ubuntu 24.04 keeps programs without a profile from making the sandboxes flatpak-builder builds in.
+         - name: Allow sandboxes
+           run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+         - name: Pack
+           run: python3 toolkit/packaging/build_flatpak.py ${{ matrix.editor }} --arch ${{ matrix.arch }} --out out
+         - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+           with:
+              name: ${{ matrix.editor }}-flatpak-${{ matrix.arch }}
+              path: out/*.flatpak
+              if-no-files-found: error

@@ -20,6 +20,8 @@ target/release/projectcarnelian [PROJECT.json]
 It needs Rust 1.93 and the development files of GTK 4, libadwaita, GtkSourceView 5 and GStreamer, and GLib's
 `glib-compile-resources` for the icons. Opening a game needs the engine beside it, or its folder in `CAPSULE_ENGINE`.
 
+As a Flatpak for x86_64 and ARM64 computers: [packaging/flatpak](../packaging/flatpak/README.md).
+
 ## Views
 
 The first start asks how the Studio should look and work; *Preferences* (`Ctrl+,`) changes it at any time, and what is

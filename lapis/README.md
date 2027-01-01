@@ -26,6 +26,8 @@ build/lapis/bin/projectlapis [PROJECT.json]
 It needs Rust 1.93, CMake, Extra CMake Modules, Qt 6 (Widgets, Multimedia) and the KDE Frameworks named in
 `app/CMakeLists.txt`. Opening a game needs the engine beside it, or its folder in `CAPSULE_ENGINE`.
 
+As a Flatpak for x86_64 and ARM64 computers: [packaging/flatpak](../packaging/flatpak/README.md).
+
 ## Views
 
 The first start asks how the Studio should look and work; *Settings > Configure CapsuleCreatures Studio...*
