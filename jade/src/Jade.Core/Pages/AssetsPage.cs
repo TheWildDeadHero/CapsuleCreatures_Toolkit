@@ -89,10 +89,13 @@ public sealed class AssetsPage : TabbedPage
    ];
 
    /// <inheritdoc/>
+   public override IReadOnlyList<Node> front_remarks =>
+      session is null ? [] : [new Label(summary, TextStyle.Muted) { key = "summary" }];
+
+   /// <inheritdoc/>
    public override Node view()
    {
-      return session is null ? base.view() : new Column(base.view() with { weight = 1 },
-                                                        new Label(summary, TextStyle.Muted) { key = "summary" });
+      return session is null ? base.view() : new Column([base.view() with { weight = 1 }, .. front_remarks]);
    }
 
    /// <inheritdoc/>

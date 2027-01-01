@@ -3,6 +3,7 @@ using Jade.Core.Documents;
 using Jade.Core.Pages.Battles;
 using Jade.Core.Pages.Battles.Logic;
 using Jade.Core.Pages.Games;
+using Jade.Core.Pages.Native;
 using Jade.Core.Pages.Plugins;
 using Jade.Core.Panels;
 
@@ -72,6 +73,26 @@ public sealed class BattlePage : TabbedPage
                                                       new MenuEntry(one.title, () => show_panel(one.id))).ToList(),
                      }), .. plugin_menu()]),
    ];
+
+   /// <inheritdoc/>
+   public override IReadOnlyList<PagePart> parts
+   {
+      get
+      {
+         return file is null ? []
+            : [
+               .. groups.SelectMany(group => group.panels.Select(one => new PagePart(one.id, one.shown_title)
+               {
+                  group = group.title, tip = edits_text(one),
+               })),
+               .. plugin_tabs.panels.Select(one => new PagePart(one.id, one.title) { group = PLUGIN_TITLE }),
+            ];
+      }
+   }
+
+   /// <inheritdoc/>
+   public override IReadOnlyList<Node> front_remarks =>
+      project is null ? [] : new Node?[] { old_forms(project), status_line() }.OfType<Node>().ToList();
 
    /// <summary>The open battle, or null.</summary>
    internal BattleProject? project { get; private set; }
@@ -252,7 +273,7 @@ public sealed class BattlePage : TabbedPage
          entries = group.panels.Select(one => new ListEntry(one.id, one.shown_title)
          {
             detail = one.edited is Document own && own != group_document(group.id) ? file_text(own) : null,
-            tip = one.edited is Document edited ? $"Edits {Path.GetFileName(edited.path)}" : null,
+            tip = edits_text(one),
          }).ToList(),
       }).ToList();
 
@@ -273,6 +294,11 @@ public sealed class BattlePage : TabbedPage
       string text = problem is string wrong ? $"compile error: {wrong}" : COMPILES;
       return new Label(text.Length <= LONGEST_STATUS ? text : text[..LONGEST_STATUS] + "...",
                        problem is null ? TextStyle.Muted : TextStyle.Error) { key = "status", tip = text };
+   }
+
+   private static string? edits_text(BattlePanel panel)
+   {
+      return panel.edited is Document edited ? $"Edits {Path.GetFileName(edited.path)}" : null;
    }
 
    private Document? group_document(string group) => group switch

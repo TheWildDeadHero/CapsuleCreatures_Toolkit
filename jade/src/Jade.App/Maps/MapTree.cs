@@ -1,4 +1,5 @@
 using Jade.App.Controls;
+using Jade.App.Views;
 using Jade.Core.Compilers.Overworld;
 using Jade.Core.Editing;
 using Jade.Core.Json;
@@ -42,8 +43,12 @@ internal sealed partial class MapTree : UserControl
                                     () => _ = add_map(chosen_group(), subregion_of(tree.SelectedNode)));
       Button new_group = Build.button("New group...", "A map group, inside the group chosen in the list",
                                       () => _ = add_group(chosen_group()));
-      Content = Build.rows((Build.heading("Maps"), GridLength.Auto), (filter, GridLength.Auto),
-                           (tree, Build.share()), (Build.row(new_map, new_group), GridLength.Auto));
+      // A pane of its own has its title already, and its commands above the list.
+      Content = View.is_native
+         ? Build.rows((Build.row(new_map, new_group), GridLength.Auto), (filter, GridLength.Auto),
+                      (tree, Build.share()))
+         : Build.rows((Build.heading("Maps"), GridLength.Auto), (filter, GridLength.Auto),
+                      (tree, Build.share()), (Build.row(new_map, new_group), GridLength.Auto));
 
       filter.TextChanged += (_, _) => fill();
       tree.SelectionChanged += (_, _) => choose();

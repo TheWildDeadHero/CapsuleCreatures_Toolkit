@@ -1,4 +1,6 @@
 using Jade.App.Controls;
+using Jade.App.Native;
+using Jade.App.Views;
 using Jade.Core.Panels;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -44,6 +46,7 @@ internal sealed class ShownChildren
 internal sealed class ShownStack : Shown
 {
    private readonly Grid grid = new();
+   private readonly WrapRow? wrapping;
    private readonly FrameworkElement outer;
    private readonly ShownChildren inside = new();
    private readonly bool is_row;
@@ -54,7 +57,9 @@ internal sealed class ShownStack : Shown
       is_row = node is Row;
       grid.RowSpacing = Build.SPACING;
       grid.ColumnSpacing = Build.SPACING;
-      outer = is_row && !node.children.Any(child => child.weight > 0) ? sideways(grid) : grid;
+      wrapping = goes_on_in_lines(node) ? new WrapRow() : null;
+      outer = wrapping is not null ? wrapping
+         : is_row && !node.children.Any(child => child.weight > 0) ? sideways(grid) : grid;
    }
 
    /// <inheritdoc/>
@@ -64,7 +69,7 @@ internal sealed class ShownStack : Shown
    public override bool can_show(Node other)
    {
       // A row that scrolls has no free space to share, so it can't become one that does.
-      return base.can_show(other) &&
+      return base.can_show(other) && goes_on_in_lines(other) == wrapping is not null &&
              node.children.Any(child => child.weight > 0) == other.children.Any(child => child.weight > 0);
    }
 
@@ -77,6 +82,12 @@ internal sealed class ShownStack : Shown
       if (!is_new && before is not null && before.children.Select(c => c.weight).SequenceEqual(
                                               nodes.Select(c => c.weight)))
       {
+         return;
+      }
+
+      if (wrapping is not null)
+      {
+         wrapping.fill(controls.Select(control => control.element), nodes.Select(child => child.weight).ToList());
          return;
       }
 
@@ -105,6 +116,13 @@ internal sealed class ShownStack : Shown
 
          grid.Children.Add(child);
       }
+   }
+
+   /// <summary>Whether what doesn't fit beside each other goes on in the next line. In the system's own view every row
+   /// does that shares no space, so nothing has to be scrolled sideways.</summary>
+   private static bool goes_on_in_lines(Node node)
+   {
+      return node is Row row && (row.wraps || (View.is_native && row.children.All(child => child.weight <= 0)));
    }
 
    private static ScrollViewer sideways(Grid row)
@@ -271,6 +289,7 @@ internal sealed class ShownGroup : Shown
    private readonly TextBlock heading;
    private readonly Expander? expander;
    private readonly Grid? box;
+   private readonly FrameworkElement outer;
 
    /// <summary>Creates it.</summary>
    public ShownGroup(Group group)
@@ -294,10 +313,13 @@ internal sealed class ShownGroup : Shown
          box.RowDefinitions.Add(new RowDefinition { Height = Build.share() });
          box.Children.Add(heading);
       }
+
+      // The system's own view shows what belongs together on a card.
+      outer = expander ?? (View.is_native ? PaneCard.around(box!) : (FrameworkElement)box!);
    }
 
    /// <inheritdoc/>
-   public override FrameworkElement element => expander ?? (FrameworkElement)box!;
+   public override FrameworkElement element => outer;
 
    /// <inheritdoc/>
    public override bool can_show(Node other)

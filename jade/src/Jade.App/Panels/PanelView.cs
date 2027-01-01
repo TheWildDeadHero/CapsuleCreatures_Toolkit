@@ -1,3 +1,5 @@
+using Jade.App.Views;
+using Jade.Core.Pages.Native;
 using Jade.Core.Panels;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml.Controls;
@@ -45,6 +47,9 @@ internal sealed partial class PanelView : UserControl
 
    private void show(Node view)
    {
+      // The system's own view has a list's buttons with the list.
+      view = View.is_native ? PageArranger.attach_actions(view) : view;
+
       if (shown is not null && shown.can_show(view))
       {
          shown.update(view);

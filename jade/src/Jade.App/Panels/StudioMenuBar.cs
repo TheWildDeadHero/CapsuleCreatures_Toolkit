@@ -10,6 +10,9 @@ namespace Jade.App.Panels;
 /// <param name="read">Gives the menus as they are now.</param>
 internal sealed class StudioMenuBar(Func<IReadOnlyList<Menu>> read)
 {
+   /// <summary>The comma key, which the list of keys has no name for.</summary>
+   private const VirtualKey COMMA = (VirtualKey)188;
+
    private string? shown;
 
    /// <summary>The control.</summary>
@@ -101,9 +104,10 @@ internal sealed class StudioMenuBar(Func<IReadOnlyList<Menu>> read)
       string key = parts[^1];
       return new KeyboardAccelerator
       {
-         Key = key.Length == 1 && char.IsAsciiDigit(key[0])
-            ? VirtualKey.Number0 + (key[0] - '0')
-            : Enum.Parse<VirtualKey>(key),
+         Key = key == "," ? COMMA
+            : key.Length == 1 && char.IsAsciiDigit(key[0])
+               ? VirtualKey.Number0 + (key[0] - '0')
+               : Enum.Parse<VirtualKey>(key),
          Modifiers = parts[..^1].Aggregate(VirtualKeyModifiers.None, (found, part) => found | part switch
          {
             "Ctrl" => VirtualKeyModifiers.Control,

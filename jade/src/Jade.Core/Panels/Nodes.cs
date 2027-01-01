@@ -333,6 +333,66 @@ public sealed record CodeField(string text, Action<string> commit, Func<string, 
 
 // -- lists -------------------------------------------------------------------------------------------------------
 
+/// <summary>What a button does, where systems have an icon or a key for it.</summary>
+public enum ActionRole
+{
+   /// <summary>Something else: it shows its text.</summary>
+   None,
+
+   /// <summary>Adds an entry to a list.</summary>
+   Add,
+
+   /// <summary>Adds a copy of an entry.</summary>
+   Duplicate,
+
+   /// <summary>Gives an entry another name.</summary>
+   Rename,
+
+   /// <summary>Takes an entry away.</summary>
+   Remove,
+
+   /// <summary>Moves an entry towards the start.</summary>
+   Up,
+
+   /// <summary>Moves an entry towards the end.</summary>
+   Down,
+
+   /// <summary>Empties a value.</summary>
+   Clear,
+
+   /// <summary>Chooses a file or folder.</summary>
+   Browse,
+
+   /// <summary>Starts a playback.</summary>
+   Play,
+
+   /// <summary>Ends a playback.</summary>
+   Stop,
+
+   /// <summary>Goes to the first frame.</summary>
+   First,
+
+   /// <summary>Goes a frame back.</summary>
+   Previous,
+
+   /// <summary>Goes a frame on.</summary>
+   Next,
+
+   /// <summary>Writes the file.</summary>
+   Save,
+
+   /// <summary>Takes a change back.</summary>
+   Undo,
+
+   /// <summary>Makes it again.</summary>
+   Redo,
+}
+
+/// <summary>A button that changes the entries of the list it belongs to.</summary>
+/// <param name="role">What it does to them.</param>
+/// <param name="button">The button.</param>
+public sealed record ListAction(ActionRole role, Button button);
+
 /// <summary>An entry of a list or tree.</summary>
 /// <param name="id">Its name in the program, unique in the list.</param>
 /// <param name="text">What it shows.</param>
@@ -366,6 +426,10 @@ public sealed record ListEntry(string id, string text)
 /// <param name="select">Called with the id the user picks.</param>
 public sealed record EntryList(IReadOnlyList<ListEntry> entries, string? selected, Action<string> select) : Node
 {
+   /// <summary>The buttons shown with it, in its menu and on keys. Only the system's own view sets them; elsewhere they
+   /// stand below it.</summary>
+   public IReadOnlyList<ListAction> actions { get; init; } = [];
+
    /// <summary>Called on a double click or Enter.</summary>
    public Action<string>? activate { get; init; }
 
@@ -445,6 +509,10 @@ public sealed record TableCell(string text)
 /// <param name="rows">Its rows, each with a cell per column.</param>
 public sealed record Table(IReadOnlyList<TableColumn> columns, IReadOnlyList<IReadOnlyList<TableCell>> rows) : Node
 {
+   /// <summary>The buttons shown with it, in its menu and on keys. Only the system's own view sets them; elsewhere they
+   /// stand below it.</summary>
+   public IReadOnlyList<ListAction> actions { get; init; } = [];
+
    /// <summary>The picked row, or -1.</summary>
    public int selected_row { get; init; } = -1;
 

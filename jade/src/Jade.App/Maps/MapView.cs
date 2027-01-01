@@ -1,9 +1,13 @@
 using Jade.App.Controls;
+using Jade.App.Native;
 using Jade.App.Panels;
+using Jade.App.Views;
 using Jade.Core.Editing;
+using Jade.Core.Pages.Native;
 using Jade.Core.Panels;
 using Jade.Core.Worlds;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
@@ -18,6 +22,7 @@ internal sealed partial class MapView : UserControl
    private const double LIST_WIDTH = 220;
    private const double SIDE_WIDTH = 320;
    private const double OVERLAY_WIDTH = 160;
+   private const double PALETTE_WIDTH = 280;
    private const int NOTICES_SHOWN = 6;
 
    private static readonly (MapTool tool, string label, string tip)[] tool_buttons =
@@ -30,6 +35,7 @@ internal sealed partial class MapView : UserControl
       (MapTool.Pick, "Pick", "Take what a cell shows (a right click does this with every tool)"),
    ];
 
+   private readonly bool is_native = View.is_native;
    private readonly MapTree maps = new();
    private readonly MapCanvas canvas = new();
    private readonly MapSidePane side = new();
@@ -48,14 +54,14 @@ internal sealed partial class MapView : UserControl
    private AddedTool? options_of;
    private FormPanel? options_form;
    private MapSession? session;
+   private bool is_listening;
 
    /// <summary>Creates the page.</summary>
    public MapView()
    {
       foreach ((MapTool tool, string label, string tip) in tool_buttons)
       {
-         ToggleButton button = new() { Content = label };
-         ToolTipService.SetToolTip(button, tip);
+         ToggleButton button = make_tool(label, tip, Icons.of(tool));
          button.Click += (_, _) => choose_tool(tool);
          tools.Add(button);
       }
@@ -66,7 +72,8 @@ internal sealed partial class MapView : UserControl
                                          "layer, or what another part of the world shows");
       overlay.SelectionChanged += (_, _) => choose_overlay();
       zoom.SelectedIndex = MapCanvas.ZOOM_LEVELS.ToList().IndexOf(MapCanvas.DEFAULT_ZOOM);
-      Content = lay_out();
+      tool_bar = lay_out_tools();
+      Content = is_native ? lay_out_map() : lay_out();
 
       zoom.SelectionChanged += (_, _) => canvas.zoom = MapCanvas.ZOOM_LEVELS[zoom.SelectedIndex];
       canvas.zoomed += () => zoom.SelectedIndex = MapCanvas.ZOOM_LEVELS.ToList().IndexOf(canvas.zoom);
@@ -74,23 +81,114 @@ internal sealed partial class MapView : UserControl
       grid.Click += (_, _) => canvas.is_grid_shown = grid.IsChecked == true;
       fade.Click += (_, _) => session?.fade_front(fade.IsChecked == true);
       refresh();
+
+      // Off screen it lets go of the session, which may live longer, and catches up when it is back.
+      Loaded += (_, _) => listen();
+      Unloaded += (_, _) =>
+      {
+         // A control that only moved in the window is loaded again before it is unloaded.
+         if (!IsLoaded)
+         {
+            stop_listening();
+         }
+      };
    }
+
+   /// <summary>The tools, for the system's own view: it has them over the page, and the panes beside it.</summary>
+   public FrameworkElement tool_bar { get; }
+
+   /// <summary>The parts that stand beside the map in the system's own view.</summary>
+   public IReadOnlyList<(string id, string title, PaneDock dock, double width, FrameworkElement content)> parts =>
+   [
+      ("map/maps", "Maps", PaneDock.Start, LIST_WIDTH, maps),
+      ("map/layers", "Layers", PaneDock.End, PALETTE_WIDTH, side.settings_part),
+      ("map/metatiles", "Metatiles", PaneDock.End, PALETTE_WIDTH, side.palette_part),
+   ];
 
    /// <summary>Shows a map editor's state.</summary>
    public void open(MapSession shown)
    {
-      if (session is not null)
+      if (session == shown)
       {
+         return;
+      }
+
+      stop_listening();
+      session = shown;
+      show_additions(shown.additions);
+      session.fade_front(fade.IsChecked == true);
+      listen();
+   }
+
+   private void listen()
+   {
+      if (session is not null && !is_listening)
+      {
+         is_listening = true;
+         session.changed += refresh;
+         session.pick_changed += refresh_pick;
+         refresh();
+         refresh_pick();
+      }
+   }
+
+   private void stop_listening()
+   {
+      if (session is not null && is_listening)
+      {
+         is_listening = false;
          session.changed -= refresh;
          session.pick_changed -= refresh_pick;
       }
+   }
 
-      session = shown;
-      show_additions(shown.additions);
-      session.changed += refresh;
-      session.pick_changed += refresh_pick;
-      session.fade_front(fade.IsChecked == true);
-      refresh_pick();
+   /// <summary>A tool's button: in the system's own view with an icon, as in its command bars.</summary>
+   private ToggleButton make_tool(string label, string tip, string glyph)
+   {
+      ToggleButton button = is_native ? new ToggleButton { Content = Icons.labelled(glyph, label) }
+                                      : new ToggleButton { Content = label };
+
+      if (is_native)
+      {
+         Icons.make_plain_until_chosen(button);
+         AutomationProperties.SetName(button, label);
+      }
+
+      ToolTipService.SetToolTip(button, tip);
+      return button;
+   }
+
+   /// <summary>The tools, how the map is shown, and the settings of the tool in use.</summary>
+   private StackPanel lay_out_tools()
+   {
+      if (!is_native)
+      {
+         return new StackPanel();
+      }
+
+      WrapRow rows = new();
+      StackPanel view_row = Build.row(grid, fade, new TextBlock
+      {
+         Text = "Overlay:", VerticalAlignment = VerticalAlignment.Center,
+      }, overlay, zoom);
+      fill_tools();
+      rows.fill([tool_row, view_row], [0, 0]);
+      return Build.column(rows, tool_options);
+   }
+
+   private void fill_tools()
+   {
+      foreach (ToggleButton button in tools)
+      {
+         tool_row.Children.Add(button);
+      }
+   }
+
+   /// <summary>The map alone, with what is told of it below.</summary>
+   private Grid lay_out_map()
+   {
+      return Build.rows((canvas, Build.share()), (cell_info, GridLength.Auto), (summary, GridLength.Auto),
+                        (problem, GridLength.Auto), (notices, GridLength.Auto));
    }
 
    private Grid lay_out()
@@ -104,11 +202,7 @@ internal sealed partial class MapView : UserControl
          Text = "Overlay:", VerticalAlignment = VerticalAlignment.Center,
       }, overlay, zoom);
 
-      foreach (ToggleButton button in tools)
-      {
-         tool_row.Children.Add(button);
-      }
-
+      fill_tools();
       Grid middle = Build.rows((Build.sideways(tool_row), GridLength.Auto), (tool_options, GridLength.Auto),
                                (Build.sideways(view_row), GridLength.Auto),
                                (canvas, Build.share()),
@@ -142,8 +236,8 @@ internal sealed partial class MapView : UserControl
 
       foreach (AddedTool tool in additions.tools)
       {
-         ToggleButton button = new() { Content = tool.label, Tag = tool };
-         ToolTipService.SetToolTip(button, tool.tip);
+         ToggleButton button = make_tool(tool.label, tool.tip, Icons.ADDED_TOOL);
+         button.Tag = tool;
          button.Click += (_, _) =>
          {
             session?.select_tool(tool);

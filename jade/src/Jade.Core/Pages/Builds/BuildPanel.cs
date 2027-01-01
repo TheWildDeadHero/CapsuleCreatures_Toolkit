@@ -424,7 +424,8 @@ internal sealed class BuildPanel(UserSettings settings, Func<Document?> project,
 
    // -- the log ---------------------------------------------------------------------------------------------------
 
-   private void show_log(bool on)
+   /// <summary>Shows or hides the log.</summary>
+   public void show_log(bool on)
    {
       is_shown = on;
       refresh();

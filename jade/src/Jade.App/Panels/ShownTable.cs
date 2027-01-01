@@ -1,4 +1,6 @@
 using Jade.App.Controls;
+using Jade.App.Native;
+using Jade.App.Views;
 using Jade.Core.Panels;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -19,12 +21,15 @@ internal sealed class ShownTable : Shown
    private readonly Grid heading = new() { ColumnSpacing = Build.SPACING, Padding = new Thickness(Build.MARGIN, 0, 0, 0) };
    private readonly ListView rows = new() { SelectionMode = ListViewSelectionMode.Single };
    private readonly Grid grid;
+   private readonly ActionBar? actions;
    private double[] widths = [];
 
    /// <summary>Creates it.</summary>
    public ShownTable()
    {
-      grid = Build.rows((heading, GridLength.Auto), (rows, Build.share()));
+      actions = View.is_native ? new ActionBar(rows) : null;
+      grid = actions is null ? Build.rows((heading, GridLength.Auto), (rows, Build.share()))
+         : Build.rows((actions, GridLength.Auto), (heading, GridLength.Auto), (rows, Build.share()));
       ScrollViewer.SetHorizontalScrollMode(rows, ScrollMode.Auto);
       ScrollViewer.SetHorizontalScrollBarVisibility(rows, ScrollBarVisibility.Auto);
       rows.ContextRequested += open_menu;
@@ -55,9 +60,13 @@ internal sealed class ShownTable : Shown
    public bool is_editable => table.commit is not null && table.enabled;
 
    /// <inheritdoc/>
+   protected override double extra_height => actions is not null && table.actions.Count > 0 ? ActionBar.HEIGHT : 0;
+
+   /// <inheritdoc/>
    protected override void show(Node? before)
    {
       Table? old = before as Table;
+      actions?.show(table.actions, table.enabled);
       double[] wanted = table.columns.Select((column, i) => column.width ?? width_for(column.title, i)).ToArray();
 
       if (old is null || !old.columns.Select(c => (c.title, c.kind)).SequenceEqual(
@@ -121,12 +130,23 @@ internal sealed class ShownTable : Shown
          row = at as TableRow ?? (at as ListViewItem)?.Content as TableRow;
       }
 
-      if (table.menu?.Invoke(row?.index ?? -1) is { Count: > 0 } entries)
+      bool has_actions = table.actions.Count > 0;
+
+      if (!has_actions && table.menu is null)
       {
-         bool has_point = e.TryGetPosition(rows, out Windows.Foundation.Point point);
-         Looks.menu(entries).ShowAt(rows, has_point ? point : default);
-         e.Handled = true;
+         return;
       }
+
+      // The table's actions work on the picked row, so the one under the pointer is picked first.
+      if (has_actions && row is not null && row.index != table.selected_row)
+      {
+         table.select?.Invoke(row.index, 0);
+      }
+
+      bool has_point = e.TryGetPosition(rows, out Windows.Foundation.Point point);
+      int index = row?.index ?? -1;
+      e.Handled = true;
+      Menus.show(rows, has_point ? point : null, has_actions, () => table.menu?.Invoke(index) ?? [], actions);
    }
 }
 
