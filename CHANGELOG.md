@@ -75,6 +75,12 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
   map kind follows into maps' own fade rules. Command line: `regions
   label`, `regions advanced [--duplicate-display-names on|off]`, `regions
   map-set|map-clear`.
+- **ProjectAgate** (`agate/`): a version of the Studio for older Windows
+  (tested on XP, 7 and 10) and ReactOS, in C# with plain Win32 controls,
+  as one small program that needs no .NET. It is built on ProjectJade's
+  core and has the same pages (World, Assets, Scripts, Battle, Project and
+  Audio), so it saves the same files; `agate/README.md` lists what
+  differs. In the source only.
 - **ProjectJade has every page of the Studio** (`jade/`): World (Regions
   included), Assets, Scripts, Battle, Project and Audio, with new games,
   builds, samples, upgrades and plugins, as a native Windows program.

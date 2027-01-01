@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+   <!-- Draws the editor's views into memory. Runs on any system, so it is tested without Windows. -->
+   <PropertyGroup>
+      <TargetFramework>net10.0</TargetFramework>
+      <RootNamespace>Agate.Painting</RootNamespace>
+      <IsAotCompatible>true</IsAotCompatible>
+   </PropertyGroup>
+   <ItemGroup>
+      <ProjectReference Include="../../../jade/src/Jade.Core/Jade.Core.csproj"/>
+   </ItemGroup>
+</Project>

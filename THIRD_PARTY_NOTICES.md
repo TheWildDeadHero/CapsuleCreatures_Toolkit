@@ -18,6 +18,8 @@ the toolchains from their vendors' own package repositories.
 | Qt 6 (Widgets, Multimedia, D-Bus) and KDE Frameworks 6 | ProjectLapis' user interface; linked as the system's shared libraries, not shipped | LGPL (each library under its own version) | https://www.qt.io, https://api.kde.org |
 | GTK 4, libadwaita, GtkSourceView 5, GStreamer | ProjectCarnelian's user interface and sound; linked as the system's shared libraries, not shipped | LGPL-2.1 or later | https://www.gtk.org, https://gstreamer.freedesktop.org |
 | Rust crates: cxx, cxx-qt, flate2, image, indexmap, unicode-normalization, unicode_names2, gtk4-rs, libadwaita, sourceview5, gstreamer-rs, and what these use | built into ProjectLapis and ProjectCarnelian from crates.io, at the versions in their `Cargo.lock` | MIT, Apache-2.0, Zlib, BSD or Unicode licences (each crate names its own) | https://crates.io |
+| YY-Thunks 1.2.3 | system functions older Windows lacks; from NuGet, linked into ProjectAgate (`agate/`) | MIT | https://github.com/Chuyu-Team/YY-Thunks |
+| VC-LTL 5.3.1 | the C runtime on older Windows; from NuGet, linked into ProjectAgate | EPL-2.0 | https://github.com/Chuyu-Team/VC-LTL5 |
 
 The GBA toolchain the installers set up is devkitPro's: games built with it are
 based in part on the work of devkitPro (https://devkitpro.org).
