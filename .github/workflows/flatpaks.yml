@@ -58,7 +58,7 @@ jobs:
          - name: Flatpak, and the SDK of this processor type
            run: |
               sudo apt-get update
-              sudo apt-get install -y --no-install-recommends flatpak flatpak-builder appstream
+              sudo apt-get install -y --no-install-recommends flatpak flatpak-builder appstream elfutils
               flatpak remote-add --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo
               flatpak install --user --noninteractive --no-related flathub \
                  ${{ matrix.sdk }} org.freedesktop.Sdk.Extension.rust-stable//26.08

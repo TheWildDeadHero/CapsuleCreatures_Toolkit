@@ -8,8 +8,8 @@ python3 packaging/build_flatpak.py lapis --arch all
 python3 packaging/build_flatpak.py carnelian --arch all
 ```
 
-It needs Python 3.11, `flatpak`, `flatpak-builder`, the engine beside the toolkit (or its folder in `CAPSULE_ENGINE`)
-and the SDKs, whose names it prints when they are missing. `build/flatpak/EDITOR/` then holds
+It needs Python 3.11, `flatpak`, `flatpak-builder`, `elfutils`, the engine beside the toolkit (or its folder in
+`CAPSULE_ENGINE`) and the SDKs, whose names it prints when they are missing. `build/flatpak/EDITOR/` then holds
 `ProjectLapis-<arch>.flatpak` or `ProjectCarnelian-<arch>.flatpak` to hand out, and `repo/`, a repository with every
 processor type under one ID. The engine's `docs/FLATPAK.md` tells what each is for, how another processor type than
 the computer's own is built, and how to publish; games are packed with `tools/flatpak_game.py` there.
