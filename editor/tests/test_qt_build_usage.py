@@ -2,8 +2,9 @@
 """!D-36 package 3 step 3C: the project settings window's Build usage panel (ui/editors/build_usage.py), offscreen,
 on the sample build folder and project of test_exclusion.py: the folder found beside the game, the tables (bytes,
 the boxes offered where the build suggests), the last check's findings, "Exclude all suggested" and Save (the manifest
-written and named in the project). A shot of the window goes to $CAPSULE_SHOTS when it is set. Skipped when PySide6
-is missing or the engine has no exclusion manifest."""
+written and named in the project); engine D-53: the effect items' filter (name, kind, state), sorting and core
+marks. A shot of the window goes to $CAPSULE_SHOTS when it is set. Skipped when PySide6 is missing or the engine has
+no exclusion manifest."""
 from __future__ import annotations
 
 import os
@@ -12,6 +13,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # test_exclusion, a sibling
@@ -24,6 +26,7 @@ except ImportError:   # the headless toolkit (core only)
 
 from capsule_studio.core import exclusion, gba_memory  # noqa: E402
 from qt_test_case import QtTestCase  # noqa: E402
+from capsule_studio.ui.editors import build_usage  # noqa: E402
 import test_exclusion as sample_build  # noqa: E402   (a module, so its tests are not collected here again)
 
 ## Where the screenshots go when CAPSULE_SHOTS names a folder.
@@ -108,8 +111,10 @@ class BuildUsagePanelTests(QtTestCase):
          self.assertNotIn("RecruitRate", effect["effect_ops"])
          items = [panel.effects.item(r, 0).text() for r in range(panel.effects.rowCount())]
          recruit = items.index("RecruitRate")
-         self.assertEqual(panel.effects.item(recruit, 2).text(), "1")
-         self.assertFalse(panel.effects.item(recruit, 3).flags() & QtCore.Qt.ItemFlag.ItemIsEnabled)
+         self.assertEqual(panel.effects.item(recruit, build_usage.EFFECT_USES).text(), "1")
+         self.assertFalse(panel.effects.item(recruit, build_usage.EFFECT_EXCLUDED).flags() &
+                          QtCore.Qt.ItemFlag.ItemIsEnabled)
+         self.check_effect_filter(panel)
       self.assertTrue(panel.save())
       self.assertEqual(w.document.data[exclusion.EXCLUDE_KEY], exclusion.DEFAULT_MANIFEST)
       saved = exclusion.read_manifest(w.document)
@@ -126,6 +131,38 @@ class BuildUsagePanelTests(QtTestCase):
          w.grab().save(str(Path(folder) / f"build_usage_{sample_build.GAME}.png"))
       w.document.save()   # the project now names the manifest; saved, so closing asks nothing
       w.close()
+
+
+   def check_effect_filter(self, panel: Any) -> None:
+      """!D-53: the effect items' filter hides rows (the ticks stay), sorting keeps each row's item, core ops are
+      marked.
+      @param panel  the Build usage panel, after Exclude all suggested
+      @return None
+      """
+      total = panel.effects.rowCount()
+      before = panel.chosen_effect()
+      panel.effect_find.setText("recruit")
+      shown = [r for r in range(total) if not panel.effects.isRowHidden(r)]
+      self.assertTrue(shown)
+      self.assertTrue(all("recruit" in panel.effects.item(r, 0).text().lower() for r in shown))
+      self.assertEqual(panel.effect_count.text(), f"{len(shown)} of {total}")
+      panel.effect_find.setText("")
+      panel.effect_kind.setCurrentText("hook")
+      self.assertTrue(all(panel.effects.item(r, build_usage.EFFECT_KIND).text() == "hook"
+                          for r in range(total) if not panel.effects.isRowHidden(r)))
+      panel.effect_kind.setCurrentText(build_usage.ANY_KIND)
+      panel.effect_state.setCurrentIndex(panel.effect_state.findData("used"))
+      used = [panel.effects.item(r, 0).text() for r in range(total) if not panel.effects.isRowHidden(r)]
+      self.assertEqual(sorted(used), sorted(["RecruitRate", "Push8", "map_kind", "hp", "recruited"]))
+      panel.effect_state.setCurrentIndex(0)
+      self.assertEqual(panel.filter_effects(), total)
+      # sorted by the uses, most first: the rows keep their items, so the choice is the same
+      panel.effects.sortItems(build_usage.EFFECT_USES, QtCore.Qt.SortOrder.DescendingOrder)
+      self.assertEqual(panel.effects.item(0, 0).text(), "hp")
+      self.assertEqual(panel.chosen_effect(), before)
+      cores = {panel.effects.item(r, 0).text() for r in range(total)
+               if panel.effects.item(r, build_usage.EFFECT_CORE).text()}
+      self.assertEqual(cores, set(exclusion.core_effect_ops()))
 
 
 if __name__ == "__main__":

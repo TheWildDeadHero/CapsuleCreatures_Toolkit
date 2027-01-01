@@ -147,7 +147,12 @@ open**. The copy holds:
   it, so nothing in the copy reads the engine's files;
 - the same name rules as **New game...**: `"name"` keeps letters, digits and
   `_` (the folder's name when you give none), the ROM header's title is the
-  name in capitals and its game code `CNEW`.
+  name in capitals and its game code `CNEW`;
+- the sample's exclusion manifest (`reference/exclude.json`, **Project >
+  Build usage**) without its effect item lists: the Starter Battle leaves
+  out the effect ops, reads and hooks its logic does not use, and your
+  copy's logic may use any of them (the next build's suggestion offers the
+  unused ones again).
 
 The Studio refuses a folder that has files, or one inside the engine or
 the Studio's own folder. Build the copy like any game, with the **Build**
@@ -299,11 +304,16 @@ game's own words, so a Starter game says Rivals and Talents.
 The project settings: **Build settings** (the engine settings compiled
 into this game: VRAM upload queue sizes, ROM wait states, the screen arena),
 **GBA memory** (a build folder's memory report, from a GBA build),
-**Build usage** (which engine modules, script ops and excludable effect
-items, the battle logic's ops, reads and hooks, the game uses, the bytes
-each module takes on the GBA, and the game's exclusion manifest: tick what
-the build says the game can leave out, then **Save**; the next build checks
-it and does not compile what it excludes), **Code page** (which 8-bit
+**Build usage** (which engine modules, script ops and effect items, the
+battle logic's ops, reads and hooks, the game uses, the bytes each module
+takes on the GBA, and the game's exclusion manifest: tick what the build
+says the game can leave out, then **Save**; the next build checks it and
+does not compile what it excludes; every one of the effect VM's some 200
+ops, reads and hooks can be left out, so the effect items table has a
+filter by name, kind and state, sorts by any column, and marks the core
+ops nearly every effect program needs; `capsule-studio exclude PROJECT
+--find TEXT --kind op|read|hook --state used|unused|excluded|suggested`
+lists the same), **Code page** (which 8-bit
 code each character of the game's language gets) and **Field frame** (the
 order of the overworld's frame: the engine's stages, the game's own hooks,
 and choices; a game without its own profile sees the engine's default and
