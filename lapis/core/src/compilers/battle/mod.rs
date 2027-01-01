@@ -1,0 +1,40 @@
+//! The battle compiler: a battle file with its structure, ruleset, effects and texts becomes the tables of a game.
+
+pub mod ai;
+pub mod call;
+pub mod call_preview;
+pub mod chart;
+pub mod combine;
+pub mod common;
+pub mod compiling;
+pub mod conditions;
+pub mod content;
+pub mod context;
+pub mod delayed;
+pub mod field;
+pub mod growth;
+pub mod inventory;
+pub mod layout;
+pub mod limits;
+pub mod logic;
+pub mod manifest;
+pub mod nursery;
+pub mod pipelines;
+pub mod point_runs;
+pub mod presenters;
+pub mod progression;
+pub mod record_transfer;
+pub mod records;
+pub mod recruit;
+pub mod resources;
+pub mod rules;
+pub mod save_layout;
+pub mod stats;
+pub mod storage;
+pub mod templates;
+pub mod texts;
+pub mod transfer;
+pub mod turn;
+pub mod unowned_items;
+
+pub use compiling::{CompileOptions, CompiledBattle, compile_battle};

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=CapsuleCreatures Studio
+GenericName=Game Editor
+Comment=Edit CapsuleCreatures games
+Exec=projectlapis %f
+Icon=applications-development
+Categories=Qt;KDE;Development;
+MimeType=application/json;
