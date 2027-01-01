@@ -1,0 +1,29 @@
+{
+   "schema": "capsule.target_limits/1",
+   "x-note": "Every limit a target package may set. A package that leaves one out gets the default, which is the strictest value in use (today the GBA's). See README.md, Limits.",
+   "limits": {
+      "max_stats": {"type": "number", "merge": "min", "default": 10, "text": "stats of a creature"},
+      "max_record_bytes": {"type": "number", "merge": "min", "default": 100, "text": "bytes of a creature's record"},
+      "max_party_size": {"type": "number", "merge": "min", "default": 6, "text": "members of a party"},
+      "max_battler_resources": {"type": "number", "merge": "min", "default": 4, "text": "resources of a battler, hit points included"},
+      "max_move_resources": {"type": "number", "merge": "min", "default": 2, "text": "resources a move costs"},
+      "max_passive_slots": {"type": "number", "merge": "min", "default": 4, "text": "passive slots of a species"},
+      "max_pockets": {"type": "number", "merge": "min", "default": 8, "text": "pockets of the bag"},
+      "max_bag_slots": {"type": "number", "merge": "min", "default": 256, "text": "slots of the bag"},
+      "max_save_bytes": {"type": "number", "merge": "min", "default": 65536, "text": "bytes of a save"},
+      "max_boxes": {"type": "number", "merge": "min", "default": 16, "text": "storage boxes"},
+      "max_box_slots": {"type": "number", "merge": "min", "default": 512, "text": "slots of all storage boxes"},
+      "max_storage_bytes": {"type": "number", "merge": "min", "default": 36864, "text": "bytes of the storage boxes"},
+      "max_combine_inputs": {"type": "number", "merge": "min", "default": 4, "text": "creatures one combination takes"},
+      "max_nursery_slots": {"type": "number", "merge": "min", "default": 4, "text": "slots of a nursery"},
+      "max_nurseries": {"type": "number", "merge": "min", "default": 4, "text": "nurseries"},
+      "max_call_lists": {"type": "number", "merge": "min", "default": 4, "text": "contact lists"},
+      "max_call_methods": {"type": "number", "merge": "min", "default": 16, "text": "contact methods"},
+      "max_contacts": {"type": "number", "merge": "min", "default": 128, "text": "contacts"},
+      "canvas_min": {"type": "size", "merge": "min", "default": [240, 160], "text": "pixels always visible, width and height"},
+      "buttons": {"type": "set", "merge": "common", "default": ["a", "b", "l", "r", "start", "select", "dpad"], "text": "buttons a game may use"},
+      "link_port": {"type": "flag", "merge": "all", "default": false, "text": "a link cable port"},
+      "network": {"type": "flag", "merge": "all", "default": false, "text": "a network connection"},
+      "clock": {"type": "flag", "merge": "all", "default": false, "text": "a clock that keeps running while the game is off"}
+   }
+}

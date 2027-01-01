@@ -33,7 +33,7 @@ WARN_AS_ERROR          = FAIL_ON_WARNINGS
 WARN_FORMAT            = "$file:$line: $text"
 
 # Sources. Tests and the engine submodule are not part of the reference.
-INPUT                  = editor toolkit README.md
+INPUT                  = editor toolkit peridot README.md
 FILE_PATTERNS          = *.py *.md
 RECURSIVE              = YES
 EXCLUDE                = editor/tests .venv engine wheels
