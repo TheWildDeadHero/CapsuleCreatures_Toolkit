@@ -53,10 +53,16 @@ public sealed class MapSession
    /// <summary>Whether the last edit changed the world file, which Undo then takes back first.</summary>
    private bool world_edited_last;
 
+   /// <summary>What <see cref="notices"/> were read for.</summary>
+   private string? checked_key;
+
    /// <summary>Starts editing a world, on its first map.</summary>
-   public MapSession(World world)
+   /// <param name="world">The world.</param>
+   /// <param name="additions">What the other parts of the world add to the map, or null.</param>
+   public MapSession(World world, MapAdditions? additions = null)
    {
       this.world = world;
+      this.additions = additions ?? new MapAdditions();
       select_map(first_map());
    }
 
@@ -68,6 +74,18 @@ public sealed class MapSession
 
    /// <summary>Raised with a line for the status bar.</summary>
    public event Action<string>? status;
+
+   /// <summary>What the other parts of the world add to the map.</summary>
+   public MapAdditions additions { get; }
+
+   /// <summary>The added tool in use, or null for one of the editor's own.</summary>
+   public AddedTool? added_tool { get; private set; }
+
+   /// <summary>The overlay drawn over painted cells, or null for the attributes.</summary>
+   public AddedOverlay? overlay { get; private set; }
+
+   /// <summary>What the checks of the added parts say about the open map.</summary>
+   public IReadOnlyList<MapNotice> notices { get; private set; } = [];
 
    /// <summary>The world.</summary>
    public World world { get; }
@@ -149,8 +167,39 @@ public sealed class MapSession
    /// <summary>Chooses a tool.</summary>
    public void select_tool(MapTool chosen)
    {
-      tool = chosen;
+      (tool, added_tool) = (chosen, null);
       pick_changed?.Invoke();
+   }
+
+   /// <summary>Chooses an added tool.</summary>
+   public void select_tool(AddedTool chosen)
+   {
+      added_tool = chosen;
+      pick_changed?.Invoke();
+   }
+
+   /// <summary>Chooses what is drawn over painted cells; null: the attributes.</summary>
+   public void select_overlay(AddedOverlay? chosen)
+   {
+      overlay = chosen;
+      changed?.Invoke();
+   }
+
+   /// <summary>How the tool in use collects cells.</summary>
+   /// <param name="shift">Whether Shift is held: an added line tool then takes a rectangle.</param>
+   public StrokeShape stroke_shape(bool shift)
+   {
+      return added_tool?.shape switch
+      {
+         StrokeShape.Line when shift => StrokeShape.Rectangle,
+         StrokeShape shape => shape,
+         null => tool switch
+         {
+            MapTool.Rectangle => StrokeShape.Rectangle,
+            MapTool.Fill or MapTool.Pick => StrokeShape.Click,
+            _ => StrokeShape.Line,
+         },
+      };
    }
 
    /// <summary>Chooses the layer painted on: a tile layer's index, or null for the attribute layer.</summary>
@@ -241,6 +290,9 @@ public sealed class MapSession
       }
    }
 
+   /// <summary>Makes Undo act on the world: a change to it was made outside the session.</summary>
+   public void undo_world_first() => world_edited_last = true;
+
    /// <summary>Takes the last change back.</summary>
    public void undo()
    {
@@ -292,6 +344,8 @@ public sealed class MapSession
          (names, palette, compiled, error) = ([], [], null, null);
       }
 
+      check();
+
       changed?.Invoke();
    }
 
@@ -327,12 +381,12 @@ public sealed class MapSession
    // -- tools -----------------------------------------------------------------------------------------------------
 
    /// <summary>The stamp the current tool puts down on the current layer, or null.</summary>
-   public Stamp? active_stamp => layer is not null && stamp_tools.Contains(tool) ? stamp : null;
+   public Stamp? active_stamp => added_tool is null && layer is not null && stamp_tools.Contains(tool) ? stamp : null;
 
    /// <summary>The cells a stroke covers: with Paint, each cell gets the whole stamp.</summary>
    public List<Cell> footprint(IEnumerable<Cell> stroke)
    {
-      return tool == MapTool.Paint && active_stamp is { is_single: false } several
+      return added_tool is null && tool == MapTool.Paint && active_stamp is { is_single: false } several
          ? stroke.SelectMany(several.cells_at).Distinct().ToList()
          : stroke.ToList();
    }
@@ -342,6 +396,12 @@ public sealed class MapSession
    {
       if (document is not Document target || cells.Count == 0)
       {
+         return;
+      }
+
+      if (added_tool is not null)
+      {
+         added_tool.apply(this, cells);
          return;
       }
 
@@ -632,11 +692,16 @@ public sealed class MapSession
    // -- the world's maps ------------------------------------------------------------------------------------------
 
    /// <summary>Adds a blank map and shows it.</summary>
-   public void add_map(string name, IReadOnlyList<string> tilesets, IReadOnlyList<string> group)
+   /// <param name="name">Its name.</param>
+   /// <param name="tilesets">The tilesets it draws from.</param>
+   /// <param name="group">The map group it goes into; empty: none.</param>
+   /// <param name="subregion">The subregion of the worlds tree it goes into, or null for the start map's.</param>
+   public void add_map(string name, IReadOnlyList<string> tilesets, IReadOnlyList<string> group,
+                       string? subregion = null)
    {
       try
       {
-         world.add_map(name, tilesets, group);
+         world.add_map(name, tilesets, group, subregion);
       }
       catch (DocumentError e)
       {
@@ -648,7 +713,7 @@ public sealed class MapSession
       world_edited_last = true;
    }
 
-   /// <summary>Changes the world's map groups, as one undo step.</summary>
+   /// <summary>Changes where maps are in the world's groups or worlds tree, as one undo step.</summary>
    public void edit_groups(string label, Action<JsonObject> change)
    {
       run(label, world.file, () => change(world.file.data));
@@ -683,7 +748,8 @@ public sealed class MapSession
       return $"{cell.x}, {cell.y}: {(shown.Count > 0 ? string.Join(", ", shown) : "no metatiles")}  |  " +
              $"{MapDictionary.behavior_name(data, found, world.behavior_names)}, " +
              $"collision {value(AttributeField.Collision)}, elevation {value(AttributeField.Elevation)}" +
-             encounters + env;
+             encounters + env + string.Concat(additions.hover_texts.Select(text => text(this, cell))
+                                                       .OfType<string>().Select(text => $"  |  {text}"));
    }
 
    /// <summary>The map's size and what it uses of the GBA's limits.</summary>
@@ -732,6 +798,39 @@ public sealed class MapSession
 
    /// <summary>The first map whose file can be read, or null.</summary>
    private string? first_map() => world.map_names.FirstOrDefault(name => world.map_problem(name) is null);
+
+   /// <summary>Edits the open map as one undo step; a refusal goes to the status line.</summary>
+   public void edit(string label, Action<JsonObject> change) => edit_map(label, change);
+
+   /// <summary>Says something in the status line.</summary>
+   public void tell(string message) => status?.Invoke(message);
+
+   /// <summary>The notices as lines, the first few of them.</summary>
+   public string notice_text(int most)
+   {
+      IEnumerable<string> lines = notices.Take(most).Select(n => $"{n.level}: {n.message}");
+      return string.Join('\n', notices.Count > most ? lines.Append($"... and {notices.Count - most} more") : lines);
+   }
+
+   /// <summary>Checks the map again: a check has another answer than before.</summary>
+   internal void check_again()
+   {
+      checked_key = null;
+      check();
+      changed?.Invoke();
+   }
+
+   private void check()
+   {
+      string key = $"{map_name}|{string.Join('|', world.open_documents.Select(d => $"{d.path}:{d.revision}"))}";
+
+      if (key != checked_key)
+      {
+         checked_key = key;
+         notices = map_name is null ? [] : additions.checks.SelectMany(c => c(world, map_name)).Where(
+            notice => notice.map is null || notice.map == map_name).ToList();
+      }
+   }
 
    private void edit_map(string label, Action<JsonObject> change)
    {

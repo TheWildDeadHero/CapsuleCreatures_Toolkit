@@ -3,14 +3,38 @@ using Jade.Core.Json;
 
 namespace Jade.Core.Worlds;
 
-/// <summary>A node of the world's map tree: a map, or a group with its content.</summary>
-/// <param name="name">The map's or group's name.</param>
-/// <param name="path">A group's path from the top, or null for a map.</param>
-/// <param name="children">A group's subgroups and maps.</param>
-public sealed record MapNode(string name, IReadOnlyList<string>? path, IReadOnlyList<MapNode> children)
+/// <summary>A node of the world's map tree: a map, a group, or a level of the worlds tree, with its content.</summary>
+/// <param name="name">The map's, group's or level's name.</param>
+/// <param name="path">A group's path from the top, or null for a map or a level.</param>
+/// <param name="children">What is in it; nothing for a map.</param>
+/// <param name="level">A level's kind (<see cref="WorldRegions.kinds"/>), or null for a map or group.</param>
+public sealed record MapNode(string name, IReadOnlyList<string>? path, IReadOnlyList<MapNode> children,
+                             string? level = null)
 {
    /// <summary>Whether the node is a group.</summary>
    public bool is_group => path is not null;
+
+   /// <summary>Whether the node is a map.</summary>
+   public bool is_map => path is null && level is null;
+
+   /// <summary>What a list shows for the node.</summary>
+   public string title => level is null ? name : $"{name} ({level})";
+
+   /// <summary>The node of a map.</summary>
+   public static MapNode of_map(string name) => new(name, null, []);
+}
+
+/// <summary>Where something is dropped on an entry of the tree of maps.</summary>
+public enum DropPlace
+{
+   /// <summary>Before it.</summary>
+   Before,
+
+   /// <summary>Into it.</summary>
+   Into,
+
+   /// <summary>After it.</summary>
+   After,
 }
 
 /// <summary>
@@ -22,14 +46,15 @@ public static class MapGroups
    /// <summary>Deepest nesting the compiler takes.</summary>
    public const int MAX_DEPTH = 8;
 
-   private const string TOP_KEY = "map_groups";
+   /// <summary>The world's key of the groups at the top.</summary>
+   public const string KEY = "map_groups";
 
    /// <summary>The world's maps as a tree.</summary>
    public static List<MapNode> tree(JsonObject world, IReadOnlyList<string> map_names)
    {
       HashSet<string> listed = [];
-      List<MapNode> nodes = nodes_of(world.array(TOP_KEY), [], map_names, listed);
-      nodes.AddRange(map_names.Where(name => !listed.Contains(name)).Select(map_node));
+      List<MapNode> nodes = nodes_of(world.array(KEY), [], map_names, listed);
+      nodes.AddRange(map_names.Where(name => !listed.Contains(name)).Select(MapNode.of_map));
       return nodes;
    }
 
@@ -76,14 +101,18 @@ public static class MapGroups
          find(world, parent_of(path)).array_or_new("maps").AddRange(group.array("maps") ?? []);
       }
 
-      if (world.array(TOP_KEY) is { Count: 0 })
+      if (world.array(KEY) is { Count: 0 })
       {
-         world.Remove(TOP_KEY);
+         world.Remove(KEY);
       }
    }
 
-   /// <summary>Puts a map at the end of a group, or takes it out of every group (an empty path).</summary>
-   public static void move_map(JsonObject world, string map_name, IReadOnlyList<string> path)
+   /// <summary>Puts a map into a group, or takes it out of every group (an empty path).</summary>
+   /// <param name="world">The world.</param>
+   /// <param name="map_name">The map.</param>
+   /// <param name="path">The group.</param>
+   /// <param name="position">Its place among the group's maps, or null for the end.</param>
+   public static void move_map(JsonObject world, string map_name, IReadOnlyList<string> path, int? position = null)
    {
       if (world.child("maps")?.ContainsKey(map_name) != true)
       {
@@ -91,11 +120,134 @@ public static class MapGroups
       }
 
       JsonObject? target = path.Count > 0 ? find(world, path) : null;
-      drop_map(world.array(TOP_KEY), map_name);
-      target?.array_or_new("maps").Add(map_name);
+      drop_map(world.array(KEY), map_name);
+
+      if (target?.array_or_new("maps") is JsonArray maps)
+      {
+         maps.Insert(Math.Clamp(position ?? maps.Count, 0, maps.Count), map_name);
+      }
    }
 
-   private static MapNode map_node(string name) => new(name, null, []);
+   /// <summary>Puts a group into another, or at the top level (an empty path).</summary>
+   /// <param name="world">The world.</param>
+   /// <param name="path">The group.</param>
+   /// <param name="parent">Where it goes.</param>
+   /// <param name="position">Its place among the groups there, or null for the end.</param>
+   public static void move_group(JsonObject world, IReadOnlyList<string> path, IReadOnlyList<string> parent,
+                                 int? position = null)
+   {
+      if (parent.Take(path.Count).SequenceEqual(path))
+      {
+         throw new DocumentError("a group cannot go inside itself");
+      }
+
+      JsonObject group = find(world, path);
+
+      if (parent.Count + depth(group) > MAX_DEPTH)
+      {
+         throw new DocumentError($"groups nest at most {MAX_DEPTH} deep");
+      }
+
+      JsonArray siblings = subgroups(world, parent);
+      check_name(group.text("name") ?? "", siblings.objects().Where(other => other != group));
+      JsonArray old = subgroups(world, parent_of(path));
+      int was = old.IndexOf(group);
+      old.RemoveAt(was);
+      int wanted = position ?? siblings.Count;
+
+      // Taken out from before its new place, that moved one down.
+      if (ReferenceEquals(old, siblings) && wanted > was && position is not null)
+      {
+         wanted--;
+      }
+
+      siblings.Insert(Math.Clamp(wanted, 0, siblings.Count), group);
+   }
+
+   /// <summary>Moves what was dragged to where it was dropped in the tree of maps.</summary>
+   /// <param name="world">The world.</param>
+   /// <param name="dragged">The map or group dragged.</param>
+   /// <param name="target">The entry it was dropped on, or null for the empty space: the top level.</param>
+   /// <param name="place">Where on the entry.</param>
+   public static void drop(JsonObject world, MapNode dragged, MapNode? target, DropPlace place)
+   {
+      IReadOnlyList<string> parent = target is null ? []
+                                   : !target.is_group ? group_of(world, target.name) ?? []
+                                   : place == DropPlace.Into ? target.path! : parent_of(target.path!);
+      bool is_beside = target is not null && target.is_group == dragged.is_group &&
+         (!target.is_group || place != DropPlace.Into);
+      int? position = null;
+
+      if (is_beside && parent.Count + (dragged.is_group ? 1 : 0) > 0)
+      {
+         List<object?> siblings = dragged.is_group
+            ? subgroups(world, parent).Select(group => (object?)(group as JsonObject)?.text("name")).ToList()
+            : find(world,
+                   parent).array("maps")?.Where(map => map is string name && name != dragged.name).ToList() ?? [];
+         int beside = siblings.IndexOf(target!.name);
+         position = beside < 0 ? null : place == DropPlace.After ? beside + 1 : beside;
+      }
+
+      if (!dragged.is_group)
+      {
+         move_map(world, dragged.name, parent, position);
+      }
+      else if (position is not null || !parent.SequenceEqual(parent_of(dragged.path!)))
+      {
+         move_group(world, dragged.path!, parent, position);
+      }
+   }
+
+   private static int depth(JsonObject group)
+   {
+      return 1 + (group.array("groups")?.objects().Select(depth).DefaultIfEmpty(0).Max() ?? 0);
+   }
+
+   /// <summary>The group a map is in; null outside every group.</summary>
+   public static IReadOnlyList<string>? group_of(JsonObject world, string map_name)
+   {
+      IReadOnlyList<string>? search(JsonArray? groups, IReadOnlyList<string> parent)
+      {
+         foreach (JsonObject group in groups?.objects() ?? [])
+         {
+            string[] path = [.. parent, group.text("name") ?? ""];
+
+            if (group.array("maps")?.Contains(map_name) == true)
+            {
+               return path;
+            }
+
+            if (search(group.array("groups"), path) is { } found)
+            {
+               return found;
+            }
+         }
+
+         return null;
+      }
+
+      return search(world.array(KEY), []);
+   }
+
+   /// <summary>Whether there is a group.</summary>
+   public static bool exists(JsonObject world, IReadOnlyList<string> path)
+   {
+      JsonArray? level = world.array(KEY);
+
+      foreach (string name in path)
+      {
+         JsonObject? found = level?.objects().FirstOrDefault(group => group.text("name") == name);
+
+         if (found is null)
+         {
+            return false;
+         }
+
+         level = found.array("groups");
+      }
+
+      return true;
+   }
 
    private static List<MapNode> nodes_of(JsonArray? groups, IReadOnlyList<string> parent,
                                          IReadOnlyList<string> map_names, HashSet<string> listed)
@@ -111,7 +263,7 @@ public static class MapGroups
          // A map listed twice shows once.
          children.AddRange((group.array("maps")?.OfType<string>() ?? [])
                            .Where(map => map_names.Contains(map) && listed.Add(map))
-                           .Select(map_node));
+                           .Select(MapNode.of_map));
          nodes.Add(new MapNode(name, path, children));
       }
 
@@ -122,7 +274,7 @@ public static class MapGroups
 
    private static JsonObject find(JsonObject world, IReadOnlyList<string> path)
    {
-      JsonArray? level = world.array(TOP_KEY);
+      JsonArray? level = world.array(KEY);
       JsonObject? found = null;
 
       foreach (string name in path)
@@ -136,7 +288,7 @@ public static class MapGroups
 
    private static JsonArray subgroups(JsonObject world, IReadOnlyList<string> path)
    {
-      return path.Count == 0 ? world.array_or_new(TOP_KEY) : find(world, path).array_or_new("groups");
+      return path.Count == 0 ? world.array_or_new(KEY) : find(world, path).array_or_new("groups");
    }
 
    private static void check_name(string name, IEnumerable<JsonObject> siblings)

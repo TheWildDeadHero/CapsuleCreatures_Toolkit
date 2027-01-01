@@ -1,3 +1,4 @@
+using Jade.Core.Compilers.Overworld;
 using System.Collections.Frozen;
 using Jade.Core.Json;
 using Jade.Core.Worlds;
@@ -27,9 +28,11 @@ public sealed class MapCompiler
 
    private const int MIN_COORDINATE = short.MinValue;
    private const int MAX_COORDINATE = short.MaxValue;
-   private const int MAX_VIEW_CELLS = 127;
+   /// <summary>Cells an object view reaches to a side.</summary>
+   public const int MAX_VIEW_CELLS = 127;
    private const int VIEW_SIDES = 4;
-   private const int MAX_OVERRIDE_SETS = 32;
+   /// <summary>Override sets of a map.</summary>
+   public const int MAX_OVERRIDE_SETS = 32;
    private const int MAX_ENTRY = 0xFFFF;
    private const int MAX_MAP_KINDS = 254;
    private const int MAX_LIT_HALF = 255;
@@ -124,7 +127,7 @@ public sealed class MapCompiler
                             name_list(world, "map_kinds", MAX_MAP_KINDS));
    }
 
-   private static List<string> name_list(JsonObject world, string key, int most)
+   internal static List<string> name_list(JsonObject world, string key, int most)
    {
       JsonArray? listed = world.get(key, new JsonArray()) as JsonArray;
       List<string> names = listed?.OfType<string>().Where(n => n.Length > 0).Distinct().ToList() ?? [];

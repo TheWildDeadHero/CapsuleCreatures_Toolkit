@@ -23,11 +23,15 @@ internal sealed class Dialogs(UIElement owner)
    }
 
    /// <summary>Asks what to do with unsaved changes.</summary>
-   /// <returns>Primary: save, Secondary: discard, None: cancel.</returns>
-   public async Task<ContentDialogResult> ask_to_save()
+   /// <returns>True: save them, false: drop them, null: cancel.</returns>
+   public async Task<bool?> ask_to_save(string question)
    {
-      return await show("Unsaved changes", Build.text("Save the changes to this world?"), "Save", "Don't save",
-                        "Cancel");
+      return await show("Unsaved changes", Build.text(question), "Save", "Don't save", "Cancel") switch
+      {
+         ContentDialogResult.Primary => true,
+         ContentDialogResult.Secondary => false,
+         _ => null,
+      };
    }
 
    /// <summary>Asks for a name; null when cancelled or empty.</summary>
@@ -40,9 +44,9 @@ internal sealed class Dialogs(UIElement owner)
    }
 
    /// <summary>Asks for one of some choices; null when cancelled.</summary>
-   public async Task<int?> ask_choice(string title, string label, IReadOnlyList<string> choices)
+   public async Task<int?> ask_choice(string title, string label, IReadOnlyList<string> choices, int start = 0)
    {
-      ComboBox box = new() { Header = label, ItemsSource = choices, SelectedIndex = 0 };
+      ComboBox box = new() { Header = label, ItemsSource = choices, SelectedIndex = start };
       return await show(title, box, "OK", null, "Cancel") == ContentDialogResult.Primary ? box.SelectedIndex : null;
    }
 
@@ -66,8 +70,21 @@ internal sealed class Dialogs(UIElement owner)
       return await show(title, picker, "OK", null, "Cancel") == ContentDialogResult.Primary ? picker.Color : null;
    }
 
+   /// <summary>Shows a form that can be accepted while a condition holds.</summary>
+   public async Task<bool> show_form(string title, UIElement content, string action, Core.Panels.Panel form,
+                                     Func<bool>? can_accept)
+   {
+      ScrollViewer place = new() { Content = content };
+      return await show(title, place, action, null, "Cancel", dialog =>
+      {
+         void check() => dialog.IsPrimaryButtonEnabled = can_accept?.Invoke() != false;
+         form.changed += check;
+         check();
+      }) == ContentDialogResult.Primary;
+   }
+
    private async Task<ContentDialogResult> show(string title, UIElement content, string? primary, string? secondary,
-                                                string close)
+                                                string close, Action<ContentDialog>? prepare = null)
    {
       if (is_open)
       {
@@ -84,6 +101,7 @@ internal sealed class Dialogs(UIElement owner)
          CloseButtonText = close,
          DefaultButton = primary is null ? ContentDialogButton.Close : ContentDialogButton.Primary,
       };
+      prepare?.Invoke(dialog);
       is_open = true;
 
       try
