@@ -2,11 +2,11 @@
 (core.game_build; the same build as ./build PRESET --game FOLDER).
 
     build GAME                           build GAME (its reference/project.json or its folder) for this computer
-    build GAME --target ID               ... for one target (desktop, gba, dreamcast; --list says which build here)
+    build GAME --target ID               ... for one target (--list says which build here)
     build GAME --target all              ... for every target this computer builds
     build GAME --debug                   with the debug preset (release otherwise)
     build GAME --run                     Build and Debug: the debug preset, then start the result (the executable,
-                                         the ROM in mGBA or No$GBA, the disc image in Flycast); --emulator CMD
+                                         a console's game in one of its emulators); --emulator CMD
                                          names the emulator's command instead of looking for one
     build GAME --list                    the targets this computer builds, their presets and what is missing
     build GAME --dry-run                 print the commands without running them

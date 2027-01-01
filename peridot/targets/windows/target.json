@@ -14,21 +14,21 @@
       "locations": {"msys2": {"env": "MSYS2_ROOT", "default": {"windows": ["C:/msys64"]}}},
       "path": {"windows": {"folders": ["{msys2}/ucrt64/bin", "{msys2}/usr/bin"], "unless": "gcc"}},
       "requires": [
-         {"name": "CMake", "programs": ["cmake"], "min_version": "3.24"},
+         {"name": "CMake", "programs": ["cmake"], "min_version": "3.24", "hint": "cmake on PATH"},
          {
             "name": "Ninja",
             "programs": ["ninja"],
-            "hint": "ninja on PATH or in MSYS2's ucrt64/bin"
+            "hint": "ninja on PATH or in {msys2}/ucrt64/bin"
          },
          {
             "name": "MSYS2's UCRT64 gcc",
             "programs": ["gcc"],
-            "hint": "gcc on PATH or in MSYS2's ucrt64/bin"
+            "hint": "gcc on PATH or in {msys2}/ucrt64/bin"
          },
          {
             "name": "MSYS2's UCRT64 g++",
             "programs": ["g++"],
-            "hint": "g++ on PATH or in MSYS2's ucrt64/bin"
+            "hint": "g++ on PATH or in {msys2}/ucrt64/bin"
          }
       ]
    },

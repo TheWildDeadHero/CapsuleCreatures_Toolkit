@@ -199,8 +199,9 @@ every page with unsaved changes; a page that cannot be saved stops the
 build. Missing tools (CMake 3.24, a C++ compiler; Ninja and MSYS2's UCRT64
 gcc on Windows; devkitARM, libgba and gbafix; KallistiOS's `environ.sh`)
 are named before anything runs. The output goes to the Build log dock. The
-targets live in `core/game_build.py` alone, so the editors name no
-platform. `capsule-studio build` is the same on the command line.
+targets, what each needs and its emulators come from the target packages
+(`../peridot/`, read by `core/targets.py`), so the editor names no target
+itself. `capsule-studio build` is the same on the command line.
 
 Started without a project, it opens a small start window (Open project...,
 New game..., Open a sample..., recent projects, Continue without a project).

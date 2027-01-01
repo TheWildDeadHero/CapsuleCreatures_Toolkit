@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """!Tests of target packages (peridot/): the format, `extends`, a game's combined limits, and finding a toolchain and
-an emulator. The built-in packages are compared with the targets built into the editor (core.game_build) and with the
-engine's limits and presets."""
+an emulator. The built-in packages are compared with the engine's limits and presets."""
 from __future__ import annotations
 
 import contextlib
@@ -23,7 +22,7 @@ sys.path.insert(0, str(ROOT / "editor"))
 sys.path.insert(0, str(ROOT / "peridot"))
 
 import peridot  # noqa: E402
-from capsule_studio.core import engine, game_build  # noqa: E402
+from capsule_studio.core import engine  # noqa: E402
 from target_packages import hosts, library, limits, manifest  # noqa: E402
 
 ## A program's suffix on the computer the tests run on.
@@ -38,7 +37,7 @@ DESKTOP = {**COMMON, "id": "desktop-sdl2", "name": "Desktop", "kind": "base", "p
            "presets": {"debug": "desktop-debug", "release": "desktop-release"}, "run": {"kind": "native"},
            "input": "input.json", "limits": {"max_party_size": 8, "max_stats": 32, "canvas_min": [320, 200]}}
 ## What the GBA package misses on a computer with nothing installed.
-TOOLS_OF_GBA = ["CMake 3.24 or newer", "devkitARM (set DEVKITPRO)", "libgba (set LIBGBA)", "gbafix (set DEVKITPRO)"]
+TOOLS_OF_GBA = ["CMake", "devkitARM", "libgba", "gbafix"]
 ## The target that extends it.
 LINUX = {**COMMON, "id": "linux", "name": "Linux", "kind": "game", "extends": "desktop-sdl2", "hosts": ["linux"],
          "outputs": [{"kind": "program", "suffix": "", "run": True}], "limits": {"max_stats": 24}}
@@ -105,22 +104,14 @@ class TargetPackageTests(unittest.TestCase):
          library.Library(self.targets)
       self.assertIn(message, str(caught.exception))
 
-   # ---- the built-in packages, against the editor and the engine --------------------------------------------------
+   # ---- the built-in packages, against the engine --------------------------------------------------
 
-   def test_same_targets_as_the_editor(self) -> None:
-      """!On each system the packages offer the editor's targets, with the same presets and result files."""
+   def test_targets_of_each_system(self) -> None:
+      """!Each system's targets, in the order the editors list them."""
       known = library.Library()
-      for system, host in (("linux", "linux"), ("darwin", "macos"), ("win32", "windows")):
-         with mock.patch.object(sys, "platform", system):
-            today = {host if t.target_id == "desktop" else t.target_id: t for t in game_build.targets()}
-         self.assertEqual({p.target_id for p in known.games(host)}, set(today))
-         for target_id, target in today.items():
-            with self.subTest(system=system, target=target_id):
-               data = known.game(target_id).data
-               self.assertEqual(data["presets"], {"debug": target.debug_preset, "release": target.release_preset})
-               suffixes = [target.output_suffix] + ([target.fallback_suffix] if target.fallback_suffix else [])
-               self.assertEqual([o["suffix"] for o in data["outputs"] if o.get("run")], suffixes)
-               self.assertEqual(data["run"]["kind"] == manifest.RUN_NATIVE, target.run_kind == game_build.RUN_NATIVE)
+      for host, own in (("linux", "linux"), ("macos", "macos"), ("haiku", "haiku")):
+         self.assertEqual([p.target_id for p in known.games(host)], [own, "gba", "dreamcast"])
+      self.assertEqual([p.target_id for p in known.games("windows")], ["windows", "gba"])
 
    def test_same_limits_and_presets_as_the_engine(self) -> None:
       """!Every package has its platform's limits in the engine, and presets that the engine has."""
@@ -139,17 +130,14 @@ class TargetPackageTests(unittest.TestCase):
       self.assertEqual(found, {"gba", "dreamcast", "linux", "macos", "windows"})
 
    def test_dreamcast(self) -> None:
-      """!KallistiOS is found by its environment script, and the emulators in the editor's order."""
+      """!KallistiOS is found by its environment script, and the emulators in the package's order."""
       package = library.Library().game("dreamcast")
       script = self.program(self.root / "environ.sh")
-      here = {"PATH": str(self.root), "KOS_ENVIRON": str(script)}
-      self.assertNotIn("KallistiOS", " ".join(hosts.Host("linux", here).missing_tools(package)))
-      for program in reversed(game_build.DC_PROGRAMS):
-         self.program(self.root / f"{program}{EXE}")
-         with self.subTest(program=program), mock.patch.dict(os.environ, {"PATH": str(self.root)}), \
-                 mock.patch.object(game_build, "FLATPAK_APP_FOLDERS", ()):
-            os.environ.pop("CAPSULE_DC_EMULATOR", None)
-            self.assertEqual(hosts.Host().emulators(package)[0].command, game_build.dreamcast_emulator())
+      host = hosts.Host("linux", {"PATH": str(self.root), "KOS_ENVIRON": str(script)})
+      self.assertNotIn("KallistiOS", " ".join(host.missing_tools(package)))
+      for program in ("lxdream", "redream", "flycast"):
+         path = self.program(self.root / f"{program}{EXE}")
+         self.assertEqual([Path(w) for w in host.emulators(package)[0].command], [path])
 
    # ---- the format ---------------------------------------------------------------------------------------------
 
@@ -247,20 +235,30 @@ class TargetPackageTests(unittest.TestCase):
    # ---- this computer ------------------------------------------------------------------------------------------
 
    def test_toolchain(self) -> None:
-      """!Missing parts are named with their hint; a variable's folder is used, and folders build on each other."""
+      """!Missing parts are named with where they were looked for; a variable's folder is used, and locations build on
+      each other."""
       package = self.gba()
       kit = self.root / "kit"
-      host = hosts.Host("linux", {"DEVKITPRO": str(kit), "PATH": str(self.root)})
       kit.mkdir()
-      self.assertEqual(host.definitions(package), {"DEVKITPRO": kit.as_posix()})
-      self.assertEqual(host.missing_tools(package), TOOLS_OF_GBA)
+      environment = {"DEVKITPRO": str(kit), "PATH": str(self.root)}
+      host = hosts.Host("linux", environment)
+
+      def missing() -> list[str]:
+         """!The names of the missing parts."""
+         return [m.split(" ")[0] for m in host.missing_tools(package)]
+
+      self.assertEqual(host.definitions(package), {})
+      self.assertEqual(hosts.Host("windows", environment).definitions(package), {"DEVKITPRO": kit.as_posix()})
+      self.assertEqual(missing(), TOOLS_OF_GBA)
+      self.assertIn(f"libgba (looked in {kit / 'libgba'}; set LIBGBA)", host.missing_tools(package))
       for part in ("devkitARM/bin/arm-none-eabi-g++", "libgba/lib/libgba.a", "tools/bin/gbafix"):
          self.program(kit / part)
-      self.assertEqual(host.missing_tools(package), TOOLS_OF_GBA[:1])
+      self.assertEqual(host.missing_tools(package), ["CMake 3.24 or newer (cmake on PATH)"])
       self.program(self.root / f"cmake{EXE}")
-      for version, missing in (((3, 24), []), ((3, 9), TOOLS_OF_GBA[:1]), ((), TOOLS_OF_GBA[:1])):
+      for version, problem in (((3, 24), []), ((3, 9), ["CMake 3.24 or newer (found 3.9)"]),
+                               ((), ["CMake 3.24 or newer (found unknown)"])):
          with self.subTest(version=version), mock.patch.object(hosts, "_version", return_value=version):
-            self.assertEqual(host.missing_tools(package), missing)
+            self.assertEqual(host.missing_tools(package), problem)
 
    def test_program_version(self) -> None:
       """!A program's version comes from its own answer."""
@@ -276,28 +274,20 @@ class TargetPackageTests(unittest.TestCase):
       self.program(self.root / f"gcc{EXE}")
       self.assertEqual(hosts.Host("windows", environment).build_path(package), str(self.root))
 
-   def test_emulator_search_matches_the_editor(self) -> None:
-      """!The GBA package finds the same emulator as core.game_build, for each place it can be in."""
+   def test_gba_emulators(self) -> None:
+      """!Where the GBA's emulators are looked for, from the last place to the first."""
       package = library.Library().game("gba")
-      workspace = self.root / "workspace"
-      bin_folder = self.root / "bin"
-      self.program(bin_folder / f"wine{EXE}")
-      cases = [(workspace / "no$gba" / "NO$GBA.EXE", {}), (workspace / "mgba" / "build" / "qt" / "mgba-qt", {}),
-               (bin_folder / f"mgba{EXE}", {}), (bin_folder / f"mgba-qt{EXE}", {}),
-               (None, {"CAPSULE_GBA_EMULATOR": "my-emulator --fast"})]
-      # Each case is preferred to those before it, so the earlier programs stay.
-      for path, extra in cases:
-         if path is not None:
-            self.program(path)
-         environment = {"PATH": str(bin_folder), **extra}
-         with self.subTest(path=path), mock.patch.dict(os.environ, environment), \
-                 mock.patch.object(game_build, "_workspace", return_value=workspace), \
-                 mock.patch.object(game_build, "FLATPAK_APP_FOLDERS", ()):
-            if "CAPSULE_GBA_EMULATOR" not in extra:
-               os.environ.pop("CAPSULE_GBA_EMULATOR", None)
-            os.environ.pop("CAPSULE_NOCASH_GBA", None)
-            found = hosts.Host(workspace=workspace).emulators(package)
-            self.assertEqual(found[0].command, game_build.gba_emulator())
+      workspace, bin_folder = self.root / "workspace", self.root / "bin"
+      wine = self.program(bin_folder / f"wine{EXE}")
+      host = hosts.Host("linux", {"PATH": str(bin_folder)}, workspace)
+      nocash = self.program(workspace / "no$gba" / "NO$GBA.EXE")
+      self.assertEqual([Path(w) for w in host.emulators(package)[0].command], [wine, nocash])
+      for path in (workspace / "mgba" / "build" / "qt" / "mgba-qt", bin_folder / f"mgba{EXE}",
+                   bin_folder / f"mgba-qt{EXE}"):
+         self.program(path)   # preferred to those before it
+         self.assertEqual([Path(w) for w in host.emulators(package)[0].command], [path])
+      own = hosts.Host("linux", {"PATH": str(bin_folder), "CAPSULE_GBA_EMULATOR": "my-emulator --fast"})
+      self.assertEqual(own.emulators(package)[0].command, ["my-emulator", "--fast"])
 
    def test_bundled_emulator(self) -> None:
       """!The copy in the package goes before an installed one, and the person's own variable before both."""

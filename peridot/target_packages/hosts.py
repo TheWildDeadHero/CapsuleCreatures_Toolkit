@@ -12,7 +12,7 @@ import shlex
 import shutil
 import subprocess
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -62,9 +62,9 @@ def _version(program: str) -> tuple[int, ...]:
 
 def host_system() -> str:
    """!The system this runs on.
-   @return a manifest.HOSTS value, or sys.platform when it is none of them
+   @return a manifest.HOSTS value; another Unix counts as Linux
    """
-   return next((h for start, h in PLATFORM_HOSTS if sys.platform.startswith(start)), sys.platform)
+   return next((h for start, h in PLATFORM_HOSTS if sys.platform.startswith(start)), "linux")
 
 
 @dataclass(frozen=True)
@@ -178,24 +178,27 @@ class Host:
       @param package  the package
       @return values by name, paths written with /
       """
-      names, out = self.names(package), {}
-      for name, value in package.toolchain.get("definitions", {}).items():
+      names, out, given = self.names(package), {}, package.toolchain.get("definitions", {})
+      for name, value in {**given.get(ANY_HOST, {}), **given.get(self.system, {})}.items():
          if all(n in names for n in NAME.findall(value)):
             out[name] = NAME.sub(lambda m: Path(names[m.group(1)]).as_posix(), value)
       return out
 
-   def _has_program(self, part: Mapping[str, Any], path: str) -> bool:
-      """!Whether a required program is here, and new enough when the package says so.
+   def _program_problem(self, part: Mapping[str, Any], path: str) -> str | None:
+      """!What is wrong with a required program.
       @param part  the part's object in the manifest
       @param path  the PATH to search
-      @return True when one of its programs will do
+      @return None when one of its programs will do, "" when none is here, or the version that is too old
       """
       # The person's own choice (CXX, say) may hold arguments after the program.
       given = self.environment.get(part.get("env", ""), "").split()[:1]
       found = [p for p in (self._which(n, path) for n in given + part.get("programs", [])) if p is not None]
-      if "min_version" not in part:
-         return bool(found)
-      return any(_version(p) >= _numbers(part["min_version"]) for p in found)
+      if not found:
+         return ""
+      versions = [_version(p) for p in found] if "min_version" in part else []
+      if not versions or max(versions) >= _numbers(part["min_version"]):
+         return None
+      return "found " + (".".join(str(n) for n in max(versions)) or "unknown")
 
    def missing_tools(self, package: TargetPackage) -> list[str]:
       """!The toolchain parts this computer lacks.
@@ -206,11 +209,13 @@ class Host:
       for part in package.toolchain.get("requires", []):
          if self.system not in part.get("hosts", [self.system]):
             continue
-         if self._has_program(part, path) \
-                 or any(self._file(f, names) for f in part.get("files", [])):
+         problem = self._program_problem(part, path)
+         if problem is None or any(self._file(f, names) for f in part.get("files", [])):
             continue
-         wanted_version = f" {part['min_version']} or newer" if "min_version" in part else ""
-         missing.append(part["name"] + wanted_version + (f" ({part['hint']})" if "hint" in part else ""))
+         version = f" {part['min_version']} or newer" if "min_version" in part else ""
+         # A hint may name places, so that the person sees where this computer was searched.
+         hint = NAME.sub(lambda m: names.get(m.group(1), m.group(0)), part.get("hint", ""))
+         missing.append(part["name"] + version + (f" ({problem or hint})" if problem or hint else ""))
       return missing
 
    def _flatpak(self, app_id: str) -> list[str] | None:
@@ -287,7 +292,7 @@ def wanted(package: TargetPackage) -> str:
    @param package  the package
    @return a sentence
    """
-   names: Sequence[str] = [e["name"] for e in package.emulators]
-   variable = package.data.get("run", {}).get("env")
-   return (f"no emulator for {package.name} found: install {' or '.join(names)}"
-           + (f", or set {variable} to an emulator's command" if variable else ""))
+   run = package.data.get("run", {})
+   names = " or ".join(e["name"] for e in package.emulators)
+   text = run.get("note") or f"no emulator for {package.name} found: install {names}"
+   return text + (f", or set {run['env']} to the emulator's command" if "env" in run else "")

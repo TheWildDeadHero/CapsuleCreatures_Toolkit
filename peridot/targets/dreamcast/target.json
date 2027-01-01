@@ -6,6 +6,7 @@
    "api": 1,
    "kind": "game",
    "default_for_new_games": true,
+   "order": 2,
    "docs": "README.md",
    "platform": "dreamcast",
    "hosts": ["linux", "macos", "haiku"],
@@ -18,17 +19,18 @@
          }
       },
       "requires": [
-         {"name": "CMake", "programs": ["cmake"], "min_version": "3.24"},
+         {"name": "CMake", "programs": ["cmake"], "min_version": "3.24", "hint": "cmake on PATH"},
          {
             "name": "KallistiOS",
             "files": ["{kos_environ}"],
-            "hint": "set KOS_ENVIRON to its environ.sh"
+            "hint": "no {kos_environ}; set KOS_ENVIRON"
          }
       ]
    },
    "outputs": [{"kind": "disc", "suffix": ".cdi", "run": true}, {"kind": "program", "suffix": ".elf", "run": true}],
    "run": {
       "kind": "emulator",
+      "note": "no Dreamcast emulator found: install Flycast",
       "env": "CAPSULE_DC_EMULATOR",
       "emulators": [
          {

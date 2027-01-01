@@ -17,10 +17,12 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from capsule_studio.cli.main import main  # noqa: E402
-from capsule_studio.core import engine, game_build  # noqa: E402
+from capsule_studio.core import engine, game_build, targets  # noqa: E402
 
 ## A game's project manifest for the tests.
 MANIFEST = '{"schema": "capsule.project/1", "name": "demo"}'
+## The Dreamcast, which Windows does not build: made from its package, so the tests run there too.
+DREAMCAST = game_build._from_package(targets.built_in().game("dreamcast"))
 ## Exit status of a step made to fail.
 FAIL_STATUS = 3
 
@@ -55,7 +57,7 @@ class GameBuildTests(unittest.TestCase):
       with mock.patch.object(sys, "platform", "win32"):
          ts = game_build.targets()
          self.assertEqual([t.target_id for t in ts], ["desktop", "gba"])
-         self.assertEqual((ts[0].release_preset, ts[0].output_suffix), ("windows-release", ".exe"))
+         self.assertEqual((ts[0].release_preset, ts[0].suffixes), ("windows-release", (".exe",)))
          with self.assertRaises(KeyError):
             game_build.target("dreamcast")
       with mock.patch.object(sys, "platform", "darwin"):
@@ -87,15 +89,15 @@ class GameBuildTests(unittest.TestCase):
       with mock.patch.dict(os.environ, {"DEVKITPRO": str(kit)}):
          os.environ.pop("DEVKITARM", None)
          os.environ.pop("LIBGBA", None)
-         missing = game_build.build_problems(game_build.GBA_TARGET)
+         missing = game_build.build_problems(game_build.target("gba"))
          self.assertEqual(sum(1 for m in missing if "devkitARM" in m or "libgba" in m or "gbafix" in m), 3)
          for f in ("devkitARM/bin/arm-none-eabi-g++", "libgba/lib/libgba.a", "tools/bin/gbafix"):
             (kit / f).parent.mkdir(parents=True, exist_ok=True)
             (kit / f).write_text("", encoding="utf-8")
-         missing = game_build.build_problems(game_build.GBA_TARGET)
+         missing = game_build.build_problems(game_build.target("gba"))
          self.assertFalse([m for m in missing if "devkitARM" in m or "libgba" in m or "gbafix" in m], missing)
       with mock.patch.dict(os.environ, {"KOS_ENVIRON": str(self.root / "none.sh")}):
-         self.assertTrue(any("KallistiOS" in m for m in game_build.build_problems(game_build.DREAMCAST_TARGET)))
+         self.assertTrue(any("KallistiOS" in m for m in game_build.build_problems(DREAMCAST)))
 
    def test_outputs_and_emulators(self) -> None:
       """!The result is found (a Dreamcast .elf when there is no .cdi); emulators come from the environment first.
@@ -103,22 +105,27 @@ class GameBuildTests(unittest.TestCase):
       """
       out = self.root / "out"
       (out / "sub").mkdir(parents=True)
-      self.assertIsNone(game_build.find_output(out, "demo", game_build.GBA_TARGET))
+      self.assertIsNone(game_build.find_output(out, "demo", game_build.target("gba")))
       (out / "sub" / "capsule_demo.gba").write_text("", encoding="utf-8")
-      self.assertEqual(game_build.find_output(out, "demo", game_build.GBA_TARGET), out / "sub" / "capsule_demo.gba")
+      self.assertEqual(game_build.find_output(out, "demo", game_build.target("gba")), out / "sub" / "capsule_demo.gba")
       (out / "capsule_demo.elf").write_text("", encoding="utf-8")
-      self.assertEqual(game_build.find_output(out, "demo", game_build.DREAMCAST_TARGET), out / "capsule_demo.elf")
-      with mock.patch.dict(os.environ, {game_build.GBA_EMULATOR_ENV: "my-mgba --fast"}):
-         self.assertEqual(game_build.gba_emulator(), ["my-mgba", "--fast"])
+      self.assertEqual(game_build.find_output(out, "demo", DREAMCAST), out / "capsule_demo.elf")
+      with mock.patch.dict(os.environ, {"CAPSULE_GBA_EMULATOR": "my-mgba --fast"}):
          build = game_build.plan(self.game, "gba", debug=True, run=True)
          self.assertEqual(build.run.argv[:2], ["my-mgba", "--fast"])
          self.assertTrue(build.run.argv[-1].endswith("capsule_demo.gba"))
-      with mock.patch.dict(os.environ, {game_build.DC_EMULATOR_ENV: "flycast"}):
-         self.assertEqual(game_build.dreamcast_emulator(), ["flycast"])
-      with mock.patch.object(game_build, "gba_emulator", return_value=None):
+      with mock.patch.dict(os.environ, {"CAPSULE_DC_EMULATOR": "flycast"}):
+         self.assertEqual(game_build.starter(DREAMCAST).command, ["flycast"])
+      with mock.patch.object(targets.hosts.Host, "emulators", return_value=[]):
          build = game_build.plan(self.game, "gba", debug=True, run=True)
          self.assertIsNone(build.run)
          self.assertIn("mGBA", build.run_problem)
+      needy = targets.hosts.Found("x", ["/opt/x"], ["{file}"], ["X_BIOS: X BIOS"])
+      with mock.patch.object(targets.hosts.Host, "emulators", return_value=[needy]):
+         self.assertIn("set X_BIOS", game_build.plan(self.game, "gba", run=True).run_problem)
+      build.starter = targets.hosts.Found("x", ["/opt/x"], ["--rom={file}", "-f"], [])
+      step = game_build.run_step(build.target, build.out, build.name, build.starter)
+      self.assertEqual(step.argv[1:], [f"--rom={build.out / 'capsule_demo.gba'}", "-f"])
       native = game_build.plan(self.game, game_build.host_target().target_id, run=True, command=[])
       self.assertEqual(len(native.run.argv), 1)   # the executable starts itself
 
