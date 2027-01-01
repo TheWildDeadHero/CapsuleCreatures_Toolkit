@@ -1,20 +1,23 @@
 #include "main_window.h"
 
 #include "ask_dialog.h"
-#include "form_view.h"
+#include "native/desktop_actions.h"
+#include "native/native_view.h"
 #include "performance.h"
+#include "python_view.h"
+#include "settings_dialog.h"
 #include "sound_player.h"
+#include "view_chooser.h"
 
 #include <KAboutData>
 #include <KHelpMenu>
 #include <KLocalizedString>
-#include <KPageWidget>
-#include <KPageWidgetItem>
+#include <KStandardAction>
 #include <KTitleWidget>
 #include <kxmlgui_version.h>
 
-#include <QAbstractItemView>
 #include <QAction>
+#include <QApplication>
 #include <QClipboard>
 #include <QCloseEvent>
 #include <QDragEnterEvent>
@@ -22,26 +25,23 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QGuiApplication>
-#include <QHelpEvent>
 #include <QIcon>
 #include <QHBoxLayout>
 #include <QLabel>
-#include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMimeData>
 #include <QPushButton>
 #include <QScreen>
-#include <QScrollArea>
 #include <QStackedWidget>
 #include <QStatusBar>
 #include <QToolBar>
 #include <QToolButton>
-#include <QToolTip>
 #include <QUrl>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <utility>
 
 namespace lapis
@@ -73,6 +73,8 @@ const QHash<QString, QString>& icons()
       {QStringLiteral("file.open"), QStringLiteral("document-open")},
       {QStringLiteral("file.save"), QStringLiteral("document-save-all")},
       {QStringLiteral("file.quit"), QStringLiteral("application-exit")},
+      {QStringLiteral("go.back"), QStringLiteral("go-previous")},
+      {QStringLiteral("go.forward"), QStringLiteral("go-next")},
       {QStringLiteral("edit.undo"), QStringLiteral("edit-undo")},
       {QStringLiteral("edit.redo"), QStringLiteral("edit-redo")},
       {QStringLiteral("build.start"), QStringLiteral("run-build")},
@@ -84,22 +86,6 @@ const QHash<QString, QString>& icons()
 
 /// Before the names of the build's commands: they have a tool bar of their own.
 const QString BUILD = QStringLiteral("build.");
-
-/// The breeze icon of a page.
-QString page_icon(const QString& id)
-{
-   static const QHash<QString, QString> names{
-      {QStringLiteral("world"), QStringLiteral("map-flat")},
-      {QStringLiteral("assets"), QStringLiteral("folder-pictures")},
-      {QStringLiteral("scripts"), QStringLiteral("text-x-script")},
-      {QStringLiteral("battle"), QStringLiteral("applications-games")},
-      {QStringLiteral("project"), QStringLiteral("configure")},
-      {QStringLiteral("build"), QStringLiteral("run-build")},
-      {QStringLiteral("audio"), QStringLiteral("folder-music")},
-      {QStringLiteral("bestiary"), QStringLiteral("view-list-details")},
-   };
-   return names.value(id, QStringLiteral("document-edit"));
-}
 
 /// What a file is called in a list: its folder, or the game's for a manifest in the game's folder "reference".
 QString game_name(const QFileInfo& file)
@@ -123,18 +109,21 @@ QAction* separator(QObject* parent)
 }
 
 /// Shows an entry's text, state and check mark.
-void show_entry(QAction& action, const MenuData& entry)
+/// @param has_ellipsis  whether a question that follows is told with an ellipsis, as KDE's applications do
+void show_entry(QAction& action, const MenuData& entry, bool has_ellipsis)
 {
-   action.setText(entry.label);
+   action.setText(has_ellipsis ? QString(entry.label).replace(QLatin1String("..."), i18n("…")) : entry.label);
    action.setEnabled(entry.enabled);
    action.setCheckable(entry.has_check);
    action.setChecked(entry.checked);
 }
 
-/// For the times in the performance report.
-constexpr double NANOSECONDS_PER_MILLISECOND = 1e6;
-
 const QString QUIT = QStringLiteral("file.quit");
+const QString START_BUILD = QStringLiteral("build.start");
+
+/// The settings of the window in each view: the tool bars stand apart.
+const QString NATIVE_WINDOW = QStringLiteral("PlasmaWindow");
+const QString PYTHON_WINDOW = QStringLiteral("MainWindow");
 
 } // namespace
 
@@ -166,18 +155,121 @@ MainWindow::MainWindow()
    connect(&studio, &Studio::changed, this, &MainWindow::refresh_later);
    connect(&studio, &Studio::hovered, this, [this]
    {
-      if (!is_refreshing_later && !forms.isEmpty())
+      if (!is_refreshing_later && pages != nullptr)
       {
-         forms[studio.current_page()]->update_values(studio.hover_elements());
+         pages->follow_mouse(studio.hover_elements());
       }
 
       take_results();
    });
 
    resize(START_SIZE.boundedTo(screen()->availableSize()));
-   setAutoSaveSettings();
-   refresh();
+
+   if (const QString chosen = studio.use_chosen_view(); chosen.isEmpty())
+   {
+      show_welcome();
+   }
+   else
+   {
+      use_view(chosen);
+      refresh();
+   }
+
    QTimer::singleShot(0, this, [this] { studio.note_shown(); });
+}
+
+bool MainWindow::is_native() const
+{
+   return view == NATIVE_VIEW;
+}
+
+void MainWindow::show_welcome()
+{
+   auto* const welcome = new WelcomePage(body);
+   body->addWidget(welcome);
+   body->setCurrentWidget(welcome);
+   menuBar()->hide();
+   tools->hide();
+   build_tools->hide();
+   statusBar()->hide();
+   setWindowTitle(studio.title());
+
+   connect(welcome, &WelcomePage::started, this, [this, welcome](const QString& chosen)
+   {
+      welcome->deleteLater();
+      body->setCurrentWidget(start_page);
+      menuBar()->show();
+      tools->show();
+      statusBar()->show();
+      studio.choose_view(chosen);
+      use_view(chosen);
+      refresh();
+      studio.launch(launch_program, std::move(launch_words));
+   });
+}
+
+void MainWindow::use_view(const QString& chosen)
+{
+   if (view == chosen)
+   {
+      return;
+   }
+
+   if (!view.isEmpty())
+   {
+      commit();
+      saveAutoSaveSettings();
+   }
+
+   view = chosen;
+   delete std::exchange(pages, nullptr);
+   menuBar()->clear();
+   tools->clear();
+   actions.clear();
+   menu_structure.clear();
+   delete std::exchange(desktop, nullptr);
+
+   if (is_native())
+   {
+      desktop = new DesktopActions(*this, studio);
+   }
+
+   setAutoSaveSettings(is_native() ? NATIVE_WINDOW : PYTHON_WINDOW);
+
+   if (opened != 0)
+   {
+      build_pages();
+   }
+}
+
+void MainWindow::open_settings()
+{
+   configure(view, this, [this](const QString& chosen)
+   {
+      if (chosen != view)
+      {
+         commit();
+         studio.choose_view(chosen);
+         use_view(chosen);
+         refresh_later();
+      }
+   });
+}
+
+void MainWindow::watch_build()
+{
+   const ::rust::Vec<MenuData> entries = studio.tools();
+   const bool builds = std::any_of(entries.begin(), entries.end(), [](const MenuData& entry)
+   {
+      return entry.id == START_BUILD && !entry.enabled;
+   });
+
+   if (is_building && !builds && is_native())
+   {
+      QApplication::alert(this);
+   }
+
+   is_building = builds;
 }
 
 void MainWindow::build_start_page()
@@ -281,14 +373,21 @@ void MainWindow::take_results()
 
 void MainWindow::launch(const QString& program, ::rust::Vec<Line> words)
 {
+   if (view.isEmpty())
+   {
+      launch_program = program;
+      launch_words = std::move(words);
+      return;
+   }
+
    studio.launch(program, std::move(words));
 }
 
 void MainWindow::commit()
 {
-   if (!forms.isEmpty())
+   if (pages != nullptr)
    {
-      forms[studio.current_page()]->commit();
+      pages->commit();
    }
 }
 
@@ -305,79 +404,24 @@ void MainWindow::refresh_later()
 void MainWindow::build_pages()
 {
    delete pages;
-   page_items.clear();
-   forms.clear();
-   pages = new KPageWidget(body);
-   const ::rust::Vec<PageData> names = studio.pages();
-   pages->setFaceType(names.size() > 1 ? KPageView::List : KPageView::Plain);
+   pages = nullptr;
 
-   for (const PageData& page : names)
+   if (opened == 0)
    {
-      auto* const form = new FormView(studio, true, pages);
-      // A page that needs more room than a small window has scrolls as a whole.
-      auto* const area = new QScrollArea(pages);
-      area->setFrameShape(QFrame::NoFrame);
-      area->setWidgetResizable(true);
-      area->setWidget(form);
-      auto* const item = new KPageWidgetItem(area, page.title);
-      item->setHeaderVisible(false);
-      item->setIcon(QIcon::fromTheme(page_icon(page.id)));
-      pages->addPage(item);
-      page_items.append(item);
-      forms.append(form);
+      return;
    }
 
-   // A handful of pages needs no search.
-   for (QLineEdit* const line : pages->findChildren<QLineEdit*>())
+   if (is_native())
    {
-      line->hide();
+      pages = new NativeView(studio, body);
    }
-
-   // The list of the pages has no tips of its own.
-   if (page_list = pages->findChild<QAbstractItemView*>(); page_list != nullptr)
+   else
    {
-      page_list->viewport()->installEventFilter(this);
+      pages = new PythonView(studio, body);
    }
 
    body->addWidget(pages);
    body->setCurrentWidget(pages);
-   connect(pages, &KPageWidget::currentPageChanged, this, [this](KPageWidgetItem* item)
-   {
-      const auto index = static_cast<int>(page_items.indexOf(item));
-
-      if (index >= 0 && index != studio.current_page())
-      {
-         studio.show_page(index);
-      }
-   });
-}
-
-void MainWindow::show_page_labels(const ::rust::Vec<PageData>& labels)
-{
-   page_tips.clear();
-
-   for (qsizetype index = 0; index < page_items.size(); index++)
-   {
-      const PageData& label = labels[static_cast<size_t>(index)];
-      page_tips.append(label.tip);
-
-      if (page_items[index]->name() != label.title)
-      {
-         page_items[index]->setName(label.title);
-      }
-   }
-}
-
-bool MainWindow::eventFilter(QObject* watched, QEvent* event)
-{
-   if (event->type() == QEvent::ToolTip && page_list != nullptr && watched == page_list->viewport())
-   {
-      const auto* const help = static_cast<const QHelpEvent*>(event);
-      QToolTip::showText(help->globalPos(), page_tips.value(page_list->indexAt(help->pos()).row()), page_list);
-      return true;
-   }
-
-   return KMainWindow::eventFilter(watched, event);
 }
 
 void MainWindow::show_menus()
@@ -390,7 +434,7 @@ void MainWindow::show_menus()
       structure.append(entry.id + QLatin1Char('/') + (entry.child_count > 0 ? entry.label : QString()));
    }
 
-   if (forms.isEmpty())
+   if (pages == nullptr)
    {
       show_start_page(entries);
    }
@@ -398,94 +442,127 @@ void MainWindow::show_menus()
    if (structure != menu_structure)
    {
       menu_structure = structure;
-      menuBar()->clear();
-      tools->clear();
-      actions.clear();
-      size_t at = 0;
-
-      const std::function<void(QMenu&, int)> fill = [&](QMenu& menu, int count)
-      {
-         for (int i = 0; i < count; i++)
-         {
-            const MenuData& entry = entries[at++];
-
-            if (entry.id.isEmpty())
-            {
-               menu.addSeparator();
-               continue;
-            }
-
-            if (entry.child_count > 0)
-            {
-               fill(*menu.addMenu(entry.label), entry.child_count);
-               continue;
-            }
-
-            QAction* const action = menu.addAction(entry.label);
-            action->setShortcut(QKeySequence(entry.shortcut));
-            connect(action, &QAction::triggered, this, [this, id = entry.id]
-            {
-               commit();
-               studio.command(id);
-            });
-            actions.insert(entry.id, action);
-
-            if (const QString icon = icons().value(entry.id); !icon.isEmpty())
-            {
-               action->setIcon(QIcon::fromTheme(icon));
-
-               if (entry.id != QUIT && !entry.id.startsWith(BUILD))
-               {
-                  tools->addAction(action);
-               }
-            }
-         }
-      };
-
-      while (at < entries.size())
-      {
-         const MenuData& top = entries[at++];
-         fill(*menuBar()->addMenu(top.label), top.child_count);
-      }
-
-      delete help;
-#if KXMLGUI_VERSION >= QT_VERSION_CHECK(6, 9, 0)
-      help = new KHelpMenu(this);
-#else
-      help = new KHelpMenu(this, KAboutData::applicationData(), false);
-#endif
-      QMenu* const help_menu = help->menu();
-      QAction* const first = help_menu->actions().value(0);
-
-      for (const MenuData& entry : studio.help())
-      {
-         record = new QAction(entry.label, help_menu);
-         record->setToolTip(entry.tip);
-         connect(record, &QAction::triggered, this, [this, id = entry.id]
-         {
-            commit();
-            performance->note_display();
-            studio.command(id);
-         });
-         help_menu->insertAction(first, record);
-      }
-
-      help_menu->insertSeparator(first);
-      menuBar()->addMenu(help_menu);
+      build_menus(entries);
    }
 
    for (const MenuData& entry : studio.help())
    {
-      show_entry(*record, entry);
+      show_entry(*record, entry, is_native());
    }
 
    for (const MenuData& entry : entries)
    {
       if (QAction* const action = actions.value(entry.id); action != nullptr)
       {
-         show_entry(*action, entry);
+         show_entry(*action, entry, is_native());
       }
    }
+}
+
+void MainWindow::build_menus(const ::rust::Vec<MenuData>& entries)
+{
+   if (desktop != nullptr)
+   {
+      desktop->clear();
+   }
+
+   menuBar()->clear();
+   tools->clear();
+   actions.clear();
+   size_t at = 0;
+
+   const std::function<void(QMenu&, int)> fill = [&](QMenu& menu, int count)
+   {
+      for (int i = 0; i < count; i++)
+      {
+         const MenuData& entry = entries[at++];
+
+         if (entry.id.isEmpty())
+         {
+            menu.addSeparator();
+            continue;
+         }
+
+         if (entry.child_count > 0)
+         {
+            fill(*menu.addMenu(entry.label), entry.child_count);
+            continue;
+         }
+
+         QAction* const action = menu.addAction(entry.label);
+         action->setShortcut(QKeySequence(entry.shortcut));
+         connect(action, &QAction::triggered, this, [this, id = entry.id]
+         {
+            commit();
+            studio.command(id);
+         });
+         actions.insert(entry.id, action);
+
+         if (const QString icon = icons().value(entry.id); !icon.isEmpty())
+         {
+            action->setIcon(QIcon::fromTheme(icon));
+
+            if (desktop == nullptr && entry.id != QUIT && !entry.id.startsWith(BUILD))
+            {
+               tools->addAction(action);
+            }
+         }
+
+         // The files opened last change their places.
+         if (desktop != nullptr && !entry.id.startsWith(RECENT))
+         {
+            desktop->add(entry.id, *action);
+         }
+      }
+   };
+
+   while (at < entries.size())
+   {
+      const MenuData& top = entries[at++];
+      fill(*menuBar()->addMenu(top.label), top.child_count);
+   }
+
+   if (desktop != nullptr)
+   {
+      desktop->complete(*tools, [this] { open_settings(); });
+   }
+   else
+   {
+      QMenu* const settings = menuBar()->addMenu(i18n("Settings"));
+      QAction* const open = settings->addAction(QIcon::fromTheme(QStringLiteral("configure")),
+                                                i18n("Configure CapsuleCreatures Studio..."));
+      connect(open, &QAction::triggered, this, &MainWindow::open_settings);
+   }
+
+   build_help_menu();
+}
+
+void MainWindow::build_help_menu()
+{
+   delete help;
+#if KXMLGUI_VERSION >= QT_VERSION_CHECK(6, 9, 0)
+   help = new KHelpMenu(this);
+#else
+   help = new KHelpMenu(this, KAboutData::applicationData(), false);
+#endif
+   QMenu* const help_menu = help->menu();
+   QAction* const first = help_menu->actions().value(0);
+
+   for (const MenuData& entry : studio.help())
+   {
+      record = new QAction(entry.label, help_menu);
+      record->setToolTip(entry.tip);
+      connect(record, &QAction::triggered, this, [this, id = entry.id]
+      {
+         commit();
+         performance->note_display();
+         studio.command(id);
+      });
+      help_menu->insertAction(first, record);
+   }
+
+   help_menu->insertSeparator(first);
+   menuBar()->addMenu(help_menu);
 }
 
 void MainWindow::show_build_tools()
@@ -547,7 +624,7 @@ void MainWindow::show_build_tools()
    {
       for (QAction* const action : tool_actions.values(entry.id))
       {
-         show_entry(*action, entry);
+         show_entry(*action, entry, is_native());
          action->setToolTip(entry.tip.isEmpty() ? entry.label : entry.tip);
       }
    }
@@ -573,24 +650,21 @@ void MainWindow::refresh()
       return;
    }
 
+   // Before a view is chosen there is nothing else to show.
+   if (view.isEmpty())
+   {
+      return;
+   }
+
    if (studio.opened() != opened)
    {
       opened = studio.opened();
       build_pages();
    }
 
-   if (!forms.isEmpty())
+   if (pages != nullptr)
    {
-      const int page = studio.current_page();
-      const ::rust::Vec<PageData> labels = studio.pages();
-      show_page_labels(labels);
-      pages->setCurrentPage(page_items[page]);
-      const ::rust::Vec<ElementData> form = studio.form();
-      QElapsedTimer passed;
-      passed.start();
-      forms[page]->show_form(form);
-      studio.note_call(labels[static_cast<size_t>(page)].id + QStringLiteral(": show the form's controls"),
-                       static_cast<double>(passed.nsecsElapsed()) / NANOSECONDS_PER_MILLISECOND);
+      pages->show_pages();
    }
 
    performance->follow();
@@ -599,6 +673,15 @@ void MainWindow::refresh()
    status->setText(studio.status());
    show_menus();
    show_build_tools();
+
+   if (desktop != nullptr)
+   {
+      const auto* const shown = static_cast<NativeView*>(pages);
+      desktop->show_sidebar(shown != nullptr);
+      desktop->show_place(shown != nullptr ? shown->front() : nullptr, shown != nullptr ? shown->help() : QString());
+   }
+
+   watch_build();
    take_results();
 
    if (const QuestionData question = studio.take_question(); !question.id.isEmpty())

@@ -187,7 +187,7 @@ int FlowLayout::arrange(const QRect& rect, bool is_real) const
             QSize wanted = wanted_size(*items[i], rect.width());
             wanted.rwidth() += grows(i, Qt::Horizontal) ? extra : 0;
             wanted.setHeight(grows(i, Qt::Vertical) ? room : wanted.height());
-            wanted.setWidth(std::min(wanted.width(), rect.width()));
+            wanted.setWidth(std::min({wanted.width(), rect.width(), items[i]->maximumSize().width()}));
             const QRect place(QPoint(x, y), QSize(wanted.width(), std::max(height, wanted.height())));
             // Fields stand on one line; beside a list or a group everything starts at the top.
             const Qt::Alignment height_way = height > HIGHEST_FIELD ? Qt::AlignTop : Qt::AlignVCenter;

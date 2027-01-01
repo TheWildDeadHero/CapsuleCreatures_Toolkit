@@ -14,6 +14,7 @@ mod json_text;
 pub mod launch;
 mod map_contents;
 pub mod maps;
+pub mod native;
 mod notebook;
 pub mod page;
 mod pages;
@@ -32,6 +33,7 @@ pub use form::{
    Symbol, Tone,
 };
 pub use game::{GAME_FILES, Game, GameRef};
+pub use native::{Dock, Layout, Pane, Part, Place, Role, View};
 pub use notebook::{Notebook, accepted};
 pub use page::{Answer, Ask, AskKind, Completion, Page, Sound, SoundChange};
 pub use settings::Settings;

@@ -41,7 +41,14 @@ public:
 
    QSize sizeHint() const override;
 
+   /// Sets what can be done to the list: each is the press of a button of the page.
+   void set_actions(const ::rust::Vec<MenuData>& wanted);
+
+   /// The keys that do an action while the list has the focus; none for most roles.
+   static QKeySequence keys_of(ActionRole role);
+
 protected:
+   bool event(QEvent* event) override;
    void changeEvent(QEvent* event) override;
    void contextMenuEvent(QContextMenuEvent* event) override;
    void dropEvent(QDropEvent* event) override;
@@ -67,6 +74,12 @@ private:
    /// The user changed a cell.
    void cell_changed(QTreeWidgetItem* item, int column);
 
+   /// The action that keys stand for, if it can be done now.
+   const MenuData* action_of(const QKeyEvent& keys) const;
+
+   /// Adds the actions to a context menu, but for those that the page's own entries name.
+   void add_actions(QMenu& menu, const QString& row);
+
    static QString key_of(const QTreeWidgetItem* item);
 
    Studio& studio;
@@ -74,6 +87,9 @@ private:
    CellDelegate* const delegate;
    QStringList structure;
    QStringList titles;
+
+   /// What can be done to the list.
+   ::rust::Vec<MenuData> actions;
 
    /// True until an element is shown the first time.
    bool is_empty = true;

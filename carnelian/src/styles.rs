@@ -22,6 +22,19 @@ const STYLES: &str = "
    .hint { padding: 6px; }
    .drop-above { box-shadow: inset 0 2px @accent_bg_color; }
    .drop-below { box-shadow: inset 0 -2px @accent_bg_color; }
+   .view-card { padding: 0; border-radius: 12px; }
+   button.card.view-card:checked { background: @card_bg_color; box-shadow: inset 0 0 0 3px @accent_bg_color; }
+   .page-tools { padding: 3px 12px 6px 12px; }
+   .page-foot { padding: 6px 12px; border-top: 1px solid alpha(currentColor, 0.1); }
+   .pane-title { margin: 9px 12px 0 12px; }
+   .pane-handle { background: none; border-left: 1px solid alpha(currentColor, 0.12); }
+   .problem { padding: 9px 12px; color: @error_color; background-color: alpha(@error_bg_color, 0.12); }
+   .list-actions { padding: 3px; border-top: 1px solid alpha(currentColor, 0.1); }
+   .list-frame { border-radius: 9px; }
+   .list-frame .dense-list .cell button { min-height: 20px; min-width: 20px; padding: 0; }
+   .controls { margin: 6px 0; }
+   .navigation-sidebar > row.part { min-height: 30px; }
+   .navigation-sidebar > row.group-heading { min-height: 24px; margin-top: 6px; }
 ";
 
 /// The class of a control whose value is only there by default.

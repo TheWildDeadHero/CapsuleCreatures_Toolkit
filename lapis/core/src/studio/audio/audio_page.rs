@@ -18,6 +18,7 @@ use crate::error::Outcome;
 use crate::studio::GameRef;
 use crate::studio::canvas::Canvas;
 use crate::studio::form::{Element, Input, Kind, MenuItem, Row, Tone};
+use crate::studio::native::Part;
 use crate::studio::notebook::Notebook;
 use crate::studio::page::{Answer, Ask, AskKind, Page, SoundChange};
 use crate::studio::plugins::{AUDIO_HOST, tabs_for};
@@ -483,6 +484,27 @@ impl Page for AudioPage {
          vec![self.tabs.form(), self.problem_list()],
       )
       .growing()
+   }
+
+   fn parts(&self) -> Vec<Part> {
+      if self.manifest.is_some() {
+         self.tabs.parts()
+      } else {
+         Vec::new()
+      }
+   }
+
+   fn front_part(&self) -> Option<String> {
+      self.tabs.front_part().filter(|_| self.manifest.is_some())
+   }
+
+   fn front_form(&self) -> Element {
+      if self.manifest.is_some() {
+         let parts = vec![self.tabs.front_form(), self.problem_list()];
+         Element::group(Kind::Column, "audio.page", parts).growing()
+      } else {
+         self.form()
+      }
    }
 
    fn show_part(&mut self, id: &str) -> bool {

@@ -18,7 +18,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Core DBus Gui Multimedia Widgets)
-find_package(KF6 ${KF_MIN_VERSION} REQUIRED COMPONENTS ColorScheme Config CoreAddons I18n IconThemes WidgetsAddons XmlGui)
+find_package(KF6 ${KF_MIN_VERSION} REQUIRED COMPONENTS ColorScheme Config ConfigWidgets CoreAddons I18n IconThemes WidgetsAddons XmlGui)
 
 # Joins the Rust core to the interface: builds the bridge's crate with cargo and adds its generated headers.
 FetchContent_Declare(CxxQt GIT_REPOSITORY https://github.com/KDAB/cxx-qt-cmake.git GIT_TAG ${CXX_QT_CMAKE_VERSION})
@@ -27,6 +27,7 @@ cxx_qt_import_crate(MANIFEST_PATH ../Cargo.toml CRATES studio_bridge CRATE_TYPES
                     QT_MODULES Qt6::Core Qt6::Gui)
 
 add_executable(projectlapis
+   src/action_list.cpp
    src/ask_dialog.cpp
    src/canvas_widget.cpp
    src/cell_delegate.cpp
@@ -38,16 +39,27 @@ add_executable(projectlapis
    src/looks.cpp
    src/main.cpp
    src/main_window.cpp
-   src/row_list.cpp
+   src/native/desktop_actions.cpp
+   src/native/native_view.cpp
+   src/native/navigation.cpp
+   src/native/place_view.cpp
+   src/page_area.cpp
    src/performance.cpp
+   src/python_view.cpp
+   src/role_icons.cpp
+   src/row_list.cpp
    src/section_box.cpp
+   src/settings_dialog.cpp
    src/sound_player.cpp
+   src/view_chooser.cpp
 )
 target_link_libraries(projectlapis PRIVATE
    studio_bridge
    Qt6::Core Qt6::DBus Qt6::Gui Qt6::Multimedia Qt6::Widgets
-   KF6::ColorScheme KF6::ConfigCore KF6::CoreAddons KF6::I18n KF6::IconThemes KF6::WidgetsAddons KF6::XmlGui
+   KF6::ColorScheme KF6::ConfigCore KF6::ConfigWidgets KF6::CoreAddons KF6::I18n KF6::IconThemes KF6::WidgetsAddons
+   KF6::XmlGui
 )
+target_include_directories(projectlapis PRIVATE src)
 target_compile_definitions(projectlapis PRIVATE TRANSLATION_DOMAIN="projectlapis"
                            LAPIS_VERSION="${PROJECT_VERSION}")
 

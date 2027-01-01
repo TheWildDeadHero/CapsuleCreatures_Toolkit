@@ -14,7 +14,9 @@
 #include <vector>
 
 class QKeyEvent;
+class QLabel;
 class QLineEdit;
+class QVBoxLayout;
 
 namespace lapis
 {
@@ -31,6 +33,9 @@ public:
    /// @param parent   parent widget
    FormView(Studio& studio, bool is_live, QWidget* parent);
    ~FormView() override;
+
+   /// Lays the forms out as KDE's own: names and controls of a whole page in line. Call it before the first form.
+   void use_native_layout();
 
    /// Shows elements.
    /// @param elements  every element followed by those inside it
@@ -83,6 +88,24 @@ private:
    void arrange_row(Node& node, const Elements& elements, const std::vector<size_t>& places);
    void arrange_column(Node& node, const Elements& elements, const std::vector<size_t>& places);
 
+   /// Keeps a field from becoming wider than what is read at a glance.
+   void limit_width(const Node& field) const;
+
+   /// Puts short fields that follow each other into columns, in the desktop's own view.
+   /// @param node    the container
+   /// @param first   the first of them
+   /// @param layout  takes the columns
+   /// @return how many it took; 0: they are too few
+   size_t arrange_short_fields(Node& node, size_t first, QVBoxLayout& layout) const;
+
+   /// Gives the names beside the controls of a page one width.
+   void line_up_page(const Node& page) const;
+
+   /// Finds the names beside controls.
+   /// @param node    a container
+   /// @param labels  takes the names of the page that the container is part of
+   void line_up(const Node& node, QList<QLabel*>& labels) const;
+
    /// Tells the page about Enter in a control that takes it.
    /// @return whether the key is used up
    bool take_enter(const QWidget& widget, const QKeyEvent& keys);
@@ -104,6 +127,7 @@ private:
 
    Studio& studio;
    const bool is_live;
+   bool is_native = false;
    std::unique_ptr<Node> root;
    QHash<QString, Node*> nodes;
 

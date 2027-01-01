@@ -9,8 +9,12 @@ use gtk::glib;
 use studio_core::studio::{Element, Input, Kind};
 
 use crate::canvas::CanvasView;
-use crate::fields::{CHOICE_LETTERS, Control, Read, Update, make_progress, make_text, suggests};
+use crate::fields::{
+   CHOICE_LETTERS, Control, Read, Update, make_problem, make_progress, make_text, suggests,
+};
 use crate::narrow::narrow;
+use crate::native::arrange::{FORM_WIDTH, arrange_form, arrange_line, is_wide, make_line};
+use crate::native::list_actions::ActionStrip;
 use crate::row_list::RowList;
 use crate::studio::StudioRef;
 use crate::styles::BY_DEFAULT;
@@ -28,11 +32,12 @@ const MOST_TABS_ABOVE: usize = 6;
 /// The value of what is on.
 const TRUE: &str = "true";
 
-type NodeRef = Rc<Node>;
+/// A control as the form keeps it.
+pub type NodeRef = Rc<Node>;
 
 /// What a control was made for: while it is the same, the control is used again.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct Signature {
+pub struct Signature {
    id: String,
    kind: Kind,
    has_label: bool,
@@ -53,11 +58,14 @@ impl Signature {
 }
 
 /// An element's control.
-struct Node {
+pub struct Node {
    id: String,
-   kind: Kind,
-   signature: Signature,
-   widget: gtk::Widget,
+   /// The element's kind.
+   pub kind: Kind,
+   /// What the control was made for.
+   pub signature: Signature,
+   /// What is in the form.
+   pub widget: gtk::Widget,
    /// The box that holds the elements inside.
    body: Option<gtk::Box>,
    update: Update,
@@ -75,6 +83,8 @@ pub struct Shared {
    pub studio: StudioRef,
    /// True: every change goes to the page at once; false: the values are asked for (a dialog).
    pub is_live: bool,
+   /// True: the form stands in the desktop's own view; false: it is laid out as in the Python editor.
+   pub is_native: bool,
    nodes: RefCell<HashMap<String, NodeRef>>,
    canvases: RefCell<HashMap<String, Rc<CanvasView>>>,
    /// True while controls are being filled: their signals are not the user's.
@@ -128,9 +138,19 @@ pub struct FormView {
 impl FormView {
    /// An empty form.
    pub fn new(studio: &StudioRef, is_live: bool) -> Self {
+      Self::made(studio, is_live, false)
+   }
+
+   /// An empty form for the desktop's own view.
+   pub fn native(studio: &StudioRef) -> Self {
+      Self::made(studio, true, true)
+   }
+
+   fn made(studio: &StudioRef, is_live: bool, is_native: bool) -> Self {
       let shared = Shared {
          studio: studio.clone(),
          is_live,
+         is_native,
          nodes: RefCell::default(),
          canvases: RefCell::default(),
          is_filling: Cell::new(false),
@@ -146,7 +166,8 @@ impl FormView {
 
    /// Shows an element and everything inside it.
    pub fn show(&self, form: &Element) {
-      let known = self.root.borrow().clone().filter(|root| root.id == form.id);
+      let known = self.root.borrow().clone();
+      let known = known.filter(|root| root.id == form.id && root.kind == form.kind);
       let root = known.unwrap_or_else(|| {
          // Another form than before: nothing of the old one stays.
          if let Some(old) = self.root.take() {
@@ -155,7 +176,14 @@ impl FormView {
             self.shared.canvases.borrow_mut().clear();
          }
 
-         let root = with_margins(self.shared.make(form, false));
+         let root = self.shared.make(form, false);
+
+         // A bar of tools has its room around it from the bar.
+         let root = if form.kind == Kind::Row {
+            root
+         } else {
+            with_margins(root)
+         };
          self.widget.append(&root.widget);
          self.root.replace(Some(root.clone()));
          root
@@ -242,23 +270,45 @@ fn regain_focus(widget: &gtk::Widget) {
 }
 
 /// Whether an element stands as a row of a boxed list where elements are below each other.
-fn is_list_row(signature: &Signature) -> bool {
-   signature.has_label
+pub fn is_list_row(signature: &Signature) -> bool {
+   let is_named_field = signature.has_label
       && matches!(
          signature.kind,
          Kind::Choice | Kind::Number | Kind::Decimal | Kind::Line | Kind::Color | Kind::Check
-      )
+      );
+   is_named_field || signature.kind == Kind::Field
 }
 
 impl Shared {
    // -- making controls ----------------------------------------------------------------------------------------------
 
    /// Makes an element's control, without the elements inside it. `is_row`: it goes into a boxed list.
-   fn make(self: &Rc<Self>, element: &Element, is_row: bool) -> NodeRef {
-      let control = match element.kind {
+   fn make_control(self: &Rc<Self>, element: &Element, is_row: bool) -> Control {
+      match element.kind {
          Kind::Split | Kind::Column | Kind::Row | Kind::Scroll | Kind::Section | Kind::Tabs => {
             self.make_container(element)
          }
+         Kind::Field => {
+            let (row, body, title) = make_line();
+            let update = move |shown: &Element| {
+               title.set_label(&shown.label);
+               title.set_visible(!shown.label.is_empty());
+            };
+            Control::new(&row, update).holding(&body)
+         }
+         Kind::Group => {
+            let body = gtk::Box::new(gtk::Orientation::Vertical, SPACING);
+            let title = gtk::Label::builder()
+               .xalign(0.0)
+               .wrap(true)
+               .css_classes(["heading"])
+               .build();
+            let group = gtk::Box::new(gtk::Orientation::Vertical, SPACING);
+            group.append(&title);
+            group.append(&body);
+            Control::new(&group, move |shown| title.set_label(&shown.label)).holding(&body)
+         }
+         Kind::Problem if self.is_native => make_problem(),
          Kind::Heading | Kind::Text | Kind::Note | Kind::Problem => make_text(element),
          Kind::Progress => make_progress(),
          Kind::Button | Kind::Toggle => self.make_button(element),
@@ -275,6 +325,19 @@ impl Shared {
          Kind::Rows => {
             let rows = RowList::new(&self.studio, element);
             let read = rows.clone();
+
+            if self.is_native {
+               let strip = ActionStrip::new(&rows);
+               let widget = strip.widget.clone();
+               let update = move |shown: &Element, _: bool| {
+                  rows.show(shown);
+                  strip.show(&shown.items);
+               };
+               return self
+                  .under_label(element, &widget, update)
+                  .reading(move || read.value());
+            }
+
             let update = move |shown: &Element, _: bool| rows.show(shown);
             self
                .under_label(element, &read.widget, update)
@@ -288,7 +351,11 @@ impl Shared {
                .insert(element.id.clone(), canvas.clone());
             Control::new(&canvas.widget.clone(), move |_| canvas.refresh())
          }
-      };
+      }
+   }
+
+   fn make(self: &Rc<Self>, element: &Element, is_row: bool) -> NodeRef {
+      let control = self.make_control(element, is_row);
       let node = Rc::new(Node {
          id: element.id.clone(),
          kind: element.kind,
@@ -320,8 +387,21 @@ impl Shared {
                .hscrollbar_policy(gtk::PolicyType::Never)
                .propagate_natural_height(true)
                .vexpand(true)
-               .child(&body)
                .build();
+
+            // A form of fields is no wider than it is easy to read.
+            if self.is_native {
+               let clamp = adw::Clamp::builder().child(&body).build();
+               scroller.set_child(Some(&clamp));
+               let update = move |shown: &Element| {
+                  let widest = if is_wide(shown) { i32::MAX } else { FORM_WIDTH };
+                  clamp.set_maximum_size(widest);
+                  clamp.set_tightening_threshold(widest);
+               };
+               return Control::new(&scroller, update).holding(&body);
+            }
+
+            scroller.set_child(Some(&body));
             Control::new(&scroller, |_| {}).holding(&body)
          }
          Kind::Section => {
@@ -333,6 +413,11 @@ impl Shared {
                .build();
             let expander = gtk::Expander::builder().child(&body).label_widget(&title).build();
             body.set_margin_top(SPACING);
+
+            if self.is_native {
+               title.add_css_class("heading");
+            }
+
             let (shared, id) = (Rc::downgrade(self), element.id.clone());
             expander.connect_expanded_notify(move |expander| {
                if let Some(shared) = shared.upgrade() {
@@ -475,7 +560,10 @@ impl Shared {
       };
       let mut old = node.children.take();
       let before: Vec<gtk::Widget> = old.iter().map(|node| node.widget.clone()).collect();
-      let is_column = matches!(element.kind, Kind::Column | Kind::Scroll | Kind::Section);
+      let is_column = matches!(
+         element.kind,
+         Kind::Column | Kind::Scroll | Kind::Section | Kind::Group
+      );
       let mut children = Vec::new();
 
       for child in &element.children {
@@ -513,6 +601,8 @@ impl Shared {
             children.iter().for_each(|child| wrap.append(&child.widget));
             body.append(&wrap);
          }
+         Kind::Field => arrange_line(body, &children, element),
+         _ if self.is_native => arrange_form(body, &children),
          _ => arrange_column(body, &children),
       }
 
@@ -548,7 +638,7 @@ fn clear(body: &gtk::Box, kept: &[NodeRef]) {
 }
 
 /// Takes a control out of the container it is in.
-fn detach(widget: &gtk::Widget) {
+pub fn detach(widget: &gtk::Widget) {
    let Some(parent) = widget.parent() else {
       return;
    };
