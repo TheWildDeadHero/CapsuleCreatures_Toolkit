@@ -99,11 +99,12 @@ internal sealed partial class MapView : UserControl
 
    /// <summary>The parts that stand beside the map in the system's own view.</summary>
    public IReadOnlyList<(string id, string title, PaneDock dock, double width, FrameworkElement content)> parts =>
-   [
-      ("map/maps", "Maps", PaneDock.Start, LIST_WIDTH, maps),
-      ("map/layers", "Layers", PaneDock.End, PALETTE_WIDTH, side.settings_part),
-      ("map/metatiles", "Metatiles", PaneDock.End, PALETTE_WIDTH, side.palette_part),
-   ];
+      ((string, string, PaneDock, double, FrameworkElement)[])
+      [
+         ("map/maps", "Maps", PaneDock.Start, LIST_WIDTH, maps),
+         ("map/layers", "Layers", PaneDock.End, PALETTE_WIDTH, side.settings_part),
+         ("map/metatiles", "Metatiles", PaneDock.End, PALETTE_WIDTH, side.palette_part),
+      ];
 
    /// <summary>Shows a map editor's state.</summary>
    public void open(MapSession shown)
@@ -172,7 +173,7 @@ internal sealed partial class MapView : UserControl
          Text = "Overlay:", VerticalAlignment = VerticalAlignment.Center,
       }, overlay, zoom);
       fill_tools();
-      rows.fill([tool_row, view_row], [0, 0]);
+      rows.fill((UIElement[])[tool_row, view_row], (double[])[0, 0]);
       return Build.column(rows, tool_options);
    }
 

@@ -131,7 +131,7 @@ internal sealed class NativeLayout : IStudioLayout
       // The panes are the window's, so their menu is added here.
       return studio.native_menus.Select(menu => menu.title != VIEW_MENU ? menu : menu with
       {
-         entries =
+         entries = (MenuEntry[])
          [
             .. menu.entries,
             new MenuEntry(),

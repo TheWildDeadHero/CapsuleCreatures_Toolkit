@@ -84,7 +84,7 @@ internal sealed partial class PageFrame : UserControl
       heading.Text = title;
       help.Text = layout.help;
       help_button.Visibility = layout.help.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-      remarks.show([.. page_remarks, .. layout.foot]);
+      remarks.show((Node[])[.. page_remarks, .. layout.foot]);
 
       if (layout.main is MapEditor editor)
       {
@@ -157,7 +157,7 @@ internal sealed partial class PageFrame : UserControl
          }
       }
 
-      main = shown_main.update([layout.main]).controls[0].element;
+      main = shown_main.update((Node[])[layout.main]).controls[0].element;
       parts = layout.panes.Select(pane =>
       {
          card_of(pane.id).show(pane);

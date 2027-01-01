@@ -1,6 +1,7 @@
 using Jade.App.Controls;
 using Jade.App.Panels;
 using Jade.Core.Pages.Native;
+using Jade.Core.Panels;
 using Button = Microsoft.UI.Xaml.Controls.Button;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -58,7 +59,7 @@ internal sealed partial class PaneCard : UserControl
    public void show(PagePane pane)
    {
       heading.Text = pane.title;
-      (IReadOnlyList<Shown> controls, bool is_new) = inside.update([pane.content]);
+      (IReadOnlyList<Shown> controls, bool is_new) = inside.update((Node[])[pane.content]);
 
       if (is_new)
       {
