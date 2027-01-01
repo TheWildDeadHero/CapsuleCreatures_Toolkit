@@ -1,0 +1,15 @@
+/*
+ * What Haiku shows about the application: its signature, its version and the files it opens. Its icons are
+ * in a file of their own, which tools/draw_icons.py writes.
+ */
+resource app_signature "application/x-vnd.CapsuleCreatures-Studio";
+
+resource app_name_catalog_entry "x-vnd.CapsuleCreatures-Studio:System name:ProjectJasper";
+
+resource app_flags B_SINGLE_LAUNCH;
+
+resource file_types message {
+   "types" = "application/json"
+};
+
+#include "icons.rdef"

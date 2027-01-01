@@ -1,0 +1,50 @@
+# Builds and tests ProjectJasper, the Haiku application in jasper/, when it or what it is compared with changes: unit
+# tests, and the comparisons with the Python editor and the engine's compilers. GitHub has no Haiku machines, so the
+# application itself is not built here.
+# Actions are pinned to full commit SHAs; the comment names the release tag.
+name: jasper
+
+on:
+   push:
+      paths: ["jasper/**", "jade/tests/parity/**", "editor/capsule_studio/**", ".github/workflows/jasper.yml"]
+   pull_request:
+      paths: ["jasper/**", "jade/tests/parity/**", "editor/capsule_studio/**", ".github/workflows/jasper.yml"]
+   workflow_dispatch:
+
+concurrency:
+   group: ${{ github.workflow }}-${{ github.ref }}
+   cancel-in-progress: true
+
+permissions:
+   contents: read
+
+env:
+   ENGINE_REPO: TheWildDeadHero/CapsuleCreatures_Engine
+   PYTHONDONTWRITEBYTECODE: "1"
+
+jobs:
+   core:
+      runs-on: ubuntu-24.04
+      timeout-minutes: 60
+      steps:
+         - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+           with:
+              path: toolkit
+         - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+           with:
+              repository: ${{ env.ENGINE_REPO }}
+              path: engine
+         - name: Build
+           run: |
+              cmake -S toolkit/jasper -B build -DJASPER_WARNINGS_AS_ERRORS=ON
+              cmake --build build --parallel "$(nproc)"   # without a number, make starts every compiler at once
+         - name: Unit tests
+           env:
+              JASPER_TEST_ENGINE: ${{ github.workspace }}/engine
+           run: ctest --test-dir build --output-on-failure
+         - name: Comparison with the Python editor and the engine's compilers
+           run: python3 toolkit/jasper/tests/parity/run_all.py --engine engine --toolkit toolkit --build build
+         - name: Comparison of the map editor, with Jade's script
+           run: |
+              python3 toolkit/jade/tests/parity/compare_with_onyx.py --engine engine --toolkit toolkit \
+                 --jade build/jasper --rounds 4

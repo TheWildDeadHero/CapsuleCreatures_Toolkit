@@ -1,0 +1,11 @@
+// Made by CMake from the Python programs in src/core/plugins. Do not edit.
+#include "plugins/plugin_host.h"
+#include "plugins/python_editor.h"
+
+namespace jasper
+{
+
+const char* const kPluginHostScript = R"~~~(@JASPER_PLUGIN_HOST@)~~~";
+const char* const kToolStarterScript = R"~~~(@JASPER_TOOL_STARTER@)~~~";
+
+} // namespace jasper
