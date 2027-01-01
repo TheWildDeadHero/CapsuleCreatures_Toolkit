@@ -3,8 +3,10 @@
 #include "studio_window.h"
 
 #include <algorithm>
+#include <utility>
 
 #include <Application.h>
+#include <Autolock.h>
 #include <CardLayout.h>
 #include <FindDirectory.h>
 #include <LayoutBuilder.h>
@@ -17,8 +19,12 @@
 
 #include "data_window.h"
 #include "dialogs.h"
+#include "collections.h"
 #include "errors.h"
+#include "icons.h"
 #include "page_item.h"
+#include "panels/icon_names.h"
+#include "studio_commands.h"
 #include "tasks.h"
 #include "text.h"
 
@@ -41,30 +47,20 @@ constexpr float kSmallestHeight = 48;
 constexpr float kPageShare = 3;
 constexpr float kLogShare = 1;
 
+/// Lines of the build log the project's window grows by.
+constexpr float kLogLines = 14;
+
+/// The buttons that open the pages: how many stand in a row, and the size of their icons.
+constexpr int32 kPageColumns = 3;
+constexpr int32 kPageIcon = 32;
+
+/// The name the main window's place is kept under. It must differ from every page's id, and "project" is one.
+constexpr const char* kMainWindow = "main";
+
 /// Files the menu of recent ones lists.
 constexpr int32 kRecentFiles = 10;
 
-/// Microseconds a line stays in the status bar, and how often its end is told.
-constexpr bigtime_t kSaidFor = 6'000'000;
-constexpr int32 kOnce = 1;
-
-constexpr uint32 kChooseFile = 'jOpn';
-constexpr uint32 kNewGame = 'jNew';
-constexpr uint32 kOpenSample = 'jSam';
-constexpr uint32 kAddWorld = 'jAdd';
-constexpr uint32 kViewData = 'jDat';
-constexpr uint32 kSave = 'jSav';
-constexpr uint32 kSavePage = 'jSvP';
-constexpr uint32 kShowPage = 'jShw';
-
-constexpr uint32 kRefresh = 'jRef';
-constexpr uint32 kForgetSaid = 'jFor';
 constexpr uint32 kPageChosen = 'jPag';
-constexpr uint32 kMenuUsed = 'jMnu';
-
-/// Field with the number of a menu entry, or of a page.
-constexpr const char* kEntry = "entry";
-
 /// Characters the list of pages is wide.
 constexpr float kPageListWidth = 13;
 
@@ -92,6 +88,15 @@ std::filesystem::path settings_file()
              : std::filesystem::path();
 }
 
+/// Shows or hides a view.
+void set_shown(BView& view, bool is_shown)
+{
+   if (view.IsHidden(&view) == is_shown)
+   {
+      is_shown ? view.Show() : view.Hide();
+   }
+}
+
 } // namespace
 
 StudioWindow::StudioWindow() :
@@ -101,19 +106,12 @@ StudioWindow::StudioWindow() :
       send_task(BMessenger(this), [work = std::move(work)](const BMessage&) { work(); });
    }),
    menus_(new BMenuBar("menus")), page_list_(new BListView("pages")), page_place_(new BView("page place", 0)),
-   build_buttons_(new NodeView(dispatch_)), build_log_(new NodeView(dispatch_)),
-   status_(new BStringView("status", ""))
+   page_grid_(new BGridView("page buttons")), build_buttons_(new NodeView(dispatch_)),
+   build_log_(new NodeView(dispatch_)), status_(new StatusLine())
 {
-   status_->SetTruncation(B_TRUNCATE_END);
-   status_->SetExplicitMinSize(BSize(0, B_SIZE_UNSET));
-   status_->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
    page_place_->SetLayout(new BCardLayout());
-
-   // A page that needs more height than there is must not push the status bar out of the window.
-   page_place_->SetExplicitMinSize(BSize(B_SIZE_UNSET, 0));
    build_buttons_->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNSET));
    build_log_->Hide();
-   add_menus();
    add_pages();
 
    BLayoutBuilder::Group<>(this, B_VERTICAL, 0)
@@ -127,6 +125,7 @@ StudioWindow::StudioWindow() :
          .SetInsets(B_USE_SMALL_SPACING)
          .AddGroup(B_HORIZONTAL, B_USE_DEFAULT_SPACING, kPageShare)
             .Add(page_list_)
+            .Add(page_grid_)
             .Add(page_place_)
          .End()
          .Add(build_log_, kLogShare)
@@ -144,11 +143,7 @@ StudioWindow::StudioWindow() :
       (new DataWindow(*this, std::move(file)))->Show();
    };
    studio_.games().on_opened = [this](const std::filesystem::path& file) { note_opened(file); };
-
-   float unit = be_plain_font->StringWidth("m");
-   GetLayout()->SetExplicitMinSize(BSize(kSmallestWidth * unit, kSmallestHeight * unit));
-   ResizeTo(kStartWidth * unit, kStartHeight * unit);
-   refresh();
+   dialogs::set_front(*this);
 }
 
 StudioWindow::~StudioWindow()
@@ -170,41 +165,196 @@ StudioWindow::~StudioWindow()
    }
 }
 
-void StudioWindow::add_pages()
+std::optional<StudioView> StudioWindow::chosen()
 {
+   return chosen_view(studio_.settings());
+}
+
+bool StudioWindow::is_haiku() const
+{
+   return shown_view_ == StudioView::Haiku;
+}
+
+void StudioWindow::start(StudioView view)
+{
+   choose_view(studio_.settings(), view);
+   arrange(view);
+   Show();
+}
+
+void StudioWindow::arrange(StudioView view)
+{
+   shown_view_ = view;
+   studio_.show_pages_beside(is_haiku());
+   front_page_ = studio_.page().id();
+   add_menus();
+
+   // The project's window is as small as what is in it.
+   float unit = be_plain_font->StringWidth("m");
+   float line = be_plain_font->Size() * kLogLines;
+   GetLayout()->SetExplicitMinSize(is_haiku() ? BSize(B_SIZE_UNSET, B_SIZE_UNSET)
+                                              : BSize(kSmallestWidth * unit, kSmallestHeight * unit));
+
+   // A page that needs more height than there is must not push the status bar out of the window.
+   page_place_->SetExplicitMinSize(BSize(B_SIZE_UNSET, is_haiku() ? B_SIZE_UNSET : 0));
+   build_log_->SetExplicitMinSize(BSize(B_SIZE_UNSET, is_haiku() ? line : B_SIZE_UNSET));
+   refresh();
+   place();
+}
+
+void StudioWindow::change_view(StudioView view)
+{
+   if (view == shown_view_)
+   {
+      return;
+   }
+
+   {
+      BAutolock guard(lock_);
+      keep_place();
+      choose_view(studio_.settings(), view);
+   }
+
+   end_page_windows();
+   BAutolock guard(lock_);
+
+   // A view that is not shown any more would stay behind the changes.
+   for (auto& [id, shown] : page_views_)
+   {
+      shown->RemoveSelf();
+      delete shown;
+   }
+
+   page_views_.clear();
+   arrange(view);
+
+   if (is_haiku() && studio_.file())
+   {
+      open_last_pages();
+   }
+}
+
+void StudioWindow::end_page_windows()
+{
+   std::map<std::string, PageWindow*> ending;
+
+   {
+      BAutolock guard(lock_);
+      ending = std::exchange(page_windows_, {});
+      dialogs::set_front(*this);
+   }
+
+   for (auto& [id, window] : ending)
+   {
+      window->end();
+   }
+}
+
+void StudioWindow::open_page(StudioPage& page)
+{
+   PageWindow*& window = page_windows_[page.id()];
+
+   if (window == nullptr)
+   {
+      window = new PageWindow(studio_, page, lock_, dispatch_, BMessenger(this));
+      window->on_closed = [this] { note_open_windows(); };
+      window->on_front = [this, id = page.id()]
+      {
+         front_page_ = id;
+         note_open_windows();
+         studio_.show_page(id);
+      };
+   }
+
+   front_page_ = page.id();
+   window->come_to_front();
+}
+
+void StudioWindow::open_last_pages()
+{
+   std::vector<std::string> last = open_windows(studio_.settings());
+
+   if (last.empty())
+   {
+      last.push_back(studio_.page().id());
+   }
+
    for (const std::unique_ptr<StudioPage>& page : studio_.pages())
    {
-      page_list_->AddItem(new PageItem(page->title().c_str()));
+      if (contains(last, page->id()))
+      {
+         open_page(*page);
+      }
+   }
+}
+
+void StudioWindow::note_open_windows()
+{
+   std::vector<std::string> open;
+
+   for (const auto& [id, window] : page_windows_)
+   {
+      if (window->is_open())
+      {
+         open.push_back(id);
+      }
+   }
+
+   keep_open_windows(studio_.settings(), open);
+}
+
+void StudioWindow::add_pages()
+{
+   for (size_t i = 0; i < studio_.pages().size(); i++)
+   {
+      std::string title = studio_.pages()[i]->title();
+      page_list_->AddItem(new PageItem(title.c_str()));
+
+      auto* shown = new BMessage(kShowPage);
+      shown->AddInt32(kEntry, static_cast<int32>(i));
+      auto* button = new BButton(title.c_str(), title.c_str(), shown);
+      button->SetExplicitMaxSize(BSize(B_SIZE_UNLIMITED, B_SIZE_UNLIMITED));
+      show_icon(*button, icon_of_page(title), kPageIcon);
+      int32 place = static_cast<int32>(i);
+      page_grid_->GridLayout()->AddView(button, place % kPageColumns, place / kPageColumns);
+      page_buttons_.push_back(button);
    }
 
    page_list_->SetSelectionMessage(new BMessage(kPageChosen));
    page_list_->SetExplicitMinSize(BSize(character_width(kPageListWidth), B_SIZE_UNSET));
    page_list_->SetExplicitMaxSize(BSize(character_width(kPageListWidth), B_SIZE_UNLIMITED));
-
-   // One page needs no list.
-   if (studio_.pages().size() == 1)
-   {
-      page_list_->Hide();
-   }
 }
 
 void StudioWindow::add_menus()
 {
+   page_menus_.reset();
+   menus_->RemoveItems(0, menus_->CountItems(), true);
    recent_menu_ = new BMenu("Open recent");
    add_world_item_ = new BMenuItem("Add world to game" B_UTF8_ELLIPSIS, new BMessage(kAddWorld));
-   auto* page_menu = new BMenu("Go to page");
+   save_page_item_ = new BMenuItem("Save", new BMessage(kSavePage), 'S');
+   save_item_ = new BMenuItem("Save all", new BMessage(kSave), 'S', B_SHIFT_KEY);
+   undo_item_ = new BMenuItem("Undo", new BMessage(B_UNDO), 'Z');
+   redo_item_ = new BMenuItem("Redo", new BMessage(B_REDO), 'Z', B_SHIFT_KEY);
+   page_menu_ = new BMenu(is_haiku() ? "Window" : "Go to page");
 
    for (size_t i = 0; i < studio_.pages().size(); i++)
    {
       auto* shown = new BMessage(kShowPage);
       shown->AddInt32(kEntry, static_cast<int32>(i));
-      page_menu->AddItem(new BMenuItem(studio_.pages()[i]->title().c_str(), shown, static_cast<char>('1' + i)));
+      page_menu_->AddItem(new BMenuItem(studio_.pages()[i]->title().c_str(), shown, static_cast<char>('1' + i)));
    }
 
-   save_page_item_ = new BMenuItem("Save", new BMessage(kSavePage), 'S');
-   save_item_ = new BMenuItem("Save all", new BMessage(kSave), 'S', B_SHIFT_KEY);
-   undo_item_ = new BMenuItem("Undo", new BMessage(B_UNDO), 'Z');
-   redo_item_ = new BMenuItem("Redo", new BMessage(B_REDO), 'Z', B_SHIFT_KEY);
+   auto* view_menu = new BMenu("View");
+   view_menu->SetRadioMode(true);
+
+   for (StudioView view : {StudioView::Haiku, StudioView::Python})
+   {
+      auto* set = new BMessage(kSetView);
+      set->AddInt32(kEntry, static_cast<int32>(view));
+      auto* item = new BMenuItem(view == StudioView::Haiku ? "A window for each page" : "Python editor's layout", set);
+      item->SetMarked(view == shown_view_);
+      view_menu->AddItem(item);
+   }
 
    BLayoutBuilder::Menu<>(menus_)
       .AddMenu("File")
@@ -217,26 +367,88 @@ void StudioWindow::add_menus()
          .AddSeparator()
          .AddItem(save_page_item_)
          .AddItem(save_item_)
-         .AddItem(page_menu)
          .AddSeparator()
          .AddItem("Quit", B_QUIT_REQUESTED, 'Q')
       .End()
       .AddMenu("Edit")
          .AddItem(undo_item_)
          .AddItem(redo_item_)
-      .End();
+      .End()
+      .AddItem(view_menu);
+
+   // The pages have these entries in their own windows.
+   if (is_haiku())
+   {
+      BMenuItem* edit = undo_item_->Menu()->Superitem();
+      menus_->RemoveItem(edit);
+      delete edit;
+      undo_item_ = nullptr;
+      redo_item_ = nullptr;
+      save_page_item_->Menu()->RemoveItem(save_page_item_);
+      delete std::exchange(save_page_item_, nullptr);
+      menus_->AddItem(page_menu_);
+   }
+   else
+   {
+      menus_->SubmenuAt(0)->AddItem(page_menu_, menus_->SubmenuAt(0)->IndexOf(save_item_) + 1);
+   }
+
+   page_menus_ = std::make_unique<PageMenus>(*menus_, menus_->CountItems());
 }
 
-void StudioWindow::fit_to_screen()
+void StudioWindow::place()
 {
    BRect screen = BScreen(this).Frame();
-   ResizeTo(std::min(Frame().Width(), screen.Width()), std::min(Frame().Height(), screen.Height()));
-   CenterOnScreen();
+   std::optional<WindowPlace> before = is_haiku() ? window_place(studio_.settings(), kMainWindow) : std::nullopt;
+
+   if (is_haiku())
+   {
+      ResizeToPreferred();
+   }
+   else
+   {
+      float unit = be_plain_font->StringWidth("m");
+      ResizeTo(std::min(kStartWidth * unit, screen.Width()), std::min(kStartHeight * unit, screen.Height()));
+   }
+
+   if (before)
+   {
+      MoveTo(static_cast<float>(before->left), static_cast<float>(before->top));
+   }
+   else if (is_haiku())
+   {
+      MoveTo(first_corner(screen, 0));
+   }
+   else
+   {
+      CenterOnScreen();
+   }
+
    MoveOnScreen(B_MOVE_IF_PARTIALLY_OFFSCREEN);
+}
+
+void StudioWindow::keep_place()
+{
+   if (is_haiku())
+   {
+      BRect frame = Frame();
+      keep_window_place(studio_.settings(), kMainWindow,
+                        {static_cast<int>(frame.left), static_cast<int>(frame.top), frame.IntegerWidth(),
+                         frame.IntegerHeight()});
+   }
 }
 
 void StudioWindow::DispatchMessage(BMessage* message, BHandler* target)
 {
+   // These two end the pages' windows, which need the lock for that. They take it themselves where they need it.
+   if (message->what == B_QUIT_REQUESTED || message->what == kSetView)
+   {
+      BWindow::DispatchMessage(message, target);
+      return;
+   }
+
+   BAutolock guard(lock_);
+
    // A menu entry can't have a function key, so the window watches for it.
    if (message->what == B_KEY_DOWN && message->GetInt32("key", 0) == B_F5_KEY)
    {
@@ -252,7 +464,7 @@ void StudioWindow::MenusBeginning()
 {
    // What is typed in a field is not in the page yet: undo enters it first, then takes it back. This is called for the
    // keyboard shortcuts too.
-   if (dynamic_cast<BTextView*>(CurrentFocus()) != nullptr)
+   if (undo_item_ != nullptr && dynamic_cast<BTextView*>(CurrentFocus()) != nullptr)
    {
       undo_item_->SetEnabled(true);
    }
@@ -260,7 +472,12 @@ void StudioWindow::MenusBeginning()
 
 void StudioWindow::MenusEnded()
 {
-   undo_item_->SetEnabled(studio_.page().undo_label().has_value());
+   BAutolock guard(lock_);
+
+   if (undo_item_ != nullptr)
+   {
+      undo_item_->SetEnabled(studio_.page().undo_label().has_value());
+   }
 }
 
 void StudioWindow::MessageReceived(BMessage* message)
@@ -330,16 +547,32 @@ void StudioWindow::MessageReceived(BMessage* message)
       refresh();
       break;
 
-   case kForgetSaid:
-      status_->SetText("");
-      break;
-
    case kFileChosen:
       host_.file_chosen(*message);
       break;
 
    case kShowPage:
-      page_list_->Select(message->GetInt32(kEntry, 0));
+   {
+      int32 index = message->GetInt32(kEntry, 0);
+
+      if (is_haiku() && studio_.file())
+      {
+         open_page(*studio_.pages()[static_cast<size_t>(index)]);
+      }
+      else if (!is_haiku())
+      {
+         page_list_->Select(index);
+      }
+
+      break;
+   }
+
+   case kShowProject:
+      Activate();
+      break;
+
+   case kSetView:
+      change_view(static_cast<StudioView>(message->GetInt32(kEntry, 0)));
       break;
 
    case kPageChosen:
@@ -355,16 +588,12 @@ void StudioWindow::MessageReceived(BMessage* message)
    }
 
    case kMenuUsed:
-   {
-      size_t entry = static_cast<size_t>(message->GetInt32(kEntry, 0));
-
-      if (entry < menu_clicks_.size())
+      if (std::function<void()> click = page_menus_->click_of(*message))
       {
-         after_entries(menu_clicks_[entry]);
+         after_entries(std::move(click));
       }
 
       break;
-   }
 
    default:
       BWindow::MessageReceived(message);
@@ -387,18 +616,26 @@ void StudioWindow::after_entries(std::function<void()> work)
 
 bool StudioWindow::QuitRequested()
 {
-   if (!is_closing_ && studio_.dirty())
    {
-      settle_changes([this]
+      BAutolock guard(lock_);
+
+      if (!is_closing_ && studio_.dirty())
       {
-         is_closing_ = true;
-         PostMessage(B_QUIT_REQUESTED);
-      });
-      return false;
+         settle_changes([this]
+         {
+            is_closing_ = true;
+            PostMessage(B_QUIT_REQUESTED);
+         });
+         return false;
+      }
+
+      is_closing_ = true;
+      keep_place();
    }
 
-   // The application ends with its window.
-   be_app->PostMessage(B_QUIT_REQUESTED);
+   // The pages' windows look at the Studio, so they end first. The application ends with this one.
+   end_page_windows();
+   be_app->PostMessage(kStudioClosed);
    return true;
 }
 
@@ -419,7 +656,15 @@ void StudioWindow::note_opened(const std::filesystem::path& file)
    }
 
    page_views_.clear();
+   front_page_ = studio_.page().id();
    refresh_later();
+
+   bool is_one_open = std::ranges::any_of(page_windows_, [](const auto& window) { return window.second->is_open(); });
+
+   if (is_haiku() && !is_one_open)
+   {
+      open_last_pages();
+   }
 }
 
 void StudioWindow::settle_changes(std::function<void()> then)
@@ -488,23 +733,69 @@ void StudioWindow::refresh_later()
 void StudioWindow::refresh()
 {
    bool is_dirty = studio_.dirty();
-   std::string file = studio_.file() ? studio_.file()->filename().string() : "";
-   SetTitle(message(file, is_dirty ? " *" : "", file.empty() ? "" : " - ", kAppName).c_str());
-   save_item_->SetEnabled(is_dirty);
-   save_page_item_->SetEnabled(studio_.page().dirty());
-   mark_changed_pages();
-   add_world_item_->SetEnabled(studio_.has_game());
 
-   std::optional<std::string> undo = studio_.page().undo_label();
-   std::optional<std::string> redo = studio_.page().redo_label();
-   undo_item_->SetEnabled(undo.has_value());
-   redo_item_->SetEnabled(redo.has_value());
-   undo_item_->SetLabel(("Undo " + undo.value_or("")).c_str());
-   redo_item_->SetLabel(("Redo " + redo.value_or("")).c_str());
+   // The Python editor names the file.
+   std::string name = is_haiku() || !studio_.file() ? studio_.name() : studio_.file()->filename().string();
+   SetTitle(message(name, is_dirty ? " *" : "", name.empty() ? "" : " - ", kAppName).c_str());
+   save_item_->SetEnabled(is_dirty);
+   add_world_item_->SetEnabled(studio_.has_game());
    add_recent_files();
-   show_page();
+
+   if (is_haiku())
+   {
+      show_page_buttons();
+   }
+   else
+   {
+      save_page_item_->SetEnabled(studio_.page().dirty());
+      std::optional<std::string> undo = studio_.page().undo_label();
+      std::optional<std::string> redo = studio_.page().redo_label();
+      undo_item_->SetEnabled(undo.has_value());
+      redo_item_->SetEnabled(redo.has_value());
+      undo_item_->SetLabel(("Undo " + undo.value_or("")).c_str());
+      redo_item_->SetLabel(("Redo " + redo.value_or("")).c_str());
+      mark_changed_pages();
+   }
+
+   // Without a game the project's window shows how to open one.
+   bool has_page = !is_haiku() || !studio_.file();
+   set_shown(*page_list_, !is_haiku() && studio_.pages().size() > 1);
+   set_shown(*page_grid_, !has_page);
+   set_shown(*page_place_, has_page);
+   page_menu_->Superitem()->SetEnabled(!is_haiku() || studio_.file());
+
+   if (has_page)
+   {
+      show_page();
+   }
+
    show_page_menus();
    show_build();
+}
+
+void StudioWindow::show_page_buttons()
+{
+   for (size_t i = 0; i < page_buttons_.size(); i++)
+   {
+      const StudioPage& page = *studio_.pages()[i];
+      std::string title = page.title() + (page.dirty() ? " *" : "");
+
+      if (title != page_buttons_[i]->Label())
+      {
+         page_buttons_[i]->SetLabel(title.c_str());
+      }
+   }
+
+   for (auto& [id, window] : page_windows_)
+   {
+      window->refresh_later();
+   }
+
+   // A page may bring another one to the front.
+   if (studio_.file() && studio_.page().id() != front_page_)
+   {
+      open_page(studio_.page());
+   }
 }
 
 void StudioWindow::mark_changed_pages()
@@ -535,7 +826,13 @@ void StudioWindow::show_build()
 
    if (build.is_shown() == build_log_->IsHidden(build_log_))
    {
-      build.is_shown() ? build_log_->Show() : build_log_->Hide();
+      set_shown(*build_log_, build.is_shown());
+
+      // The project's window grows for the log, and shrinks again.
+      if (is_haiku())
+      {
+         ResizeToPreferred();
+      }
    }
 }
 
@@ -576,102 +873,21 @@ void StudioWindow::show_page()
 
 void StudioWindow::show_page_menus()
 {
-   std::vector<PageMenu> menus = studio_.page().menus();
+   std::vector<PageMenu> menus = is_haiku() ? std::vector<PageMenu>() : studio_.page().menus();
    menus.push_back(studio_.build().menu());
    menus.push_back(studio_.help_menu());
-   menu_clicks_.clear();
-
-   for (const PageMenu& menu : menus)
-   {
-      note_clicks(menu.entries);
-   }
-
-   // Menus that look the same stay: the user may have one open.
-   bool is_same = std::equal(menus.begin(), menus.end(), shown_menus_.begin(), shown_menus_.end(),
-                             [](const PageMenu& a, const PageMenu& b)
-   {
-      return a.title == b.title && looks_same(a.entries, b.entries);
-   });
-
-   if (is_same)
-   {
-      return;
-   }
-
-   for (BMenuItem* menu : page_menus_)
-   {
-      menus_->RemoveItem(menu);
-      delete menu;
-   }
-
-   page_menus_.clear();
-   shown_menus_ = std::move(menus);
-   filled_entries_ = 0;
-
-   for (const PageMenu& page_menu : shown_menus_)
-   {
-      auto* menu = new BMenu(page_menu.title.c_str());
-      fill_menu(*menu, page_menu.entries);
-      page_menus_.push_back(new BMenuItem(menu));
-      menus_->AddItem(page_menus_.back());
-   }
-}
-
-void StudioWindow::note_clicks(const std::vector<MenuEntry>& entries)
-{
-   for (const MenuEntry& entry : entries)
-   {
-      if (!entry.entries.empty())
-      {
-         note_clicks(entry.entries);
-      }
-      else if (!entry.label.empty())
-      {
-         menu_clicks_.push_back(entry.click);
-      }
-   }
-}
-
-void StudioWindow::fill_menu(BMenu& menu, const std::vector<MenuEntry>& entries)
-{
-   for (const MenuEntry& entry : entries)
-   {
-      if (entry.label.empty())
-      {
-         menu.AddSeparatorItem();
-         continue;
-      }
-
-      BMenuItem* item;
-
-      if (entry.entries.empty())
-      {
-         // The number is the entry's place in menu_clicks_, which note_clicks() fills in the same order.
-         auto* used = new BMessage(kMenuUsed);
-         used->AddInt32(kEntry, filled_entries_++);
-         bool has_shift = entry.shortcut >= 'A' && entry.shortcut <= 'Z';
-         item = new BMenuItem(entry.label.c_str(), used, entry.shortcut, has_shift ? B_SHIFT_KEY : 0);
-      }
-      else
-      {
-         auto* inside = new BMenu(entry.label.c_str());
-         fill_menu(*inside, entry.entries);
-         item = new BMenuItem(inside);
-      }
-
-      item->SetMarked(entry.is_ticked);
-      item->SetEnabled(entry.is_enabled);
-      menu.AddItem(item);
-   }
+   page_menus_->show(std::move(menus));
 }
 
 void StudioWindow::say(const std::string& line)
 {
-   status_->SetText(line.c_str());
+   status_->say(line);
 
-   // A new line gets its whole time: the older line's runner ends here.
-   BMessage forget(kForgetSaid);
-   said_ = std::make_unique<BMessageRunner>(BMessenger(this), &forget, kSaidFor, kOnce);
+   // The user looks at the page's window.
+   if (auto front = page_windows_.find(front_page_); front != page_windows_.end())
+   {
+      front->second->say(line);
+   }
 }
 
 } // namespace jasper::app

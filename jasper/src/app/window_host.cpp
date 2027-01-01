@@ -96,7 +96,7 @@ public:
          .End();
 
       SetDefaultButton(accept);
-      CenterIn(owner.Frame());
+      CenterIn(dialogs::front_frame(owner));
       form_->on_change = [here = BMessenger(this), panel = form_.get(), content = content_]
       {
          send_task(here, [content, node = expanded(panel->view())](const BMessage&) { content->show(node); });

@@ -2,6 +2,8 @@
 /// See dialogs.h.
 #include "dialogs.h"
 
+#include <atomic>
+
 #include <Alert.h>
 #include <Button.h>
 #include <CheckBox.h>
@@ -70,7 +72,7 @@ public:
          .End();
 
       SetDefaultButton(accept);
-      CenterIn(owner.Frame());
+      CenterIn(front_frame(owner));
    }
 
    void MessageReceived(BMessage* message) override
@@ -93,7 +95,21 @@ private:
    Read read_;
 };
 
+/// Every window's thread may ask.
+std::atomic<const BWindow*> front_window = nullptr;
+
 } // namespace
+
+void set_front(BWindow& window)
+{
+   front_window = &window;
+}
+
+BRect front_frame(const BWindow& owner)
+{
+   const BWindow* front = front_window;
+   return front != nullptr ? front->Frame() : owner.Frame();
+}
 
 void tell(const std::string& title, const std::string& text)
 {

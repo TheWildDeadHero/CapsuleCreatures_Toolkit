@@ -105,6 +105,18 @@ file, a question, a sound) through `PanelHost`; the tests answer those with `Sil
 The Battle page is 43 panels in `battle_panels`, a file each or so; they share their fields, lists and tables through
 `battle_panels/fields.h` and the `*_part` files.
 
+### Two views
+
+The user chooses how the application is arranged before it opens for the first time (`ViewChoiceWindow`), and can change
+it in the View menu (`src/core/settings/view_setting.h` keeps the choice).
+
+- **A window for each page**, the default, made for Haiku: `StudioWindow` is a small main window with the build buttons
+  and a button for each page, and a `PageWindow` shows a page. Haiku's Stack and Tile joins them as the user likes. The
+  windows come back where they stood.
+- **Python editor's layout**: `StudioWindow` holds the list of pages and the page in front.
+
+Both show the same pages and controls.
+
 ### Icons
 
 Buttons show an icon beside their words, in the style of the toolbars of Haiku's own applications. A panel does not
@@ -114,8 +126,10 @@ on every page. The icons are vector pictures described in `tools/draw_icons.py`;
 ### Rules
 
 - Nothing in `src/core` knows about Haiku.
-- Every Haiku window runs in a thread of its own. The open files belong to the main window's: a dialog never touches
-  them, it sends the main window a task to run (`src/app/tasks.h`).
+- Every Haiku window runs in a thread of its own. The open files belong to the main window: a dialog never touches them,
+  it sends the main window a task to run (`src/app/tasks.h`).
+- The main window and the pages' windows share one lock. Each holds it while it handles a message, and takes it after its
+  own window's lock. So whoever holds it never waits for another window: it sends that one a message.
 - Work that takes long runs beside the window on copies, and its result comes back as a task.
 - Functions that Haiku calls (`Draw`, `MessageReceived`, ...) keep its names; everything else is `snake_case`.
 - Tabs are `PageTabs`, not `BTabView`: Haiku does not lay out a hidden tab again when the window's size changes.

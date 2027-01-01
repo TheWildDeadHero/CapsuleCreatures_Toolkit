@@ -22,6 +22,12 @@ enum class SaveAnswer
    Save,
 };
 
+/// Dialogs appear over this window from now on, also when another one asks. It must live until another is named.
+void set_front(BWindow& window);
+
+/// Where a dialog appears: the frame of the window in front, or of the one that asks.
+BRect front_frame(const BWindow& owner);
+
 /// Shows a message.
 void tell(const std::string& title, const std::string& text);
 

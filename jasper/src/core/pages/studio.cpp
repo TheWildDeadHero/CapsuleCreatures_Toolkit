@@ -166,6 +166,11 @@ std::vector<std::string> Studio::recorder_notes() const
    return notes;
 }
 
+UserSettings& Studio::settings()
+{
+   return settings_;
+}
+
 GamePlugins& Studio::plugins()
 {
    return plugins_;
@@ -209,6 +214,18 @@ const std::optional<std::filesystem::path>& Studio::file() const
    return file_;
 }
 
+std::string Studio::name() const
+{
+   if (!file_)
+   {
+      return "";
+   }
+
+   // A game's manifest is in its folder "reference".
+   std::string folder = has_game_ ? file_->parent_path().parent_path().filename().string() : "";
+   return folder.empty() ? file_->filename().string() : folder;
+}
+
 bool Studio::has_game() const
 {
    return has_game_;
@@ -233,7 +250,11 @@ void Studio::show_page(const std::string& id)
    {
       if (page->id() == id && page.get() != page_)
       {
-         page_->leave();
+         if (!is_beside_)
+         {
+            page_->leave();
+         }
+
          page_ = page.get();
          page_->appear();
          changed();
@@ -242,12 +263,23 @@ void Studio::show_page(const std::string& id)
    }
 }
 
+void Studio::show_pages_beside(bool is_beside)
+{
+   is_beside_ = is_beside;
+}
+
+int Studio::openings() const
+{
+   return openings_;
+}
+
 std::vector<std::string> Studio::open(const std::filesystem::path& path)
 {
    std::filesystem::path full = full_path(path);
    project_manifest::Files files = files_of(full);
    std::vector<std::string> problems;
    build_.stop_build();
+   openings_++;
    StudioPage* first = nullptr;
    auto workspace = std::make_shared<Workspace>();
    plugins_.checks.forget();

@@ -20,9 +20,6 @@ namespace
 /// Type of the icons in the resources: Haiku's vector format.
 constexpr type_code kVectorIcon = 'VICN';
 
-/// Size of the icons on buttons.
-constexpr int32 kButtonIcon = 16;
-
 /// Every window has its own thread, and the resources are shared without a lock of their own.
 BLocker& resources_lock()
 {
@@ -66,10 +63,10 @@ std::unique_ptr<BBitmap> draw_icon(std::string_view name, int32 size)
    return picture;
 }
 
-void show_icon(BButton& button, std::string_view name)
+void show_icon(BButton& button, std::string_view name, int32 size)
 {
    // The button keeps a copy.
-   button.SetIcon(draw_icon(name, kButtonIcon).get());
+   button.SetIcon(draw_icon(name, size).get());
 }
 
 } // namespace jasper::app

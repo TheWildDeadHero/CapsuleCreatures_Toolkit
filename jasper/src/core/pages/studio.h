@@ -47,6 +47,9 @@ public:
    /// Measures the program while the user works; the window tells it how long the pages take.
    Recorder& recorder();
 
+   /// What the program remembers.
+   UserSettings& settings();
+
    /// The menu about the program itself.
    PageMenu help_menu();
 
@@ -59,6 +62,9 @@ public:
    /// The opened file, or nothing.
    const std::optional<std::filesystem::path>& file() const;
 
+   /// What is open, in a word for titles: the game's folder, or the world's file. Empty without.
+   std::string name() const;
+
    /// Whether the opened file is a game, not a world alone.
    bool has_game() const;
 
@@ -67,6 +73,12 @@ public:
 
    /// Brings a page to the front.
    void show_page(const std::string& id);
+
+   /// Says whether pages are shown beside each other. Then a page goes on playing when another comes to the front.
+   void show_pages_beside(bool is_beside);
+
+   /// How many times something was opened: what showed the pages before is out of date once it grows.
+   int openings() const;
 
    /// Opens a game (reference/project.json), or a world alone. Unsaved changes are lost: ask first. When nothing opens,
    /// this throws; a file that is no game leaves the open one as it is.
@@ -100,6 +112,8 @@ private:
    StudioPage* page_;
    std::optional<std::filesystem::path> file_;
    bool has_game_ = false;
+   bool is_beside_ = false;
+   int openings_ = 0;
 };
 
 } // namespace jasper
