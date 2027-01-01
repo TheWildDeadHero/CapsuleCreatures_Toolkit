@@ -198,6 +198,7 @@ impl StudioWindow {
          self.show_named(first);
       }
 
+      self.restore_parts();
       let files = format!("Some of the game's files are not open:\n\n{problems}");
 
       match (problems.is_empty(), plugin_problems) {

@@ -10,6 +10,7 @@ use studio_core::studio::{Choice, Element, Input, Kind};
 use crate::cells::class_of;
 use crate::code_view::CodeView;
 use crate::form_view::Shared;
+use crate::native::icons::{icon_in_form, show_icon};
 use crate::suggestions::Suggestions;
 
 /// Pixels between controls.
@@ -260,16 +261,26 @@ impl Shared {
       if element.kind == Kind::Button {
          let button = gtk::Button::new();
          button.connect_clicked(move |_| press());
-         return Control::new(&button.clone(), move |shown| button.set_label(&shown.label));
+         let is_native = self.is_native;
+         return Control::new(&button.clone(), move |shown| {
+            match icon_in_form(shown).filter(|_| is_native) {
+               Some(icon) => show_icon(&button, icon, &shown.label, &shown.tip),
+               None => button.set_label(&shown.label),
+            }
+         });
       }
 
       // The page decides which button stays down; it shows its answer right after the click.
       let button = gtk::ToggleButton::builder().css_classes(["flat"]).build();
       button.connect_clicked(move |_| press());
       let update = {
-         let button = button.clone();
+         let (button, is_native) = (button.clone(), self.is_native);
          move |shown: &Element| {
-            button.set_label(&shown.label);
+            match icon_in_form(shown).filter(|_| is_native) {
+               Some(icon) => show_icon(&button, icon, &shown.label, &shown.tip),
+               None => button.set_label(&shown.label),
+            }
+
             button.set_active(shown.value == TRUE);
          }
       };
@@ -820,6 +831,31 @@ pub fn make_progress() -> Control {
          Ok(share) => bar.set_fraction(share / PERCENT),
          Err(_) => bar.pulse(),
       }
+   })
+}
+
+/// What is wrong, as a card that stands out; nothing while all is well.
+pub fn make_problem() -> Control {
+   let label = gtk::Label::builder()
+      .xalign(0.0)
+      .wrap(true)
+      .wrap_mode(pango::WrapMode::WordChar)
+      .width_chars(CHOICE_LETTERS)
+      .hexpand(true)
+      .selectable(true)
+      .focusable(false)
+      .build();
+   let card = gtk::Box::builder()
+      .spacing(SPACING)
+      .css_classes(["card", "problem"])
+      .build();
+   let icon = gtk::Image::from_icon_name("dialog-warning-symbolic");
+   icon.set_valign(gtk::Align::Start);
+   card.append(&icon);
+   card.append(&label);
+   Control::new(&card.clone(), move |shown| {
+      label.set_text(&shown.label);
+      card.set_visible(!shown.label.is_empty());
    })
 }
 

@@ -1,6 +1,7 @@
 #!/bin/sh
 # Starts an application on a screen nobody sees and keeps a picture of it and what it printed:
 #    photograph.sh FOLDER PROGRAM ARGUMENT...
+# VIEW (native or python) is the view it starts with; without it, it starts as it does the first time.
 # Fails when the program ended, or said that something went wrong, before the picture was taken.
 set -eu
 
@@ -11,6 +12,17 @@ SCREEN=1500x940x24
 folder=$1
 shift
 mkdir -p "$folder"
+
+# The application's settings, apart from the user's own.
+XDG_CONFIG_HOME=$(mktemp -d)
+export XDG_CONFIG_HOME
+trap 'rm -r "$XDG_CONFIG_HOME"' EXIT
+
+if [ -n "${VIEW:-}" ]; then
+   mkdir "$XDG_CONFIG_HOME/capsulecreatures-studio"
+   printf '{"lapis/view": "%s", "carnelian/view": "%s"}\n' "$VIEW" "$VIEW" \
+      > "$XDG_CONFIG_HOME/capsulecreatures-studio/settings.json"
+fi
 
 xvfb-run -a -s "-screen 0 $SCREEN" sh -c '
    folder=$1 wait=$2

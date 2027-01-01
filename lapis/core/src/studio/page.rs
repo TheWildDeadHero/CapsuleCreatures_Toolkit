@@ -6,6 +6,7 @@ use std::rc::Rc;
 
 use super::canvas::Canvas;
 use super::form::{Element, Input, KEY_MARK, MenuItem};
+use super::native::Part;
 use crate::error::Outcome;
 
 /// What a question looks like.
@@ -191,6 +192,21 @@ pub trait Page {
 
    /// Everything it shows.
    fn form(&self) -> Element;
+
+   /// The parts it shows one at a time, such as its tabs (none: it is one piece). [`Page::show_part`] takes their ids.
+   fn parts(&self) -> Vec<Part> {
+      Vec::new()
+   }
+
+   /// The id of the part in front.
+   fn front_part(&self) -> Option<String> {
+      None
+   }
+
+   /// The part in front, without what leads to the others; all of a page in one piece.
+   fn front_form(&self) -> Element {
+      self.form()
+   }
 
    /// The elements that only follow the mouse; they are part of the form too, and change without a new revision.
    fn hover_elements(&self) -> Vec<Element> {
