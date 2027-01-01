@@ -4,6 +4,7 @@
 #include <Entry.h>
 
 #include "studio_window.h"
+#include "view_choice_window.h"
 
 namespace
 {
@@ -19,8 +20,45 @@ public:
 
    void ReadyToRun() override
    {
-      window_->fit_to_screen();
-      window_->Show();
+      if (std::optional<jasper::StudioView> view = window_->chosen())
+      {
+         start(*view);
+      }
+      else
+      {
+         (new ViewChoiceWindow())->Show();
+      }
+   }
+
+   void MessageReceived(BMessage* message) override
+   {
+      switch (message->what)
+      {
+      case kViewChosen:
+         start(static_cast<jasper::StudioView>(message->GetInt32(kViewField, 0)));
+         break;
+
+      case kStudioClosed:
+         is_closed_ = true;
+         PostMessage(B_QUIT_REQUESTED);
+         break;
+
+      default:
+         BApplication::MessageReceived(message);
+         break;
+      }
+   }
+
+   /// The main window asks about unsaved changes and ends the others, so it is asked first.
+   bool QuitRequested() override
+   {
+      if (is_started_ && !is_closed_)
+      {
+         BMessenger(window_).SendMessage(B_QUIT_REQUESTED);
+         return false;
+      }
+
+      return BApplication::QuitRequested();
    }
 
    /// Files opened with the application, from Tracker.
@@ -44,7 +82,15 @@ public:
    }
 
 private:
+   void start(jasper::StudioView view)
+   {
+      is_started_ = true;
+      window_->start(view);
+   }
+
    StudioWindow* window_;
+   bool is_started_ = false;
+   bool is_closed_ = false;
 };
 
 } // namespace

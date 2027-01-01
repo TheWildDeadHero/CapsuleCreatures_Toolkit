@@ -28,6 +28,9 @@ constexpr float kListShare = 2;
 constexpr float kMapShare = 7;
 constexpr float kSideShare = 3;
 
+/// Share of the free height the map gets beside the lines and the list of problems below it, which get one each.
+constexpr float kCanvasShare = 1000;
+
 /// What each tool does, in the order of kMapTools.
 constexpr std::array<const char*, kMapTools.size()> kToolTips = {
    "Paint the chosen metatile, or attribute, along a drag",
@@ -124,7 +127,7 @@ MapEditorWidget::MapEditorWidget(const Dispatch& dispatch) :
                .Add(marks_)
                .AddGlue()
             .End()
-            .Add(new BScrollView("map scroller", canvas_, 0, true, true))
+            .Add(new BScrollView("map scroller", canvas_, 0, true, true), kCanvasShare)
             .Add(cell_info_)
             .Add(summary_)
             .Add(problem_)
