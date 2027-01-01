@@ -1,0 +1,6 @@
+<Solution>
+   <Project Path="../jade/src/Jade.Core/Jade.Core.csproj"/>
+   <Project Path="src/Agate.App/Agate.App.csproj"/>
+   <Project Path="src/Agate.Painting/Agate.Painting.csproj"/>
+   <Project Path="tests/Agate.Painting.Tests/Agate.Painting.Tests.csproj"/>
+</Solution>
