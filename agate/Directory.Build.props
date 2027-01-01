@@ -1,0 +1,12 @@
+<Project>
+   <!-- Settings every Agate project shares; the same as Jade's, whose core Agate is built on. -->
+   <PropertyGroup>
+      <LangVersion>latest</LangVersion>
+      <Nullable>enable</Nullable>
+      <ImplicitUsings>enable</ImplicitUsings>
+      <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+      <Deterministic>true</Deterministic>
+      <Product>CapsuleCreatures Studio for older Windows</Product>
+      <GenerateDocumentationFile>true</GenerateDocumentationFile>
+   </PropertyGroup>
+</Project>

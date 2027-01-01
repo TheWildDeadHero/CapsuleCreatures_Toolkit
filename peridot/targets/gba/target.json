@@ -1,0 +1,131 @@
+{
+   "schema": "capsule.target/1",
+   "id": "gba",
+   "name": "Game Boy Advance",
+   "version": "2027.01.01.2000",
+   "api": 1,
+   "kind": "game",
+   "default_for_new_games": true,
+   "docs": "README.md",
+   "platform": "gba",
+   "hosts": ["linux", "macos", "windows", "haiku"],
+   "presets": {"debug": "gba-debug", "release": "gba-release"},
+   "toolchain": {
+      "locations": {
+         "devkitpro": {
+            "env": "DEVKITPRO",
+            "default": {
+               "any": ["/opt/devkitpro"],
+               "windows": ["C:/devkitPro"]
+            }
+         },
+         "devkitarm": {"env": "DEVKITARM", "default": {"any": ["{devkitpro}/devkitARM"]}},
+         "libgba": {"env": "LIBGBA", "default": {"any": ["{devkitpro}/libgba"]}}
+      },
+      "definitions": {"DEVKITPRO": "{devkitpro}"},
+      "requires": [
+         {"name": "CMake", "programs": ["cmake"], "min_version": "3.24"},
+         {
+            "name": "devkitARM",
+            "files": ["{devkitarm}/bin/arm-none-eabi-g++"],
+            "hint": "set DEVKITPRO"
+         },
+         {"name": "libgba", "files": ["{libgba}/lib/libgba.a"], "hint": "set LIBGBA"},
+         {
+            "name": "gbafix",
+            "files": ["{devkitpro}/tools/bin/gbafix"],
+            "hint": "set DEVKITPRO"
+         }
+      ]
+   },
+   "outputs": [{"kind": "rom", "suffix": ".gba", "run": true}],
+   "run": {
+      "kind": "emulator",
+      "env": "CAPSULE_GBA_EMULATOR",
+      "emulators": [
+         {
+            "id": "mgba",
+            "name": "mGBA",
+            "homepage": "https://mgba.io",
+            "programs": ["mgba-qt", "mgba", "mGBA"],
+            "flatpak": "io.mgba.mGBA",
+            "places": {
+               "macos": ["/Applications/mGBA.app/Contents/MacOS/mGBA"],
+               "windows": [
+                  "C:/Program Files/mGBA/mGBA.exe",
+                  "C:/Program Files (x86)/mGBA/mGBA.exe"
+               ],
+               "any": [
+                  "{workspace}/mgba/build/qt/mgba-qt",
+                  "{workspace}/mgba/build/mgba-qt",
+                  "{workspace}/mgba/build/qt/mGBA.exe",
+                  "{workspace}/mgba/build/mGBA.exe"
+               ]
+            },
+            "license": "MPL-2.0",
+            "source": "https://github.com/mgba-emu/mgba"
+         },
+         {
+            "id": "nocashgba",
+            "name": "No$GBA",
+            "homepage": "https://problemkaputt.de/gba.htm",
+            "env": "CAPSULE_NOCASH_GBA",
+            "programs": ["NO$GBA.EXE"],
+            "windows_program": true,
+            "places": {
+               "any": [
+                  "{workspace}/no$gba/NO$GBA.EXE",
+                  "{workspace}/nocash/NO$GBA.EXE",
+                  "{workspace}/NO$GBA/NO$GBA.EXE",
+                  "{home}/.wine/drive_c/no$gba/NO$GBA.EXE",
+                  "{home}/.wine/drive_c/nocash/NO$GBA.EXE",
+                  "{home}/.wine/drive_c/NO$GBA/NO$GBA.EXE"
+               ]
+            }
+         }
+      ]
+   },
+   "limits": {
+      "max_stats": 10,
+      "max_record_bytes": 100,
+      "max_party_size": 6,
+      "max_battler_resources": 4,
+      "max_move_resources": 2,
+      "max_passive_slots": 4,
+      "max_pockets": 8,
+      "max_bag_slots": 256,
+      "max_save_bytes": 65536,
+      "max_boxes": 16,
+      "max_box_slots": 512,
+      "max_storage_bytes": 36864,
+      "max_combine_inputs": 4,
+      "max_nursery_slots": 4,
+      "max_nurseries": 4,
+      "max_call_lists": 4,
+      "max_call_methods": 16,
+      "max_contacts": 128,
+      "canvas_min": [240, 160],
+      "buttons": ["a", "b", "l", "r", "start", "select", "dpad"],
+      "link_port": true
+   },
+   "licenses": [
+      {
+         "name": "libgba",
+         "license": "LGPL-2.0 with a static-linking exception",
+         "notice": "This game is based in part on the work of devkitPro (https://devkitpro.org).",
+         "url": "https://devkitpro.org"
+      },
+      {
+         "name": "devkitARM startup code",
+         "license": "MPL-2.0",
+         "notice": "Its source is at https://github.com/devkitPro/devkitarm-crtls.",
+         "url": "https://github.com/devkitPro/devkitarm-crtls"
+      },
+      {
+         "name": "newlib",
+         "license": "BSD-style and similar notices",
+         "notice": "Keep the engine's THIRD_PARTY_NOTICES.newlib.txt with the ROM."
+      },
+      {"name": "GCC runtime libraries", "license": "GPL-3.0 with the GCC Runtime Library Exception"}
+   ]
+}

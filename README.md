@@ -22,11 +22,13 @@ install/            sets up a machine to build and run projects for GBA and desk
   install.ps1       Windows 10/11
   SUPPORT.md        what each OS gets, how far it's tested, and what isn't supported
 packaging/          the prebuilt studio downloads (one-folder bundles; see packaging/README.md)
+peridot/            ProjectPeridot, build targets as packages (Python; see peridot/README.md)
 docs/               the user guide, the code map and the tileset builder notes
 editor/             the CapsuleCreatures editor (Python; see editor/README.md)
   capsule_studio/   core (no UI), cli (capsule-studio command), ui (PySide6 panels),
                     plugins (extension host), extensions (the studio's own extensions)
 jade/               ProjectJade, the Studio as a native Windows application (C#, WinUI 3; in progress, see jade/README.md)
+agate/              ProjectAgate, the Studio for older Windows and ReactOS (C#, Win32; see agate/README.md)
 turquoise/          ProjectTurquoise, the Studio for macOS, Intel and Apple processors (Apple's languages; not started)
 lapis/              ProjectLapis, the Studio for Linux with KDE (Rust and C++; see lapis/README.md)
 carnelian/          ProjectCarnelian, the Studio for Linux with GNOME (Rust; the same core as lapis/)

@@ -5,6 +5,13 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
 
 ## Unreleased
 
+- **Target packages** ([format](peridot/README.md)): a build target can be a
+  folder with a `target.json`: its toolchain, limits, outputs and, for
+  everything but a PC, its emulators, which a package may carry.
+  `peridot/targets` holds today's targets in this form (GBA, Dreamcast, Linux,
+  macOS, Windows, and Haiku for ProjectJasper). `python3 peridot/peridot.py`
+  lists, checks and shows packages. The editors don't use them yet: they still
+  build from their own built-in targets.
 - **Native panels** (plugin API 4): a plugin can describe a panel as data
   (`ctx.add_native_panel()`, `capsule_studio.plugins.native`) instead of
   building it with PySide6. Each editor can then draw it with its own
@@ -81,6 +88,12 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
   map kind follows into maps' own fade rules. Command line: `regions
   label`, `regions advanced [--duplicate-display-names on|off]`, `regions
   map-set|map-clear`.
+- **ProjectAgate** (`agate/`): a version of the Studio for older Windows
+  (tested on XP, 7 and 10) and ReactOS, in C# with plain Win32 controls,
+  as one small program that needs no .NET. It is built on ProjectJade's
+  core and has the same pages (World, Assets, Scripts, Battle, Project and
+  Audio), so it saves the same files; `agate/README.md` lists what
+  differs. In the source only.
 - **ProjectJade has every page of the Studio** (`jade/`): World (Regions
   included), Assets, Scripts, Battle, Project and Audio, with new games,
   builds, samples, upgrades and plugins, as a native Windows program.
