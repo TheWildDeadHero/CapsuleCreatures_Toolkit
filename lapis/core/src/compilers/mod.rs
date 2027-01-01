@@ -1,0 +1,41 @@
+//! The engine's compilers, natively: they refuse what the engine's Python compilers refuse, in the same words.
+
+pub mod assets;
+pub mod audio;
+pub mod battle;
+pub mod bestiary;
+pub mod colors;
+pub mod compiled_map;
+pub mod controls;
+pub mod effects;
+pub mod encounter_compiler;
+pub mod event_compiler;
+pub mod field_placeholders;
+pub mod font_compiler;
+pub mod fraction;
+pub mod location_compiler;
+pub mod manifest_paths;
+pub mod manifests;
+pub mod map_compiler;
+pub mod object_compiler;
+pub mod pixel_image;
+pub mod png_file;
+pub mod quantizer;
+pub mod route_compiler;
+pub mod ruleset;
+pub mod script;
+pub mod script_names;
+pub mod sequence;
+pub mod shape_canvas;
+pub mod text_encoder;
+pub mod tile;
+pub mod tileset;
+pub mod tileset_compiler;
+pub mod world;
+
+pub use colors::Color5;
+pub use compiled_map::CompiledMap;
+pub use pixel_image::{IndexedImage, PixelImage};
+pub use text_encoder::CodePage;
+pub use tile::Tile;
+pub use tileset::Tileset;

@@ -5,6 +5,11 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
 
 ## Unreleased
 
+- **ProjectLapis and ProjectCarnelian** (`lapis/`, `carnelian/`): the Studio
+  as native Linux applications for KDE and GNOME, with every page and
+  command of the Python editor on the same files. They share one core in
+  Rust; `studio-native` is its command line. In the source only: there are no
+  downloads yet.
 - The Field frame's Steps page names the hook run as a script releases the
   field, and the hooks that translate a game's own metatile and movement type
   numbers for a script's map edits. Needs an engine with D-36 §3.2 F4c.

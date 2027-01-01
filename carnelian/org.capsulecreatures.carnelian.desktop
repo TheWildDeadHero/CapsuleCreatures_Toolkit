@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=CapsuleCreatures Studio
+GenericName=Game Editor
+Comment=Edit CapsuleCreatures games
+Exec=projectcarnelian %f
+Icon=applications-engineering-symbolic
+Categories=GNOME;GTK;Development;
+MimeType=application/json;

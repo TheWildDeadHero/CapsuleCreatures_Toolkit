@@ -1,0 +1,16 @@
+[package]
+name = "studio-cli"
+version = "0.1.0"
+edition = "2024"
+description = "The Studio's work without a window, for scripts and tests"
+license = "MPL-2.0"
+
+[[bin]]
+name = "studio-native"
+path = "src/main.rs"
+
+[dependencies]
+studio-core = { path = "../core" }
+
+[lints]
+workspace = true
