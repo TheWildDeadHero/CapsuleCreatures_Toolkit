@@ -29,7 +29,7 @@ public struct ScriptSettings
    private static let KEYS: Set =
       ["schema", "sources", "game", "games", "stack_depth", "assets", "world", "placeholders", "terms", "battle",
        "save_history", "object_base", "warn_unused", "glitches", "vm", "name_kinds", "counters", "stats", "stats_port",
-       "bestiary"]
+       "bestiary", "record_layout"]
    private static let DEFAULT_GAME = "base"
    private static let DEFAULT_STACK_DEPTH = 20
 

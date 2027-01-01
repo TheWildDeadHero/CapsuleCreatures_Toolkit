@@ -10,6 +10,7 @@ with both.check(): the Python side is a callable, the other side a call of Turqu
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import os
 import random
@@ -148,7 +149,7 @@ class Both:
             return value
          key = self.random.choice(keys)
          if not isinstance(node[key], (dict, list)) or not node[key] or self.random.random() < 0.3:
-            node[key] = self.random.choice(BROKEN_VALUES)
+            node[key] = copy.deepcopy(self.random.choice(BROKEN_VALUES))
             return value
          node = node[key]
 

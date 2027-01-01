@@ -68,8 +68,11 @@ def cases(rng: random.Random, count: int, _engine: Path) -> list[Case]:
       return [saved,
               [[r.name, r.used_by, r.excludable, r.suggested, r.game_code, r.excluded, r.gba_bytes]
                for r in exclusion.module_rows(usage, manifest)],
-              [["script_ops", r.name, r.emitted, r.suggested, r.excluded] for r in exclusion.op_rows(usage, manifest)] +
-              [[r.key, r.name, r.uses, r.suggested, r.excluded] for r in exclusion.effect_rows(usage, manifest)],
+              [["script_ops", r.name, r.emitted, r.suggested, r.excluded, False]
+               for r in exclusion.op_rows(usage, manifest)] +
+              [[r.key, r.name, r.uses, r.suggested, r.excluded, r.core] for r in exclusion.effect_rows(usage, manifest)],
+              [[r.name for r in exclusion.filter_effect_rows(exclusion.effect_rows(usage, manifest), "", "", state)]
+               for state in exclusion.EFFECT_STATES],
               [list(f) for f in usage.findings]]
 
    out = []

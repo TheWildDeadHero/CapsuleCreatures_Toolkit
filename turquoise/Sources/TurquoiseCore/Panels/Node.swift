@@ -604,6 +604,9 @@ public struct DataTable
    /// Called with a row the user drags and the place it gets; nil: rows stay where they are.
    public var reorder: ((Int, Int) -> Void)?
 
+   /// Called with the column whose title is clicked, in a table that can be sorted.
+   public var click_title: ((Int) -> Void)?
+
    /// The height of a row in points, or nil for a line of text.
    public var row_height: Double?
 

@@ -21,22 +21,25 @@ struct Exclusion
    /// The modules a game can leave out.
    static let MODULE_NAMES = ["combine", "growth", "monster", "seq", "storage"]
 
-   /// A list of parts of the effect machine: its key, what one is called, where its uses are counted, and those that
-   /// can be left out.
+   /// A list of parts of the effect machine: its key, what one is called, where its uses are counted, and the
+   /// enumeration of the engine's header that holds the parts.
    struct EffectList
    {
       let key: String
       let word: String
       let category: String
-      let names: [String]
+      let enumeration: String
    }
 
+   private static let OPERATIONS = EffectList(key: "effect_ops", word: "op", category: "effect.op", enumeration: "Op")
    static let EFFECT_LISTS = [
-      EffectList(key: "effect_ops", word: "op", category: "effect.op",
-                 names: ["RecruitRate", "TransformsWith", "KeepItem"]),
-      EffectList(key: "effect_refs", word: "read", category: "effect.ref",
-                 names: ["encounter_method", "map_kind", "battle_kind", "time_of_day", "caught", "base_stat"]),
-      EffectList(key: "effect_hooks", word: "hook", category: "effect.hook", names: ["recruited"])]
+      OPERATIONS, EffectList(key: "effect_refs", word: "read", category: "effect.ref", enumeration: "Ref"),
+      EffectList(key: "effect_hooks", word: "hook", category: "effect.hook", enumeration: "Hook")]
+
+   private static let EFFECT_HEADER = "include/capsule/battle/effect.h"
+
+   /// The operations nearly every effect program needs: only a game without effect logic leaves them out.
+   private static let CORE_OPERATIONS: Set = ["End", "Push8", "Push16", "Load", "Store", "Jmp", "Jz", "Get"]
 
    static let LISTS = [MODULES, SCRIPT_OPS] + EFFECT_LISTS.map(\.key)
 
@@ -119,6 +122,44 @@ struct Exclusion
       let machine = try JsonText.load(Files.join(engine, SCRIPT_MACHINE))
       let ops = machine.objects("ops").filter { $0.text("kind") == GENERIC }
       return ops.sorted { ($0.integer("id") ?? 0) < ($1.integer("id") ?? 0) }.compactMap { $0.text("name") }
+   }
+
+   /// The parts of the effect machine a game can leave out, by their lists: all that the engine's header names, in its
+   /// order. The effect compiler writes reads and hooks in small letters.
+   static func effect_parts(_ engine: String) -> [(list: EffectList, name: String)]
+   {
+      guard let header = try? Files.text(Files.join(engine, EFFECT_HEADER)) else
+      {
+         return []
+      }
+
+      let lines = header.python_lines.map { String($0) }
+      return EFFECT_LISTS.flatMap { list in
+         entries(of: list.enumeration, in: lines).map { (list, list.key == OPERATIONS.key ? $0 : in_small_letters($0)) }
+      }
+   }
+
+   static func is_core(_ list: String, _ name: String) -> Bool
+   {
+      return list == OPERATIONS.key && CORE_OPERATIONS.contains(name)
+   }
+
+   /// The entries of an enumeration of a header: each on a line of its own, with a comma; its count has other letters.
+   private static func entries(of enumeration: String, in lines: [String]) -> [String]
+   {
+      guard let start = lines.firstIndex(of: "enum class \(enumeration) : uint8_t") else
+      {
+         return []
+      }
+
+      let entry = Pattern("^   ([A-Z][A-Za-z0-9]*),")
+      return lines[start...].prefix { $0 != "};" }.compactMap { entry.start(of: $0)?[1] }
+   }
+
+   /// A name like MapKind as map_kind.
+   private static func in_small_letters(_ name: String) -> String
+   {
+      return name.enumerated().map { $0 > 0 && $1.isUppercase ? "_\($1)" : String($1) }.joined().lowercased()
    }
 
    // -- the project's manifest ---------------------------------------------------------------------------------------

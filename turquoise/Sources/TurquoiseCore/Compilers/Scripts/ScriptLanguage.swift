@@ -16,6 +16,7 @@ public struct ScriptLanguage
    let encounter_texts: [(word: String, bit: Int)]
    let encounter_bits: [(word: String, bit: Int)]
    let party_kinds: [String]
+   let boxes_kinds: [String]
    let dex_kinds: [String]
    let plot_kinds: [String]
    let plot_answers: Set<String>
@@ -80,6 +81,7 @@ public struct ScriptLanguage
                         ("rematch", machine.constant("kEncounterRematch")),
                         ("no_music", machine.constant("kEncounterNoMusic"))]
       party_kinds = machine.words("PartyOp")
+      boxes_kinds = machine.words("BoxesOp")
       dex_kinds = machine.words("DexOp")
       plot_kinds = machine.words("PlotOp")
 

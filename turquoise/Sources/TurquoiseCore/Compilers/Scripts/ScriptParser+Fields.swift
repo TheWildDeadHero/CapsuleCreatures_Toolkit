@@ -240,14 +240,25 @@ extension ScriptParser
 
    private mutating func stat(_ start: ScriptToken) throws -> ScriptNode
    {
-      try expect("add")
+      let reads = accept("get")
+
+      if !reads
+      {
+         try expect("add")
+      }
 
       // A statistic may have the name of a word of the language.
       let stat = take()
 
       guard stat.kind == .name else
       {
-         throw error("stat add: expected a game statistic's name, found \(shown(stat))")
+         throw error("stat \(reads ? "get" : "add"): expected a game statistic's name, found \(shown(stat))")
+      }
+
+      if reads
+      {
+         let result = try result()
+         return try ended("stat_get", start, ["stat": .string(stat.text), "result": result])
       }
 
       let amount = is_at(";") ? Json.null : .object(try operand())

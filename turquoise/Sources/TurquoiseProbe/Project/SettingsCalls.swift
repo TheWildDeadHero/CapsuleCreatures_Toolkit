@@ -108,7 +108,10 @@ enum SettingsCalls
          [.string($0.name), .strings($0.users), .bool($0.is_optional), .bool($0.is_suggested), .bool($0.is_called),
           .bool($0.is_excluded), .optional($0.bytes)]
       }, ProjectCalls.list(try usage.script_ops(manifest) + usage.effect_parts(manifest)) {
-         [.string($0.list), .string($0.name), .int($0.uses), .bool($0.is_suggested), .bool($0.is_excluded)]
+         [.string($0.list), .string($0.name), .int($0.uses), .bool($0.is_suggested), .bool($0.is_excluded),
+          .bool($0.is_core)]
+      }, ProjectCalls.list(BuildUsage.PartState.allCases) { state in
+         .strings(usage.effect_parts(manifest).filter { $0.has(state) }.map(\.name))
       }, ProjectCalls.list(usage.remarks) { [.string($0.level.rawValue), .string($0.text)] }]
    }
 }

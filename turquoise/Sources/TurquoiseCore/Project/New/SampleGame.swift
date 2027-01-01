@@ -158,6 +158,7 @@ struct SampleGame
 
       let project = Files.join(game, NewGame.PROJECT)
       try rename(project, name.flatMap { $0.isEmpty ? nil : $0 } ?? Files.name(of: game))
+      try open_effect_parts(project, in: game)
       let problems = GamePaths.leaving(game)
 
       guard problems.isEmpty else
@@ -167,6 +168,34 @@ struct SampleGame
       }
 
       return project
+   }
+
+   /// Empties the lists of effect parts in a copy's exclusion manifest. The sample uses few of them, but the copy grows
+   /// logic of its own, and a part left out would stop its next build.
+   private func open_effect_parts(_ project: String, in game: String) throws
+   {
+      guard let named = try JsonText.load(project).text(Exclusion.KEY), !named.isEmpty else
+      {
+         return
+      }
+
+      let path = Files.join(game, named)
+
+      guard Files.is_file(path) else
+      {
+         return
+      }
+
+      let data = try JsonText.load(path)
+      let filled = Exclusion.EFFECT_LISTS.map(\.key).filter { data[$0].is_truthy }
+
+      guard !filled.isEmpty else
+      {
+         return
+      }
+
+      filled.forEach { data[$0] = [] }
+      try Files.write(path, Array(JsonLayout.python(indent: 1, is_ascii: false).file(.object(data)).utf8))
    }
 
    /// Gives a copy's project manifest names of its own and notes which sample it came from.

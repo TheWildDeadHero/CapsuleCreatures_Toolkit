@@ -9,6 +9,43 @@ final class BuildUsagePanel: ProjectPanel
       static let EFFECTS = "effects"
    }
 
+   /// The names of the fields that narrow the effect items.
+   enum Filter
+   {
+      static let NAME = "Find"
+      static let KIND = "Kind"
+      static let STATE = "State"
+      static let ANY_KIND = "All kinds"
+      static let ANY_STATE = "Any state"
+   }
+
+   /// The columns of the effect items.
+   enum EffectColumn: Int, CaseIterable
+   {
+      case name, kind, uses, core, excluded
+
+      var title: String
+      {
+         switch self
+         {
+            case .name:
+               return "Effect item"
+
+            case .kind:
+               return "Kind"
+
+            case .uses:
+               return "Uses"
+
+            case .core:
+               return "Core"
+
+            case .excluded:
+               return "Excluded"
+         }
+      }
+   }
+
    private static let NUMBER_WIDTH = 80.0
    private static let BOX_WIDTH = 70.0
 
@@ -22,6 +59,14 @@ final class BuildUsagePanel: ProjectPanel
    private var modules: [BuildUsage.ModuleRow] = []
    private var script_ops: [BuildUsage.PartRow] = []
    private var effects: [BuildUsage.PartRow] = []
+
+   // What the effect items are narrowed to; nil: any.
+   private var wanted_name = ""
+   private var wanted_kind: String?
+   private var wanted_state: BuildUsage.PartState?
+
+   /// The column the effect items are sorted by, or nil for the engine's order.
+   private var sorting: (column: EffectColumn, is_rising: Bool)?
 
    /// The names ticked to be left out, by the manifest's lists.
    private var chosen: [String: Set<String>] = [:]
@@ -218,32 +263,151 @@ final class BuildUsagePanel: ProjectPanel
       return Node(.table(table)).with(key: Key.MODULES, fills: true)
    }
 
-   private func part_table(_ key: String, _ columns: [DataTable.Column], _ parts: [BuildUsage.PartRow],
-                           _ used: String, _ unused: String) -> Node
+   private func is_chosen(_ part: BuildUsage.PartRow) -> Bool { chosen[part.list]?.contains(part.name) == true }
+
+   private func box(_ part: BuildUsage.PartRow, _ used: String, _ unused: String) -> DataTable.Cell
    {
-      let words = Dictionary(uniqueKeysWithValues: Exclusion.EFFECT_LISTS.map { ($0.key, $0.word) })
-      let rows = parts.map { part in
-         [DataTable.Cell(part.name)] + [words[part.list].map { DataTable.Cell($0) }].compactMap { $0 } +
-         [DataTable.Cell(part.uses > 0 ? String(part.uses) : ""),
-          DataTable.Cell(ticked: chosen[part.list]?.contains(part.name) == true,
-                         enabled: part.is_excluded || part.uses == 0, tip: part.uses > 0 ? used : unused)]
-      }
-      return Node(.table(DataTable(columns, rows, commit: { [weak self] row, _, value in
+      return DataTable.Cell(ticked: is_chosen(part), enabled: part.is_excluded || part.uses == 0,
+                            tip: part.uses > 0 ? used : unused)
+   }
+
+   private static func uses(_ part: BuildUsage.PartRow) -> DataTable.Cell
+   {
+      return DataTable.Cell(part.uses > 0 ? String(part.uses) : "")
+   }
+
+   /// A table of parts with a box in the last column; `cells` makes a part's row.
+   private func part_table(_ key: String, _ columns: [DataTable.Column], _ parts: [BuildUsage.PartRow],
+                           click_title: ((Int) -> Void)? = nil,
+                           cells: (BuildUsage.PartRow) -> [DataTable.Cell]) -> Node
+   {
+      var table = DataTable(columns, parts.map(cells), commit: { [weak self] row, _, value in
          self?.tick(parts[row].list, parts[row].name, value)
-      }))).with(key: key, fills: true)
+      })
+      table.click_title = click_title
+      return Node(.table(table)).with(key: key, fills: true)
+   }
+
+   private func script_table() -> Node
+   {
+      return part_table(Key.SCRIPT_OPS, BuildUsagePanel.columns("Script op", "Emitted", "Excluded"), script_ops) {
+         [DataTable.Cell($0.name), BuildUsagePanel.uses($0),
+          box($0, "the game's scripts emit it", "no script emits it")]
+      }
+   }
+
+   // -- the effect items ---------------------------------------------------------------------------------------------
+
+   private static let KINDS = Dictionary(uniqueKeysWithValues: Exclusion.EFFECT_LISTS.map { ($0.key, $0.word) })
+   private static let CORE_TIP = "nearly every effect program needs it: only a game without effect logic leaves it out"
+
+   /// The effect items the fields above the table ask for, in the chosen order.
+   private var shown_effects: [BuildUsage.PartRow]
+   {
+      let name = wanted_name.trimmed.lowercased()
+      let found = effects.filter { part in
+         (name.isEmpty || part.name.lowercased().contains(name)) &&
+         (wanted_kind == nil || wanted_kind == BuildUsagePanel.KINDS[part.list]) &&
+         wanted_state.map(part.has) ?? true
+      }
+
+      guard let sorting else
+      {
+         return found
+      }
+
+      // Equal rows keep the engine's order.
+      let rises = { (a: BuildUsage.PartRow, b: BuildUsage.PartRow) -> Bool in
+         switch sorting.column
+         {
+            case .name:
+               return a.name < b.name
+
+            case .kind:
+               return BuildUsagePanel.KINDS[a.list, default: ""] < BuildUsagePanel.KINDS[b.list, default: ""]
+
+            case .uses:
+               return a.uses < b.uses
+
+            case .core:
+               return !a.is_core && b.is_core
+
+            case .excluded:
+               return !self.is_chosen(a) && self.is_chosen(b)
+         }
+      }
+      return found.sorted { sorting.is_rising ? rises($0, $1) : rises($1, $0) }
+   }
+
+   /// Sorts by a column; a second click turns the order around, and a third goes back to the engine's.
+   private func sort(by place: Int)
+   {
+      guard let column = EffectColumn(rawValue: place) else
+      {
+         return
+      }
+
+      if let sorting, sorting.column == column
+      {
+         self.sorting = sorting.is_rising ? (column, false) : nil
+      }
+      else
+      {
+         sorting = (column, true)
+      }
+
+      refresh()
+   }
+
+   private func effect_columns() -> [DataTable.Column]
+   {
+      return EffectColumn.allCases.map { column in
+         let mark = sorting?.column == column ? (sorting?.is_rising == true ? " \u{25B2}" : " \u{25BC}") : ""
+         return DataTable.Column(column.title + mark, column == .excluded ? .check : .fixed,
+                                 width: column == .name ? nil : BuildUsagePanel.BOX_WIDTH)
+      }
+   }
+
+   private func effect_items() -> Node
+   {
+      let shown = shown_effects
+      let table = part_table(Key.EFFECTS, effect_columns(), shown,
+                             click_title: { [weak self] in self?.sort(by: $0) }) { part in
+         [DataTable.Cell(part.name), DataTable.Cell(BuildUsagePanel.KINDS[part.list] ?? part.list),
+          BuildUsagePanel.uses(part),
+          DataTable.Cell(part.is_core ? "core" : "", enabled: true, tip: part.is_core ? BuildUsagePanel.CORE_TIP : nil),
+          box(part, "the game's battle logic uses it", "no effect program uses it")]
+      }
+      let states = BuildUsage.PartState.allCases
+
+      return .column(
+         .text(Filter.NAME, wanted_name, placeholder: "Filter by name")
+         { [weak self] in
+            self?.wanted_name = $0
+            self?.refresh()
+         }.with(tip: "Show the effect items whose name contains this"),
+         .row(.choice(Filter.KIND, [Filter.ANY_KIND] + Exclusion.EFFECT_LISTS.map(\.word), wanted_kind ?? Filter.ANY_KIND)
+              { [weak self] in
+                 self?.wanted_kind = $0 == Filter.ANY_KIND ? nil : $0
+                 self?.refresh()
+              }.with(tip: "Show one kind of effect item: ops, reads or hooks"),
+              .choice(Filter.STATE, [Filter.ANY_STATE] + states.map(\.rawValue),
+                      wanted_state?.rawValue ?? Filter.ANY_STATE)
+              { [weak self] in
+                 self?.wanted_state = BuildUsage.PartState(rawValue: $0)
+                 self?.refresh()
+              }.with(tip: "Show the items the logic uses, does not use, the manifest excludes, or the build offers " +
+                          "to exclude"),
+              .label("\(shown.count) of \(effects.count)", .muted)),
+         table.with(fills: true)).with(fills: true)
    }
 
    override func view() -> Node
    {
       let tables = Node.split(is_horizontal: true,
          .group("Engine modules", module_table()).with(fills: true),
-         .group("Script ops", part_table(Key.SCRIPT_OPS, BuildUsagePanel.columns("Script op", "Emitted", "Excluded"),
-                                         script_ops, "the game's scripts emit it", "no script emits it"))
-            .with(fills: true),
-         .group("Effect items", part_table(Key.EFFECTS,
-                                           BuildUsagePanel.columns("Effect item", "Kind", "Uses", "Excluded"), effects,
-                                           "the game's battle logic uses it", "no effect program uses it"))
-            .with(fills: true))
+         .group("Script ops", script_table()).with(fills: true),
+         .group("Effect items", effect_items()).with(fills: true))
 
       return .column(
          .row(build_folder_row { [weak self] in self?.use($0) }.with(fills: true),

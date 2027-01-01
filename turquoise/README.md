@@ -85,7 +85,7 @@ control. So the tests use a page as a person does, without a window.
 | `python/plugin_host.py` | runs plugins in a program of their own |
 | `Tests/TurquoiseCoreTests` | the unit tests |
 | `Tests/parity` | the comparisons with the Python editor and the engine's tools |
-| `packaging` | makes the application |
+| `packaging` | makes the application, and starts each of its pages on the sample games |
 
 ## Comparing with the Python editor
 

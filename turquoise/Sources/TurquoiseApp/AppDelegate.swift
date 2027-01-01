@@ -38,8 +38,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
    func applicationDidFinishLaunching(_ notification: Notification)
    {
-      NSApp.mainMenu = make_menu()
+      // The window comes first: AppKit may ask which menu items are possible as soon as there is a menu.
       window = make_window()
+      NSApp.mainMenu = make_menu()
       model.on_change = { [weak self] in self?.refresh_window() }
       refresh_window()
 
@@ -261,7 +262,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       {
          case #selector(save_all):
             // A box still being edited is not a change yet, so saving stays possible.
-            return model.dirty || (window.firstResponder as? NSText)?.isFieldEditor == true
+            return model.dirty || (window?.firstResponder as? NSText)?.isFieldEditor == true
 
          case #selector(undo_change):
             item.title = page.undo_label.map { "Undo \($0)" } ?? "Undo"

@@ -18,6 +18,9 @@ public final class ScriptCompiler
       /// The game's battle manifest; it is asked only when the manifest names one.
       public var battle: () throws -> ScriptBattle
 
+      /// The roles of the game's record layout; it is asked only when the manifest names one instead of a battle.
+      public var record_layout: () throws -> ScriptBattle
+
       /// The game's bestiary, or nil without one.
       public var bestiary: () throws -> ScriptBestiary?
 
@@ -26,6 +29,7 @@ public final class ScriptCompiler
          self.page = page
          self.source = source
          battle = { ScriptBattle() }
+         record_layout = { ScriptBattle() }
          bestiary = { nil }
       }
    }
@@ -160,6 +164,11 @@ public final class ScriptCompiler
             throw ScriptError("battle must name the game's battle manifest")
          }
 
+         guard manifest["record_layout"].is_null else
+         {
+            throw ScriptError("a record layout is for a game without battle data: this manifest names \"battle\"")
+         }
+
          battle = try inputs.battle()
       }
 
@@ -169,6 +178,17 @@ public final class ScriptCompiler
       }
 
       bestiary = try inputs.bestiary()
+
+      if manifest["battle"].is_null, !manifest["record_layout"].is_null
+      {
+         guard manifest.text("record_layout") != nil else
+         {
+            throw ScriptError("record_layout must name the game's record layout file")
+         }
+
+         battle = try inputs.record_layout()
+      }
+
       let placeholders = try ScriptPlaceholders(manifest, page: inputs.page, battle)
       self.placeholders = placeholders
 

@@ -32,6 +32,11 @@ enum ScriptCalls
          inputs.battle = { battle(given) }
       }
 
+      if let path = request.child("manifest")?.text("record_layout")
+      {
+         inputs.record_layout = { try ScriptBattle(record_layout: path) }
+      }
+
       if let given = request.child("bestiary")
       {
          inputs.bestiary = { bestiary(given) }

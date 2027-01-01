@@ -12,6 +12,10 @@ extension ScriptCompiler
    private static let UNOWNED_OPERANDS = 3
    private static let NO_ITEM = 0
 
+   /// The widest role, and the most of its bits read at once: a variable's value has a sign.
+   private static let MAX_ROLE_WIDTH = 32
+   private static let MAX_ROLE_BITS = 31
+
    /// The roles a game's own record layout may add.
    private static let CUSTOM_ROLES = 0x80..<0x80 + 32
 
@@ -113,6 +117,7 @@ extension ScriptCompiler
             code.operation("Boxes")
             code.byte(index(node, "kind", "BoxesOp"))
             write_variable(code, node)
+            write_operands(code, node, "move")
 
          default:
             return false
@@ -280,6 +285,9 @@ extension ScriptCompiler
             write_variable(code, node)
             write_operand(code, given ?? number(machine.constant("kNoMember"), at: node))
 
+         case "forget":
+            write_operands(code, node, "given", "move")
+
          default:
             break
       }
@@ -305,6 +313,12 @@ extension ScriptCompiler
 
       let highest = role.map { min(1 << $0.width - 1, ScriptCompiler.MAX_VALUE) } ?? ScriptCompiler.MAX_VALUE
 
+      if let bits = node.array("bits")?.integers
+      {
+         write_role_bits(code, node, id: id, width: role?.width ?? ScriptCompiler.MAX_ROLE_WIDTH, bits)
+         return
+      }
+
       if kind == "role_get"
       {
          let id_of_variable = variable_id(node.text("name") ?? "", node)
@@ -329,6 +343,30 @@ extension ScriptCompiler
       code.byte(id)
       write_operand(code, element)
       write_operand(code, given)
+   }
+
+   /// Writes that a script reads some bits of a role.
+   /// - Parameter bits: the first bit and how many.
+   private func write_role_bits(_ code: ScriptCode, _ node: ScriptNode, id: Int, width: Int, _ bits: [Int])
+   {
+      let (first, count) = (bits[0], bits[1])
+
+      guard count >= 1, count <= ScriptCompiler.MAX_ROLE_BITS, first >= 0, first <= width - count else
+      {
+         error("role_get: bits \(first) \(count) do not fit the role (\(width) bits, at most " +
+               "\(ScriptCompiler.MAX_ROLE_BITS) at once)", node)
+         return
+      }
+
+      let variable = variable_id(node.text("name") ?? "", node)
+      check_span(node, "name", 0...(1 << count - 1), "role_get of \(count) bits")
+      code.operation("RoleBits")
+      code.word(variable)
+      write_operands(code, node, "slot")
+      code.byte(id)
+      write_operands(code, node, "element")
+      code.byte(first)
+      code.byte(count)
    }
 
    /// The role a statement names by name, by a constant or by number.

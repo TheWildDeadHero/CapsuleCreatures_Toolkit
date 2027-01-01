@@ -72,6 +72,64 @@ final class ProjectPageTests: XCTestCase
       XCTAssertNoThrow(try page.view().table(BuildUsagePanel.Key.MODULES))
    }
 
+   /// An engine whose effect machine has a few parts, and a build of the game that uses one.
+   private func write_usage() throws
+   {
+      try game.write("engine/include/capsule/battle/effect.h", """
+         enum class Op : uint8_t
+         {
+            End,           ///< End the run.
+            Damage,        ///< Deal damage.
+            NUM_OPS
+         };
+         enum class Ref : uint8_t
+         {
+            MapKind,       ///< The map's kind.
+         };
+         enum class Hook : uint8_t
+         {
+            Recruited,
+         };
+         """)
+      try game.write("out/usage/Test Game.json", """
+         {"schema": "capsule.usage-report/1", "used": {"effect.op": {"End": 12}}, "modules": {}}
+         """)
+   }
+
+   func test_effect_items_are_narrowed_sorted_and_excluded() throws
+   {
+      try write_usage()
+      try page.view().show_tab(ProjectPage.Part.USAGE)
+      try page.view().enter("Build folder", game.path("out"))
+      let items = { try self.page.view().table(BuildUsagePanel.Key.EFFECTS) }
+      let names = { try items().rows.map { $0[0].text } }
+      XCTAssertEqual(try names(), ["End", "Damage", "map_kind", "recruited"])
+      XCTAssertEqual(try items().rows[0].map(\.text), ["End", "op", "12", "core", DataTable.CLEARED])
+      XCTAssertFalse(try items().rows[0][4].is_enabled)
+
+      // By name, and back: two clicks turn the order around, a third ends the sorting.
+      try items().click_title?(0)
+      XCTAssertEqual(try names(), ["Damage", "End", "map_kind", "recruited"])
+      try items().click_title?(0)
+      XCTAssertEqual(try names(), ["recruited", "map_kind", "End", "Damage"])
+
+      // A box ticked in a sorted and narrowed table is the item it stands beside.
+      try page.view().enter(BuildUsagePanel.Filter.NAME, "M")
+      XCTAssertEqual(try names(), ["map_kind", "Damage"])
+      try items().commit(1, 4, DataTable.TICKED)
+      try page.view().pick(BuildUsagePanel.Filter.KIND, "read")
+      XCTAssertEqual(try names(), ["map_kind"])
+      try page.view().press("Save")
+      let saved = try game.json("game/reference/exclude.json")
+      XCTAssertEqual(saved.objects("effect_ops").compactMap { $0.text("name") }, ["Damage"])
+      XCTAssertEqual(saved.array("effect_refs")?.count, 0)
+
+      try page.view().pick(BuildUsagePanel.Filter.KIND, BuildUsagePanel.Filter.ANY_KIND)
+      try page.view().enter(BuildUsagePanel.Filter.NAME, "")
+      try page.view().pick(BuildUsagePanel.Filter.STATE, BuildUsage.PartState.excluded.rawValue)
+      XCTAssertEqual(try names(), ["Damage"])
+   }
+
    func test_a_character_of_the_code_page_is_set_and_an_alias_added() throws
    {
       try page.view().show_tab(ProjectPage.Part.CODE_PAGE)

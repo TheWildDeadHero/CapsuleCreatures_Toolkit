@@ -168,6 +168,14 @@ struct DataTableHost: NSViewRepresentable
          }
       }
 
+      func tableView(_ tableView: NSTableView, didClick tableColumn: NSTableColumn)
+      {
+         if let column = tableView.tableColumns.firstIndex(of: tableColumn)
+         {
+            table?.click_title?(column)
+         }
+      }
+
       func tableViewSelectionDidChange(_ notification: Notification)
       {
          guard !is_filling, let view, let table else

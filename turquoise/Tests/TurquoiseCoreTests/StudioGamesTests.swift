@@ -97,7 +97,11 @@ final class StudioGamesTests: XCTestCase
          {"schema": "capsule.sample/1", "id": "demo", "name": "Demo", "description": "Shows it", "version": 1}
          """)
       try game.write("engine/apps/demo/reference/project.json",
-                     "{\"schema\": \"capsule.project/1\", \"name\": \"demo\"}")
+                     "{\"schema\": \"capsule.project/1\", \"name\": \"demo\", \"exclude\": \"reference/exclude.json\"}")
+      try game.write("engine/apps/demo/reference/exclude.json", """
+         {"schema": "capsule.exclude/1", "game": "demo", "modules": [{"name": "seq", "reason": "no intro"}],
+          "effect_ops": [{"name": "Damage", "reason": "unused"}]}
+         """)
    }
 
    func test_sample() throws
@@ -111,6 +115,11 @@ final class StudioGamesTests: XCTestCase
       try studio.front.view().press("Open a sample...")
       XCTAssertEqual(studio.file, game.path("copy/reference/project.json"))
       XCTAssertTrue(status.hasPrefix("Open a sample: copied Demo into \(game.path("copy"))"), status)
+
+      // The copy may use every effect part, whatever the sample leaves out.
+      let excluded = try game.json("copy/reference/exclude.json")
+      XCTAssertEqual(excluded.array("modules")?.count, 1)
+      XCTAssertEqual(excluded.array("effect_ops")?.count, 0)
    }
 
    // -- worlds -------------------------------------------------------------------------------------------------------

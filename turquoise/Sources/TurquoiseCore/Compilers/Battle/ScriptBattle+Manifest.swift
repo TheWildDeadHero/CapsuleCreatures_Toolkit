@@ -79,6 +79,50 @@ extension ScriptBattle
          let battle = try ScriptBattle.manifest(Files.join(Files.folder(of: path), name), ManifestSources())
          try read_layout(battle, Files.name(of: battle.text("structure") ?? ""))
       }
+      else if let name = scripts.text("record_layout")
+      {
+         try self.init(record_layout: Files.join(Files.folder(of: path), name))
+      }
+   }
+
+   private static let LAYOUT_SCHEMA = "capsule.record-layout/1"
+   private static let LAYOUT_KEYS: Set = ["schema", "editor", "stats", "monster_layout"]
+
+   /// The roles of a game without battle data (the engine's tools/layout_compiler.py), checked with the widest limits:
+   /// the build checks its own console's.
+   public init(record_layout path: String) throws
+   {
+      self.init()
+
+      do
+      {
+         let data = try JsonText.load(path)
+         try BattleChecks.keys(.object(data), ScriptBattle.LAYOUT_KEYS, path)
+
+         guard data.text("schema") == ScriptBattle.LAYOUT_SCHEMA else
+         {
+            throw ManifestError("\(path): schema must be \(ScriptBattle.LAYOUT_SCHEMA)")
+         }
+
+         guard let stats = data.array("stats"), stats.count > 0, stats.texts.count == stats.count else
+         {
+            throw ManifestError("\(path): stats must list the stat names (the per-stat roles' elements)")
+         }
+
+         guard stats.count <= BattlePlatform.ROOMY.max_stats else
+         {
+            throw ManifestError("\(path): \(stats.count) stats, this platform's engine holds at most " +
+                                "\(BattlePlatform.ROOMY.max_stats)")
+         }
+
+         var limits = ScriptBattle.layout_limits(stat_count: stats.count)
+         limits.is_battle = false
+         use(try RecordLayout(data["monster_layout"], "\(path): monster_layout", limits))
+      }
+      catch
+      {
+         throw ScriptError(TurquoiseCore.words(for: error))
+      }
    }
 
    private static func manifest(_ path: String, _ sources: ManifestSources) throws -> JsonObject
@@ -101,20 +145,28 @@ extension ScriptBattle
 
    private mutating func read_layout(_ battle: JsonObject, _ structure: String) throws
    {
-      var limits = RecordLayout.Limits(record_bytes: BattlePlatform.ROOMY.max_record_bytes,
-                                       party_size: BattlePlatform.ROOMY.max_party_size)
-      limits.stat_count = battle.array("stats")?.count ?? limits.stat_count
-      let layout: RecordLayout
+      let limits = ScriptBattle.layout_limits(stat_count: battle.array("stats")?.count)
 
       do
       {
-         layout = try RecordLayout(battle["monster_layout"], "\(structure): monster_layout", limits)
+         use(try RecordLayout(battle["monster_layout"], "\(structure): monster_layout", limits))
       }
       catch
       {
          throw ScriptError(TurquoiseCore.words(for: error))
       }
+   }
 
+   private static func layout_limits(stat_count: Int?) -> RecordLayout.Limits
+   {
+      var limits = RecordLayout.Limits(record_bytes: BattlePlatform.ROOMY.max_record_bytes,
+                                       party_size: BattlePlatform.ROOMY.max_party_size)
+      limits.stat_count = stat_count ?? limits.stat_count
+      return limits
+   }
+
+   private mutating func use(_ layout: RecordLayout)
+   {
       roles = layout.roles.compactMap { name in
          layout.role_info(name).map { Role(name: name, id: $0.id, width: $0.width, count: $0.count) }
       }

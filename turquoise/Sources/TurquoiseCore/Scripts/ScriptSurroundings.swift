@@ -118,6 +118,7 @@ public final class ScriptSurroundings
       inputs.world = world
       inputs.bestiary = bestiary_names
       inputs.battle = { [path, battle_sources] in try ScriptBattle(of: manifest, at: path, battle_sources()) }
+      inputs.record_layout = { [path] in try ScriptBattle(roles_of: manifest, at: path) }
       return ScriptCheck(ScriptCompiler(manifest, language, inputs), sources, override_sets: world?.override_sets ?? [])
    }
 }

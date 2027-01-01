@@ -212,12 +212,19 @@ extension ScriptParser
          return try ended("save", start, ["result": result])
       }
 
-      if is_at("boxes", "BoxesOp")
+      if is_at("boxes"), language.boxes_kinds.contains(where: { $0.split(separator: " ").first == ahead(1).text[...] })
       {
          take()
-         let kind = take().text
+         var (kind, move) = (take().text, Json.null)
+
+         if kind == "find"
+         {
+            try expect("move")
+            (kind, move) = ("find move", .object(try operand()))
+         }
+
          let result = try result()
-         return try ended("boxes", start, ["kind": .string(kind), "result": result])
+         return try ended("boxes", start, ["kind": .string(kind), "result": result, "move": move])
       }
 
       if let found = try plot(start)
@@ -468,6 +475,10 @@ extension ScriptParser
                level = .object(try operand())
                item = accept("item") ? .object(try operand()) : .null
             }
+
+         case "forget":
+            given = .object(try operand())
+            move = .object(try operand())
 
          default:
             break
@@ -797,9 +808,11 @@ extension ScriptParser
 
       if reads
       {
+         // Some of its bits: the first and how many.
+         let bits = accept("bits") ? Json.integers([try number(), try number()]) : .null
          let result = try result()
          return try ended("role_get", start, ["slot": .object(slot), "role": role, "role_name": role_name,
-                                              "element": element, "name": result])
+                                              "element": element, "name": result, "bits": bits])
       }
 
       return try ended("role_set", start, ["slot": .object(slot), "role": role, "role_name": role_name,

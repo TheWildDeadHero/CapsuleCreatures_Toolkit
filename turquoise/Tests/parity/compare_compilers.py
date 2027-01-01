@@ -17,6 +17,7 @@ import random
 import re
 import subprocess
 import sys
+import tempfile
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -103,7 +104,10 @@ STATEMENTS = (
    "dex held chance a 1 -> var(a);", "dex in region a region(Hill) -> var(a);", "dex raise a b 3 -> var(a);",
    "dex raise a b;", "dex research points a -> var(a);", "dex number a b -> var(a);", "dex complete -> var(a);",
    "clock hour -> var(a);", "clock wait 3 -> var(a);", "clock reset;", "clock events;", "save -> var(a);",
-   "boxes free -> var(a);", "plot at self -> var(a);", "plot 3 plant 2 -> var(a);", "plot var(p) pick -> var(a);",
+   "boxes free -> var(a);", "boxes find move 33 -> var(a);", "party forget 2 1;", "stat get steps -> var(a);",
+   "stat get wins -> var(a);", "stat get talks -> var(s);", "member 1 owner -> var(a);",
+   "role_get(1, 3) bits 0 8 -> var(a);", "role_get(1, 1) bits 16 8 -> var(b);", "role_get(1, ribbons) bits 3 9 -> var(v);",
+   "plot at self -> var(a);", "plot 3 plant 2 -> var(a);", "plot var(p) pick -> var(a);",
    "plot 3 visit;", "plot 3 water;", "picture show 1 2 3;", "picture hide;", "screen 3;", "screen NAME;",
    "flight record hill;", "flight visit hill fade;", "flight menu -> var(a);", "escape;", "escape fade -> var(a);",
    "field_action available cut -> var(a);", "encounter clear;", "encounter select a;", "encounter select var(a);",
@@ -332,6 +336,8 @@ class Engine:
       self.locations, self.sequence, self.script = location_compiler, sequence_compiler, script_compiler
       ## The engine's folder.
       self.root = root
+      ## Where record layout files are written; removed at the end.
+      self.layouts = tempfile.TemporaryDirectory()
       ## Every script source.
       self.sources = [path.read_text(encoding="utf-8") for path in sorted(root.glob("**/*.cscript"))]
       ## Their statements, a line each, and the ones no source uses.
@@ -658,6 +664,20 @@ class Engine:
 
       return {"call": "parse", "source": source, "engine": str(self.root)}, self.attempt(answer)
 
+   def record_layout(self, rng: random.Random) -> Path:
+      """!Writes a record layout file, sometimes a damaged one.
+      @param rng  the random source
+      @return the file
+      """
+      layout = {"schema": "capsule.record-layout/1", "stats": ["hp", "speed"],
+                "monster_layout": {"party_size": rng.randint(1, 6), "move_slots": 2,
+                                   "roles": ["species_key", "level", "stat_genes", {"custom": "ribbons", "width": 27}]}}
+      if rng.random() < 0.3:
+         damage(rng, layout)
+      path = Path(self.layouts.name) / f"layout{rng.randrange(1 << 30)}.json"
+      path.write_text(json.dumps(layout), encoding="utf-8")
+      return path
+
    def scripts_check(self, rng: random.Random) -> tuple[JsonDict, Any]:
       """!A game's scripts with random statements added, its manifest and sources sometimes damaged.
       @param rng  the random source
@@ -698,6 +718,10 @@ class Engine:
                  if k in manifest}
          damage(rng, manifest)
          manifest.update(kept)
+      if rng.random() < 0.15:   # a game without battle data, its roles in a file of their own
+         manifest["record_layout"] = str(self.record_layout(rng))
+         if rng.random() < 0.9:
+            manifest.pop("battle", None)
       page = rng.choice(self.pages)
 
       def answer() -> Any:

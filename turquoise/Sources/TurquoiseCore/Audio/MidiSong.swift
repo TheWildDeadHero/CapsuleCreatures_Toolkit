@@ -139,7 +139,8 @@ public struct MidiSong
             ?? "   loops at \(shown(run.loop_tick)) to @\(shown(run.loop_to))\n"
       }
 
-      return text
+      // A song without tracks still gives an empty line, as the engine's tool does.
+      return text.isEmpty ? "\n" : text
    }
 
    /// The longest length of a command that is not above a number of ticks.

@@ -42,6 +42,33 @@ struct BuildUsage
       let uses: Int
       let is_suggested: Bool
       let is_excluded: Bool
+
+      /// Whether nearly every effect program needs it.
+      let is_core: Bool
+
+      func has(_ state: PartState) -> Bool
+      {
+         switch state
+         {
+            case .used:
+               return uses > 0 && !is_excluded
+
+            case .unused:
+               return uses == 0 && !is_excluded
+
+            case .excluded:
+               return is_excluded
+
+            case .suggested:
+               return is_suggested && uses == 0 && !is_excluded
+         }
+      }
+   }
+
+   /// What a list of parts can be narrowed to.
+   enum PartState: String, CaseIterable
+   {
+      case used = "Used", unused = "Not used", excluded = "Excluded", suggested = "Can be excluded"
    }
 
    let game: String
@@ -145,7 +172,8 @@ struct BuildUsage
    {
       return PartRow(list: list, name: name, uses: uses(category, name),
                      is_suggested: suggestion?.names(list).contains(name) ?? false,
-                     is_excluded: manifest?.names(list).contains(name) ?? false)
+                     is_excluded: manifest?.names(list).contains(name) ?? false,
+                     is_core: Exclusion.is_core(list, name))
    }
 
    /// The operations of the script machine, by their numbers.
@@ -159,6 +187,6 @@ struct BuildUsage
    /// The parts of the effect machine that can be left out.
    func effect_parts(_ manifest: Exclusion?) -> [PartRow]
    {
-      return Exclusion.EFFECT_LISTS.flatMap { list in list.names.map { part(list.key, list.category, $0, manifest) } }
+      return Exclusion.effect_parts(engine).map { part($0.list.key, $0.list.category, $0.name, manifest) }
    }
 }

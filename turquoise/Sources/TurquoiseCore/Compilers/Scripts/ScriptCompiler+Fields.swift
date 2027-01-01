@@ -103,8 +103,8 @@ extension ScriptCompiler
          case "counter":
             write_counter(code, node)
 
-         case "stat":
-            write_stat(code, node)
+         case "stat", "stat_get":
+            write_stat(kind, code, node)
 
          case "name_set":
             write_name(code, node)
@@ -296,7 +296,7 @@ extension ScriptCompiler
       write_text(code, label)
    }
 
-   private func write_stat(_ code: ScriptCode, _ node: ScriptNode)
+   private func write_stat(_ kind: String, _ code: ScriptCode, _ node: ScriptNode)
    {
       let name = node.text("stat") ?? ""
       let stats = settings?.stats ?? []
@@ -304,6 +304,12 @@ extension ScriptCompiler
       guard let index = stats.firstIndex(where: { $0.name == name }) else
       {
          error("stat: \(JsonText.repr(name)) is no statistic of the manifest's stats", node)
+         return
+      }
+
+      if kind == "stat_get"
+      {
+         write_stat_value(code, node, index, stats[index].variable)
          return
       }
 
@@ -319,6 +325,23 @@ extension ScriptCompiler
       }
 
       write_operand(code, node.child("amount") ?? number(1, at: node))
+   }
+
+   /// Writes that a script reads a statistic: a copy of its variable, or the value the game keeps.
+   private func write_stat_value(_ code: ScriptCode, _ node: ScriptNode, _ index: Int, _ variable: String?)
+   {
+      guard let variable else
+      {
+         code.operation("StatGet")
+         code.byte(index)
+         write_variable(code, node)
+         return
+      }
+
+      code.operation("SetVar")
+      write_variable(code, node)
+      code.byte(machine.constant("kOpVar"))
+      code.word(variable_id(variable, node))
    }
 
    private func write_name(_ code: ScriptCode, _ node: ScriptNode)
