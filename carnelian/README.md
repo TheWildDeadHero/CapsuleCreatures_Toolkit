@@ -4,15 +4,21 @@ A port of the Studio (the Python editor in `editor/`, ProjectOnyx) to a native L
 is the same as [ProjectJade](../jade/README.md)'s: everything the Python editor does, on the same files, with a file
 saved by either byte for byte the same.
 
-**State: not started.** This folder only records what is decided and what is proposed.
-
 | | |
 |---|---|
-| System | Linux, GNOME |
-| Languages | Rust and C++, chosen per component by what the libraries offer |
+| System | Linux, GNOME (GTK 4, libadwaita 1.7 or later) |
+| Interface | Rust with gtk4-rs, GtkSourceView and GStreamer, in `src/` |
+| Core | [ProjectLapis](../lapis/README.md)'s `core/`, the same crate |
 
-## Proposed, to confirm
+## Building
 
-- Rust for the interface, with the GTK 4 and libadwaita bindings (gtk4-rs).
-- The same Rust core as [ProjectLapis](../lapis/README.md), instead of a second one.
-- C++ only for a component that has no usable Rust binding.
+```
+cd carnelian && cargo build --release
+target/release/projectcarnelian [PROJECT.json]
+```
+
+It needs Rust 1.93 and the development files of GTK 4, libadwaita, GtkSourceView 5 and GStreamer. Opening a game needs
+the engine beside it, or its folder in `CAPSULE_ENGINE`.
+
+Every page is described once in that core; `src/form_view.rs` and the files beside it show it with GNOME's controls.
+Where things are, how plugins work and the checks: see ProjectLapis' README.
