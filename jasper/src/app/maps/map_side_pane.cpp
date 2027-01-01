@@ -14,7 +14,9 @@
 
 #include "dialogs.h"
 #include "drawing/map_scene.h"
+#include "icons.h"
 #include "page_tabs.h"
+#include "panels/icon_names.h"
 #include "text.h"
 #include "worlds/map_border.h"
 #include "worlds/map_dictionary.h"
@@ -94,6 +96,7 @@ BButton* make_button(const char* label, uint32 command, const char* tip)
 {
    auto* button = new BButton(label, label, new BMessage(command));
    button->SetToolTip(tip);
+   show_icon(*button, icon_of_button(label));
    return button;
 }
 
@@ -246,11 +249,8 @@ BView* MapSidePane::make_border_page()
          .AddGlue()
       .End()
       .Add(every_metatile_)
-      .AddGroup(B_HORIZONTAL, B_USE_SMALL_SPACING)
-         .Add(make_button("Backdrop color" B_UTF8_ELLIPSIS, kChooseBackdrop, "The color behind every layer"))
-         .Add(make_button("Remove empty chunks", kTrim, "Remove the chunks without a painted cell"))
-         .AddGlue()
-      .End()
+      .Add(make_button("Backdrop color" B_UTF8_ELLIPSIS, kChooseBackdrop, "The color behind every layer"))
+      .Add(make_button("Remove empty chunks", kTrim, "Remove the chunks without a painted cell"))
       .AddGlue();
    return page;
 }

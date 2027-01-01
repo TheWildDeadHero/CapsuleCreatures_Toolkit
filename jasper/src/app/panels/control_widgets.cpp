@@ -12,6 +12,8 @@
 #include <PopUpMenu.h>
 #include <SpaceLayoutItem.h>
 
+#include "icons.h"
+#include "panels/icon_names.h"
 #include "text.h"
 
 namespace jasper::app
@@ -302,6 +304,7 @@ void ButtonWidget::show_node(const Node& node)
    if (shown_.label != before)
    {
       SetLabel(shown_.label.c_str());
+      show_icon(*this, icon_of_button(shown_.label));
       keep_width(*this);
    }
 }
@@ -348,6 +351,7 @@ void MenuButtonWidget::show_node(const Node& node)
    if (shown_.label != before)
    {
       SetLabel(shown_.label.c_str());
+      show_icon(*this, icon_of_button(shown_.label));
       keep_width(*this);
    }
 }

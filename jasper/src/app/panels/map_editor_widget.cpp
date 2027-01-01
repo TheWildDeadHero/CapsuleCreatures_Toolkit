@@ -5,6 +5,8 @@
 #include <LayoutBuilder.h>
 #include <ScrollView.h>
 
+#include "icons.h"
+#include "panels/icon_names.h"
 #include "text.h"
 #include "world_edits/map_check.h"
 
@@ -36,17 +38,21 @@ constexpr std::array<const char*, kMapTools.size()> kToolTips = {
    "Take what a cell shows (a right click does this with every tool)",
 };
 
+/// Icons of the painting tools.
+constexpr std::array<const char*, kMapTools.size()> kToolIcons = {"paint", "rectangle", "fill", "clear", "erase", "pick"};
+
 /// The marks' choice before those of the extra tools.
 constexpr const char* kAttributeMarks = "Attribute";
 
 /// A button of the tool row.
-BButton* make_tool(const std::string& label, const std::string& tip, uint32 command, size_t index)
+BButton* make_tool(const std::string& label, std::string_view icon, const std::string& tip, uint32 command, size_t index)
 {
    auto* chosen = new BMessage(command);
    chosen->AddInt32("tool", static_cast<int32>(index));
    auto* button = new BButton(label.c_str(), label.c_str(), chosen);
    button->SetBehavior(BButton::B_TOGGLE_BEHAVIOR);
    button->SetToolTip(tip.c_str());
+   show_icon(*button, icon);
    return button;
 }
 
@@ -75,7 +81,7 @@ MapEditorWidget::MapEditorWidget(const Dispatch& dispatch) :
 {
    for (size_t i = 0; i < kMapTools.size(); i++)
    {
-      BButton* button = make_tool(std::string(name_of(kMapTools[i])), kToolTips[i], kToolChosen, i);
+      BButton* button = make_tool(std::string(name_of(kMapTools[i])), kToolIcons[i], kToolTips[i], kToolChosen, i);
       tool_row_->AddChild(button);
       tools_.push_back(button);
    }
@@ -231,7 +237,7 @@ void MapEditorWidget::make_extra_buttons()
 
    for (size_t i = extras_.size(); i < extras.size(); i++)
    {
-      BButton* button = make_tool(extras[i]->title(), extras[i]->tip(), kExtraChosen, i);
+      BButton* button = make_tool(extras[i]->title(), icon_of_button(extras[i]->title()), extras[i]->tip(), kExtraChosen, i);
       button->SetTarget(this);
       extra_row_->AddChild(button);
       extras_.push_back(button);

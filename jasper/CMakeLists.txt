@@ -96,7 +96,7 @@ if(HAIKU)
    if(HAIKU_RC AND HAIKU_XRES AND HAIKU_MIMESET)
       set(JASPER_RESOURCES ${CMAKE_CURRENT_BINARY_DIR}/ProjectJasper.rsrc)
       add_custom_command(TARGET ProjectJasper POST_BUILD
-         COMMAND ${HAIKU_RC} -o ${JASPER_RESOURCES} ${CMAKE_CURRENT_SOURCE_DIR}/src/app/ProjectJasper.rdef
+         COMMAND ${HAIKU_RC} -I ${CMAKE_CURRENT_SOURCE_DIR}/src/app -o ${JASPER_RESOURCES} ${CMAKE_CURRENT_SOURCE_DIR}/src/app/ProjectJasper.rdef
          COMMAND ${HAIKU_XRES} -o $<TARGET_FILE:ProjectJasper> ${JASPER_RESOURCES}
          COMMAND ${HAIKU_MIMESET} -f $<TARGET_FILE:ProjectJasper>
          VERBATIM)

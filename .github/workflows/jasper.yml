@@ -37,7 +37,7 @@ jobs:
          - name: Build
            run: |
               cmake -S toolkit/jasper -B build -DJASPER_WARNINGS_AS_ERRORS=ON
-              cmake --build build --parallel
+              cmake --build build --parallel "$(nproc)"   # without a number, make starts every compiler at once
          - name: Unit tests
            env:
               JASPER_TEST_ENGINE: ${{ github.workspace }}/engine

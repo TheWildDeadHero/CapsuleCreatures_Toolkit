@@ -18,6 +18,7 @@
 #include "data_window.h"
 #include "dialogs.h"
 #include "errors.h"
+#include "page_item.h"
 #include "tasks.h"
 #include "text.h"
 
@@ -65,7 +66,7 @@ constexpr uint32 kMenuUsed = 'jMnu';
 constexpr const char* kEntry = "entry";
 
 /// Characters the list of pages is wide.
-constexpr float kPageListWidth = 11;
+constexpr float kPageListWidth = 13;
 
 /// The file with what the program remembers, in the user's folder of settings.
 constexpr const char* kSettingsFile = "ProjectJasper/settings.json";
@@ -173,7 +174,7 @@ void StudioWindow::add_pages()
 {
    for (const std::unique_ptr<StudioPage>& page : studio_.pages())
    {
-      page_list_->AddItem(new BStringItem(page->title().c_str()));
+      page_list_->AddItem(new PageItem(page->title().c_str()));
    }
 
    page_list_->SetSelectionMessage(new BMessage(kPageChosen));

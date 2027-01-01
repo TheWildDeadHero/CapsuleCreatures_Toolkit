@@ -91,7 +91,7 @@ jasper regions COMMAND FILE ...      show and change the worlds tree and its rul
 | `src/app` | the application: `StudioWindow`, `panels/` (a Haiku control for each node), `maps/` (the map editor), sound |
 | `tests/core` | unit tests |
 | `tests/probe`, `tests/parity` | the comparisons with the Python editor: a helper program, and the scripts that ask it |
-| `tools` | `make_unicode_tables.py`, which writes `src/core/unicode_tables.inc` from Python's Unicode data |
+| `tools` | `make_unicode_tables.py`, which writes `src/core/unicode_tables.inc` from Python's Unicode data; `draw_icons.py`, which draws the icons into `src/app/icons.rdef` |
 
 `../CODE_MAP.md` lists every class and function.
 
@@ -104,6 +104,12 @@ file, a question, a sound) through `PanelHost`; the tests answer those with `Sil
 
 The Battle page is 43 panels in `battle_panels`, a file each or so; they share their fields, lists and tables through
 `battle_panels/fields.h` and the `*_part` files.
+
+### Icons
+
+Buttons show an icon beside their words, in the style of the toolbars of Haiku's own applications. A panel does not
+choose it: `src/core/panels/icon_names.cpp` lists which first words stand for which icon, so that "Remove" looks the same
+on every page. The icons are vector pictures described in `tools/draw_icons.py`; run it after a change there.
 
 ### Rules
 

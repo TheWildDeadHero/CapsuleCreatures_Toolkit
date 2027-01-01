@@ -1,6 +1,6 @@
 /*
- * What Haiku shows about the application: its signature, its version and the files it opens. Without an icon it gets
- * the system's one for applications.
+ * What Haiku shows about the application: its signature, its version and the files it opens. Its icons are
+ * in a file of their own, which tools/draw_icons.py writes.
  */
 resource app_signature "application/x-vnd.CapsuleCreatures-Studio";
 
@@ -11,3 +11,5 @@ resource app_flags B_SINGLE_LAUNCH;
 resource file_types message {
    "types" = "application/json"
 };
+
+#include "icons.rdef"

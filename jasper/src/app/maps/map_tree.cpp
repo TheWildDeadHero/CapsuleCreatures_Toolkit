@@ -13,7 +13,9 @@
 #include <Window.h>
 
 #include "dialogs.h"
+#include "icons.h"
 #include "json/json_text.h"
+#include "panels/icon_names.h"
 #include "text.h"
 
 namespace jasper::app
@@ -166,6 +168,8 @@ MapTree::MapTree() :
    list_->SetSelectionMessage(new BMessage(kMapChosen));
    auto* new_map = new BButton("new map", "New map" B_UTF8_ELLIPSIS, new BMessage(kNewMap));
    new_map->SetToolTip("A blank map, in the group chosen in the list");
+   show_icon(*new_map, icon_of_button(new_map->Label()));
+   show_icon(*new_group_, icon_of_button(new_group_->Label()));
    new_group_->SetToolTip("A map group, inside the group chosen in the list");
 
    auto* scroller = new BScrollView("map scroller", list_, 0, false, true);
@@ -174,10 +178,8 @@ MapTree::MapTree() :
    BLayoutBuilder::Group<>(this)
       .Add(filter_)
       .Add(scroller)
-      .AddGroup(B_HORIZONTAL, B_USE_SMALL_SPACING)
-         .Add(new_map)
-         .Add(new_group_)
-      .End();
+      .Add(new_map)
+      .Add(new_group_);
 
    list_->menu_wanted = [this](MapItem* clicked, BPoint where) { show_menu(clicked, where); };
 
