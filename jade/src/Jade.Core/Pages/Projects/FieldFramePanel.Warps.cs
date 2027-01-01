@@ -39,7 +39,11 @@ public sealed partial class FieldFramePanel
    private static readonly Dictionary<string, string> script_texts = new()
    {
       ["start"] = "Before a script starts (hook)", ["end"] = "Once a script ended (hook)",
-      ["stop"] = "Stops a running script (condition)",
+      ["stop"] = "Stops a running script (condition)", ["release"] = "As a script releases the field (hook)",
+   };
+   private static readonly Dictionary<string, string> cell_texts = new()
+   {
+      ["metatile"] = "A script's metatile (hook)", ["movement"] = "A script's movement type (hook)",
    };
 
    private int picked_step = -1;
@@ -225,6 +229,12 @@ public sealed partial class FieldFramePanel
             text => edit($"Script {key} hook", data => FieldProfileEdits.set_script_hook(data, key, text.Trim())))
          {
             placeholder = "none", enabled = is_own,
+         }),
+         .. FieldProfile.cell_hooks.Select(key => new TextField(
+            cell_texts[key], FieldProfileEdits.cell_hook(shown, key) ?? "",
+            text => edit($"Map edit {key} hook", data => FieldProfileEdits.set_cell_hook(data, key, text.Trim())))
+         {
+            placeholder = "none: the engine's own ids", enabled = is_own,
          }),
          new Check("A spotter's script ended: its group stops spotting until it spawns again",
                    FieldProfileEdits.spotters_stop(shown),

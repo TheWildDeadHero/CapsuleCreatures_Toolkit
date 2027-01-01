@@ -30,6 +30,8 @@ CHANGED = 60
 CHANGED_TEXTS = 1500
 ## Damaged manifests per round and manifest.
 DAMAGED = 12
+## Games with a record layout file per round.
+LAYOUTS = 60
 ## A token of a source, roughly.
 TOKEN = re.compile(r'"(?:[^"\\\n]|\\.)*"|[A-Za-z_][A-Za-z0-9_:.]*|\d+|->|&&|\|\||[=!<>+\-*/%|&]=|\S')
 ## Tokens put into sources.
@@ -153,6 +155,7 @@ def compare(both: parity.Both) -> None:
             check(target, json.dumps(damaged)[:300], exact=False)
       compare_texts(both, check, manifests, texts, words)
       compare_data(both, check, Path(folder))
+      compare_layouts(both, check, Path(folder))
 
 
 def compare_texts(both: parity.Both, check: Any, manifests: list[Path], texts: list[str], words: list[str]) -> None:
@@ -220,6 +223,36 @@ def compare_data(both: parity.Both, check: Any, folder: Path) -> None:
                both.damage(other)
             (target / "damaged_world.json").write_text(json.dumps(other), encoding="utf-8")
          check(target / "scripts.json", f"damaged {case}", exact=False)
+
+
+def compare_layouts(both: parity.Both, check: Any, folder: Path) -> None:
+   """!Compares games without battle data whose manifest names a record layout file, whole and damaged.
+   @param both    both sides
+   @param check   compiles a manifest on both sides
+   @param folder  a folder to write games into
+   @return None
+   """
+   target = folder / "layout"
+   target.mkdir()
+   layout = {"schema": "capsule.record-layout/1", "stats": ["hp", "atk", "def"], "monster_layout": {
+      "party_size": 4, "move_slots": 4, "roles": ["species_key", {"role": "level"}, "moves", "stat_genes",
+                                                  {"custom": "ribbons", "width": 32}, {"custom": "marks", "width": 4,
+                                                                                       "count": 3}]}}
+   manifest = {"schema": "capsule.scripts/1", "sources": ["s.cscript"], "record_layout": "layout.json"}
+   roles = ("species_key", "ribbons", "marks", "stat_genes", "level", "pp", "nothing", "128", "0")
+   ranges = ("", "bits 0 16", "bits 16 16", "bits 0 32", "bits 31 1", "bits 4 0", "bits 1 2", "bits x")
+   battle = str(both.engine / "samples" / "starter" / "battle.json")
+   for _ in range(both.rounds * LAYOUTS):
+      r = both.random
+      given = both.damage(copy.deepcopy(layout)) if r.random() < .4 else layout
+      (target / "layout.json").write_text(json.dumps(given), encoding="utf-8")
+      extra = r.choice(({}, {}, {}, {"record_layout": 3}, {"record_layout": "none.json"}, {"battle": battle},
+                        {"placeholders": {"level": {"record": "level", "slot": r.randrange(6)}}}))
+      (target / "scripts.json").write_text(json.dumps({**manifest, **extra}), encoding="utf-8")
+      read = (f"role_get({r.randrange(5)}, {r.choice(roles)}{r.choice(('', ', 1', ', 4'))}) {r.choice(ranges)} "
+              f"-> var({r.choice('xv')});")
+      check(target / "scripts.json", f"layout: {read}", {"s.cscript": f"var x : u16; var v : u8;\n"
+                                                         f"script test {{ {read} }}\n"}, exact=False)
 
 
 if __name__ == "__main__":

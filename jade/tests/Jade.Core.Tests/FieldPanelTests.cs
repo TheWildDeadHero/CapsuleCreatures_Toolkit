@@ -137,7 +137,16 @@ public sealed class FieldPanelTests : IDisposable
       panel.view().press("Up");
       Assert.Equal(["event", "expiry", "on_frame", "trigger"],
                    FieldProfileEdits.step_order(data()).Select(s => s.item));
+      panel.view().find<TextField>("As a script releases the field (hook)").commit("close_box");
+      panel.view().find<TextField>("A script's metatile (hook)").commit("tile_of");
+      panel.view().find<TextField>("A script's movement type (hook)").commit("walk_of");
+      Assert.Equal("hook:close_box", data().child("scripts")!.text("release"));
+      Assert.Equal("hook_metatile:tile_of", data().child("field_cells")!.text("metatile"));
+      Assert.Equal("hook_movement:walk_of", data().child("field_cells")!.text("movement"));
       Assert.Equal("The build accepts it.", panel.view().find<Label>("check").text);
+      panel.view().find<TextField>("A script's metatile (hook)").commit("");
+      panel.view().find<TextField>("A script's movement type (hook)").commit("");
+      Assert.False(data().ContainsKey("field_cells"));
    }
 
    private FramePage open_frame()

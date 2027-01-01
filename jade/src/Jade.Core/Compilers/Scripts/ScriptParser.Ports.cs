@@ -93,6 +93,17 @@ internal sealed partial class ScriptParser
             read_counter(found);
             break;
 
+         case "stat" when vm.has_op("StatGet") && accept("get"):
+            ScriptToken read = take();
+            ScriptNode query = new("stat_get", token)
+            {
+               ["stat"] = read.kind == TokenKind.Name ? read.text : throw error(
+                  $"stat get: expected a game statistic's name, found {read.shown}"),
+               ["result"] = result(),
+            };
+            end_statement();
+            return query;
+
          case "stat":
             expect("add");
             ScriptToken stat = take();

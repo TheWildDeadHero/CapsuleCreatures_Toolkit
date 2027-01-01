@@ -90,10 +90,19 @@ internal sealed partial class ScriptParser
             save["result"] = save.name;
             return save;
 
-         case "boxes" when vm.words("BoxesOp").Contains(next):
+         case "boxes" when vm.words("BoxesOp").Any(words => words.Split(' ')[0] == next):
             take();
             take();
-            ScriptNode boxes = new("boxes", token) { ["kind"] = next, ["result"] = result() };
+            ScriptNode boxes = new("boxes", token) { ["kind"] = next };
+
+            if (next == "find")
+            {
+               expect("move");
+               boxes["kind"] = "find move";
+               boxes["move"] = operand();
+            }
+
+            boxes["result"] = result();
             end_statement();
             return boxes;
 
@@ -386,11 +395,16 @@ internal sealed partial class ScriptParser
             found["level"] = operand();
             found["item"] = accept("item") ? operand() : null;
             break;
+
+         case "forget":
+            found["given"] = operand();
+            found["move"] = operand();
+            break;
       }
 
       found["kind"] = kind;
 
-      if (kind is not ("heal" or "stash" or "restore"))
+      if (kind is not ("heal" or "stash" or "restore" or "forget"))
       {
          found["result"] = result();
          found["species"] = kind == "find" && accept("species") ? var_ref() : null;

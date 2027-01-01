@@ -1,4 +1,6 @@
 using Jade.Core.Battles.Content;
+using Jade.Core.Documents;
+using Jade.Core.Json;
 using Jade.Core.Pages;
 using Jade.Core.Pages.Battles.Logic;
 using Jade.Core.Panels;
@@ -80,6 +82,30 @@ public sealed class BattlePageTests : IDisposable
       panel.view().press("Remove");
       Assert.Equal(count, panel.view().find<Table>("steps").rows.Count);
       Assert.Null(battle.page.problem);
+   }
+
+   [Fact]
+   public void formula_changes_are_undone_and_mark_the_ruleset()
+   {
+      const int EXPRESSION = 1;
+      FormulasPanel panel = battle.panel<FormulasPanel>();
+      Document ruleset = battle.project.ruleset;
+      string before = JsonText.format_flat(ruleset.data);
+      battle.page.show_panel(panel.id);
+      Assert.False(ruleset.dirty);
+
+      panel.view().find<Table>("formulas").commit!(0, EXPRESSION, "1 + 1");
+      Assert.Equal("1 + 1", panel.view().find<Table>("formulas").rows[0][EXPRESSION].text);
+      Assert.True(ruleset.dirty);
+      battle.page.undo();
+      Assert.Equal(before, JsonText.format_flat(ruleset.data));
+
+      battle.host.answer("extra");
+      battle.host.answer("level");
+      panel.view().press("Add named formula...");
+      Assert.Contains("extra", JsonText.format_flat(ruleset.data));
+      battle.page.undo();
+      Assert.Equal(before, JsonText.format_flat(ruleset.data));
    }
 
    [Fact]

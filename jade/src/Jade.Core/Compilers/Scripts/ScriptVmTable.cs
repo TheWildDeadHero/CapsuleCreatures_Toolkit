@@ -77,6 +77,9 @@ internal sealed class ScriptVmTable
    /// <summary>The number of an opcode.</summary>
    public byte op(string name) => codes[name];
 
+   /// <summary>Whether the engine in use has an operation.</summary>
+   public bool has_op(string name) => codes.ContainsKey(name);
+
    /// <summary>The words of a kind, by their numbers.</summary>
    public IReadOnlyList<string> words(string name) => words_by_enum[name];
 

@@ -10,6 +10,9 @@ internal sealed record ScriptCounter(string variable, string label);
 /// <summary>What a scripts manifest says about the game.</summary>
 internal sealed partial record ScriptGame
 {
+   /// <summary>Key of the record layout file of a game without battle data.</summary>
+   public const string LAYOUT_KEY = "record_layout";
+
    private const string HISTORY_KEY = "save_history";
    private const string HISTORY_FORMAT = "capsule.save_history/1";
    private const int VAR_FIELDS = 4;
@@ -55,7 +58,10 @@ internal sealed partial record ScriptGame
    public FieldTexts texts { get; private init; } = null!;
 
    /// <summary>The creatures' record.</summary>
-   public RecordLayout layout => battle?.layout ?? RecordLayout.engine;
+   public RecordLayout layout => battle?.layout ?? own_layout ?? RecordLayout.engine;
+
+   /// <summary>The creatures' record of a game without battle data, or null.</summary>
+   private RecordLayout? own_layout { get; init; }
 
    /// <summary>Reads a manifest.</summary>
    /// <param name="given">The manifest.</param>
@@ -105,6 +111,11 @@ internal sealed partial record ScriptGame
       {
          found = found with { bestiary = read_bestiary(path) };
          files.Add(path);
+      }
+
+      if (found.battle is null)
+      {
+         found = found with { own_layout = read_layout(manifest, inputs.folder, files) };
       }
 
       found = found with { texts = new FieldTexts(manifest, inputs.page, found.layout) };
@@ -264,9 +275,29 @@ internal sealed partial record ScriptGame
          return null;
       }
 
-      ScriptBattle found = ScriptBattle.load(ManifestFiles.join(folder, manifest.text("battle") ??
-         throw new ScriptError("battle must name the game's battle manifest")));
+      string named = manifest.text("battle") ?? throw new ScriptError("battle must name the game's battle manifest");
+
+      if (manifest.get(LAYOUT_KEY) is not null)
+      {
+         throw new ScriptError("a record layout is for a game without battle data: this manifest names \"battle\"");
+      }
+
+      ScriptBattle found = ScriptBattle.load(ManifestFiles.join(folder, named));
       files.AddRange(found.files);
+      return found;
+   }
+
+   private static RecordLayout? read_layout(JsonObject manifest, string folder, List<string> files)
+   {
+      if (manifest.get(LAYOUT_KEY) is null)
+      {
+         return null;
+      }
+
+      string path = ManifestFiles.join(folder, manifest.text(LAYOUT_KEY) ??
+         throw new ScriptError("record_layout must name the game's record layout file"));
+      RecordLayout found = ScriptBattle.layout_file(path);
+      files.Add(path);
       return found;
    }
 

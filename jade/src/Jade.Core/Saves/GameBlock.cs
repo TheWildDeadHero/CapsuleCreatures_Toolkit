@@ -18,6 +18,9 @@ internal static class GameBlock
    /// <summary>Highest version of a block.</summary>
    public const int MAX_VERSION = 0xFFFF;
 
+   /// <summary>Largest block that is written out in full: far more than any save chip holds.</summary>
+   private const int MAX_SIZE = 0x1000_0000;
+
    private const string VERSION = "version";
    private const string SIZE = "size";
    private const string BYTES = "bytes";
@@ -32,20 +35,14 @@ internal static class GameBlock
    /// <exception cref="DocumentError">They are damaged.</exception>
    public static byte[]? bytes(Document save)
    {
-      if (settings(save) is not JsonObject block)
+      if (stated(save) is not byte[] given)
       {
          return null;
       }
 
-      byte[] given = parse(PythonValues.text_of(block.get(BYTES, "")));
-      long size = block.integer(SIZE, 0);
+      long size = size_of(save);
 
-      if (given.Length > size)
-      {
-         throw new DocumentError($"the game block holds {given.Length} bytes; its size is {size}");
-      }
-
-      if (size > Array.MaxLength)
+      if (size > MAX_SIZE)
       {
          throw new DocumentError($"a game block of {size} bytes is too large");
       }
@@ -53,6 +50,24 @@ internal static class GameBlock
       Array.Resize(ref given, (int)size);
       return given;
    }
+
+   /// <summary>The bytes the save states, or null when it has no block; those after them are zeros. A block's size may
+   /// be far larger than what is stated, so what only looks at the block uses these.</summary>
+   /// <exception cref="DocumentError">They are damaged.</exception>
+   private static byte[]? stated(Document save)
+   {
+      if (settings(save) is not JsonObject block)
+      {
+         return null;
+      }
+
+      byte[] given = parse(PythonValues.text_of(block.get(BYTES, "")));
+      long size = size_of(save);
+      return given.Length <= size ? given
+         : throw new DocumentError($"the game block holds {given.Length} bytes; its size is {size}");
+   }
+
+   private static long size_of(Document save) => settings(save)!.integer(SIZE, 0);
 
    /// <summary>Reads hex digits, two per byte; spaces and line breaks do not count.</summary>
    /// <exception cref="DocumentError">There is something else.</exception>
@@ -136,7 +151,7 @@ internal static class GameBlock
 
       try
       {
-         bytes(save);
+         stated(save);
       }
       catch (DocumentError e)
       {
@@ -202,9 +217,12 @@ internal static class GameBlock
    }
 
    /// <summary>The bytes as rows of hex digits.</summary>
-   public static List<string> hex_rows(Document save)
+   /// <param name="save">The test save.</param>
+   /// <param name="most">A larger block shows only the bytes the save states; those after them are zeros.</param>
+   public static List<string> hex_rows(Document save, long most = long.MaxValue)
    {
-      return (bytes(save) ?? []).Chunk(ROW_BYTES)
+      byte[]? shown = settings(save) is not null && size_of(save) > most ? stated(save) : bytes(save);
+      return (shown ?? []).Chunk(ROW_BYTES)
                                 .Select(row => string.Join(' ', row.Select(b => b.ToString("x2")))).ToList();
    }
 
@@ -218,9 +236,9 @@ internal static class GameBlock
 
       try
       {
-         byte[] all = bytes(save)!;
-         return $"game block: version {PythonValues.text_of(block.get(VERSION))}, {all.Length} bytes " +
-                $"({all.AsSpan().TrimEnd((byte)0).Length} up to the last non-zero byte)";
+         ReadOnlySpan<byte> used = stated(save).AsSpan().TrimEnd((byte)0);
+         return $"game block: version {PythonValues.text_of(block.get(VERSION))}, {size_of(save)} bytes " +
+                $"({used.Length} up to the last non-zero byte)";
       }
       catch (DocumentError e)
       {

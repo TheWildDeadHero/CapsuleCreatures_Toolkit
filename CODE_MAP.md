@@ -2301,8 +2301,8 @@ How to use it: find the file here, run `python3 toolkit/code_map.py find NAME` f
    - function: `compare, edited, random_step, run`
    - constant: `COMPLETIONS, GAMES, MILESTONE, NAMES, RUNS, SETTINGS, STEPS`
 - **`compare_scripts.py`**: Compares Jade's script compiler with the engine's tools/script_compiler.py (see parity.py for how to run it).
-   - function: `absolute, changed, compare, compare_data, compare_texts, is_expected, result_of, script_texts`
-   - constant: `CHANGED, CHANGED_TEXTS, DAMAGED, EXTRA, MANIFESTS, TESTS, TOKEN`
+   - function: `absolute, changed, compare, compare_data, compare_layouts, compare_texts, is_expected, result_of, script_texts`
+   - constant: `CHANGED, CHANGED_TEXTS, DAMAGED, EXTRA, LAYOUTS, MANIFESTS, TESTS, TOKEN`
 - **`compare_sequences.py`**: Compares Jade's sequence compiler with the engine's tools/sequence_compiler.py (see parity.py for how to run it): the C++ table, the warnings, the counts of commands, and the refusals.
    - function: `compare, compiled, made, refusals`
    - constant: `BAD_TRACKS, COMMANDS, DAMAGED, DAMAGED_MADE`

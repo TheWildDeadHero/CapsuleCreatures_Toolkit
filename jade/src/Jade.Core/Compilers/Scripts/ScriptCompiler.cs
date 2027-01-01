@@ -48,7 +48,7 @@ internal sealed partial class ScriptCompiler
    [
       "schema", "sources", "game", "games", "stack_depth", "assets", "world", "placeholders", "terms", "battle",
       "save_history", "object_base", "warn_unused", "glitches", "vm", "name_kinds", "counters", "stats", "stats_port",
-      "bestiary",
+      "bestiary", "record_layout",
    ];
 
    private readonly ScriptVmTable vm = ScriptVmTable.of_engine();

@@ -59,6 +59,35 @@ public sealed class ProjectPageTests : IDisposable
       Assert.False(data.ContainsKey("build"));
    }
 
+   [EngineFact]
+   public void effect_items_are_filtered_sorted_and_left_out()
+   {
+      const int EXCLUDED = 4;
+      open("build_usage");
+      string build = path("usage build");
+      Directory.CreateDirectory(Path.Combine(build, "usage"));
+      page.project!.edit("Name", () => page.project.data["name"] = "game");
+      File.WriteAllText(Path.Combine(build, "usage", "game.json"), """
+         {"schema": "capsule.usage-report/1", "game": "game", "modules": {},
+          "used": {"effect.op": {"Damage": 2, "End": 5}}}
+         """);
+      page.build_folder.use(build);
+      PagePanel panel = page.panels.Single(one => one.id == "build_usage");
+      Table shown() => panel.view().find<Table>("effects");
+      int all = shown().rows.Count;
+      Assert.True(all > 100);
+      panel.view().find<Choice>("effect order").select(3);
+      Assert.Equal(["End", "op", "5", "core"], shown().rows[0].Take(EXCLUDED).Select(cell => cell.text));
+      panel.view().find<TextField>("effect name").commit("map_");
+      Assert.Equal($"{shown().rows.Count} of {all}", panel.view().find<Label>("effect count").text);
+      Assert.Equal("map_kind", Assert.Single(shown().rows)[0].text);
+      shown().commit!(0, EXCLUDED, "true");
+      panel.view().press("Save");
+      panel.view().find<TextField>("effect name").commit("");
+      panel.view().find<Choice>("effect state").select(3);
+      Assert.Equal("map_kind", Assert.Single(shown().rows)[0].text);
+   }
+
    [Fact]
    public void a_build_folder_is_found_and_changed()
    {

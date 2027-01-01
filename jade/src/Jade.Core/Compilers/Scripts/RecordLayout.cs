@@ -20,7 +20,9 @@ internal sealed record RecordLayout(IReadOnlyDictionary<string, RecordRole> role
    /// <summary>How many roles of its own a game may have.</summary>
    public const int MAX_CUSTOM = 32;
 
+   private const string SCHEMA = "capsule.record-layout/1";
    private const int DEFAULT_STATS = 6;
+   private const int MAX_STATS = 32;
    private const int DEFAULT_MOVES = 4;
    private const int MAX_MOVES = 8;
    private const int DEFAULT_PARTY = 6;
@@ -73,6 +75,42 @@ internal sealed record RecordLayout(IReadOnlyDictionary<string, RecordRole> role
          .read(battle.data.get("monster_layout"), $"{battle.structure_name}: monster_layout");
    }
 
+   /// <summary>The record of a game without battle data, from a file of its own.</summary>
+   /// <param name="path">The file, as messages name it.</param>
+   /// <exception cref="ManifestError">The file cannot be read or breaks a rule.</exception>
+   public static RecordLayout load(string path)
+   {
+      object? given;
+
+      try
+      {
+         given = ManifestFiles.json(path);
+      }
+      catch (UnreadableFile e)
+      {
+         throw new ManifestError($"{path}: {e.Message}");
+      }
+
+      JsonObject file = BattleManifest.check_keys(given, ["schema", "editor", "stats", "monster_layout"], path);
+
+      if (file.text("schema") != SCHEMA)
+      {
+         throw new ManifestError($"{path}: schema must be {SCHEMA}");
+      }
+
+      if (file.get("stats") is not JsonArray { Count: > 0 } stats || !stats.All(name => name is string))
+      {
+         throw new ManifestError($"{path}: stats must list the stat names (the per-stat roles' elements)");
+      }
+
+      if (stats.Count > MAX_STATS)
+      {
+         throw new ManifestError($"{path}: {stats.Count} stats, this platform's engine holds at most {MAX_STATS}");
+      }
+
+      return new Reader(stats.Count, false).read(file.get("monster_layout"), $"{path}: monster_layout");
+   }
+
    private static uint hash(string text)
    {
       return Encoding.UTF8.GetBytes(text).Aggregate(HASH_BASIS, (hash, b) => unchecked((hash ^ b) * HASH_PRIME));
@@ -82,7 +120,7 @@ internal sealed record RecordLayout(IReadOnlyDictionary<string, RecordRole> role
 
    private sealed record CustomRole(string name, int width, int count, bool is_stored);
 
-   private sealed class Reader(int stats)
+   private sealed class Reader(int stats, bool for_battle = true)
    {
       private readonly int[] widths = registry.Select(role => role.width).ToArray();
       private readonly OrderedDictionary<string, RecordRole> found = [];
@@ -122,7 +160,7 @@ internal sealed record RecordLayout(IReadOnlyDictionary<string, RecordRole> role
 
          read_roles(entries, where);
 
-         if (required.Except(found.Keys).ToList() is { Count: > 0 } missing)
+         if (for_battle && required.Except(found.Keys).ToList() is { Count: > 0 } missing)
          {
             throw new ManifestError($"{where}: battles need the role(s) {string.Join(", ", missing)}");
          }

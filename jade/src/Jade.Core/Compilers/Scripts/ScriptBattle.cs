@@ -157,6 +157,11 @@ internal sealed class ScriptBattle
       return guarded(() => RecordLayout.of(battle), "");
    }
 
+   /// <summary>The creatures' record of a game without battle data.</summary>
+   /// <param name="path">Its record layout file, as messages name it.</param>
+   /// <exception cref="ScriptError">The file cannot be read or breaks a rule.</exception>
+   public static RecordLayout layout_file(string path) => guarded(() => RecordLayout.load(path), "");
+
    /// <summary>The expressions that may read flags and variables, in the engine's order.</summary>
    public IEnumerable<string> expressions()
    {

@@ -143,6 +143,15 @@ internal static class ProjectProbes
          ["ops"] = items(usage.script_ops()), ["effects"] = items(usage.effect_items()),
          ["findings"] = new JsonArray(usage.findings.Select(finding => new JsonArray { finding.level, finding.text })),
       };
+      List<ItemUsage> effects = usage.effect_items();
+      answer["core"] = new JsonArray(effects.Where(item => item.is_core).Select(item => item.name));
+      answer["filtered"] = new JsonArray(request.array("filters")!.Cast<JsonArray>().Select(given =>
+      {
+         EffectItemFilter filter = new() { text = (string)given[0]!, kind = given[1] as string,
+                                           state = given[2] as string };
+         return new JsonArray(filter.kept(effects, item => ExclusionManifest.names(old, item.list).Contains(item.name))
+                                    .Select(item => $"{ExclusionManifest.kind_of(item)} {item.name}"));
+      }));
       (string path, bool is_added) = ExclusionManifest.save(project, usage.manifest(chosen, old));
       answer["saved"] = new JsonArray { is_added, File.ReadAllText(path), project.data };
       return answer;

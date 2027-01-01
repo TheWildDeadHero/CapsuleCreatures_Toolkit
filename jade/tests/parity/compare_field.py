@@ -166,14 +166,16 @@ def damage(both: parity.Both, data: JsonDict) -> None:
                          "do": ["release"]}]}, "hook_event:music", "stepped", "linear", 300, "event",
              {"on_step": "hook_script:music"}, {"check": "hook:music"}, "walk_up", "slide"]
    if isinstance(holder, dict) and r.random() < .3:
-      extra = r.choice(["fade", "warp", "scripts", "intent", "step_events", "parts", "odd", "else", "leave", "stop",
-                        "end"])
+      extra = r.choice(["fade", "warp", "scripts", "intent", "field_cells", "step_events", "parts", "odd", "else",
+                        "leave", "stop", "end"])
       holder[extra] = r.choice([*values, {"tail": ["music", "hook:tail"]}, {"tail": ["field"]},
                                 {"style": "stepped", "delta": 2},
                                 {"load_frames": 3, "on_load_frame": {"2": "hook:music", "9": "hook:x"}},
                                 {"fade_in": {"when": "hook_if:slow", "step": 1}, "starting": "hook_warp:go"},
                                 {"order": ["event", "trigger", "event"]}, {"start": "hook_start:go",
-                                                                           "stop": "hook_if:ready"}])
+                                                                           "stop": "hook_if:ready"},
+                                {"release": "hook:music"}, {"metatile": "hook_metatile:tile"},
+                                {"movement": "hook_movement:walk", "metatile": "hook:music"}])
    elif r.random() < .2:
       del holder[key]
    else:
@@ -227,7 +229,8 @@ def profile_edit(both: parity.Both, data: JsonDict) -> runner.Edit:
       ["warp_starting", hook], ["intent", hook], ["add_step", r.choice([*steps, "on_step", "check"]), hook],
       ["remove_step", r.randrange(5)], ["move_step", r.randrange(5), r.choice([-1, 1])],
       ["no_step_on", r.sample([*moves, *moves, "odd"], r.randrange(3))],
-      ["script_hook", r.choice(["start", "end", "stop", "x"]), hook], ["spotters_stop", r.random() < .5]])
+      ["script_hook", r.choice(["start", "end", "stop", "release", "x"]), hook],
+      ["cell_hook", r.choice(["metatile", "movement", "x"]), hook], ["spotters_stop", r.random() < .5]])
 
 
 def compare_edits(both: parity.Both, path: Path) -> None:
@@ -246,7 +249,7 @@ def compare_edits(both: parity.Both, path: Path) -> None:
             "field_runs": "set_field_runs", "fade_in": "set_fade_in", "warp_starting": "set_warp_starting",
             "intent": "set_intent", "add_step": "add_step_item", "remove_step": "remove_step_item",
             "move_step": "move_step_item", "no_step_on": "set_no_step_on", "script_hook": "set_script_hook",
-            "spotters_stop": "set_spotters_stop"}
+            "cell_hook": "set_cell_hook", "spotters_stop": "set_spotters_stop"}
 
    def caller(name: str) -> Any:
       """!What makes an edit."""
@@ -270,10 +273,11 @@ def shown(data: JsonDict) -> list[Any]:
    @param data  the profile
    """
    from capsule_studio.core import field_profile as model
-   scripts = model.scripts(data)
+   scripts, cells = model.scripts(data), model.cell_hooks(data)
    return [[[r.path, r.depth, r.label] for r in model.rows(data)],
            [[n, [[r.path, r.depth, r.label] for r in model.rows(data, n)]] for n in model.part_names(data)],
-           model.step_order(data), model.no_step_on(data), [scripts[k] for k in ("start", "end", "stop")],
+           model.step_order(data), model.no_step_on(data), [scripts[k] for k in ("start", "end", "stop", "release")],
+           [cells[k] for k in ("metatile", "movement")],
            scripts["spotters_stop"], model.intent(data), model.warp_starting(data), model.check(data)]
 
 

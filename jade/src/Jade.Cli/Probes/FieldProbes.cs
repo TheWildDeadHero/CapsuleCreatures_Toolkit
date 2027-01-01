@@ -221,6 +221,9 @@ internal static class FieldProbes
          case "script_hook":
             FieldProfileEdits.set_script_hook(profile, given.text(0), given.name(1));
             break;
+         case "cell_hook":
+            FieldProfileEdits.set_cell_hook(profile, given.text(0), given.name(1));
+            break;
          case "spotters_stop":
             FieldProfileEdits.set_spotters_stop(profile, given[0] is true);
             break;
@@ -240,6 +243,8 @@ internal static class FieldProbes
          WorldDump.list(FieldProfileEdits.step_order(profile), step => WorldDump.row(step.item, step.hook)),
          WorldDump.list(FieldProfileEdits.no_step_on(profile), move => move),
          WorldDump.list(FieldProfileEdits.script_hooks, key => FieldProfileEdits.script_hook(profile, key)),
+         WorldDump.list(FieldProfile.cell_hooks,
+                        key => FieldProfileEdits.cell_hook(profile, key)),
          FieldProfileEdits.spotters_stop(profile), FieldProfileEdits.intent(profile),
          FieldProfileEdits.warp_starting(profile), FieldProfileFile.problem(profile));
    }

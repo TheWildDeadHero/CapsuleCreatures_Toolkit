@@ -42,7 +42,8 @@ public sealed partial class FieldProfile
    /// <summary>Highest number of frames or calls.</summary>
    public const int MAX_FRAMES = 255;
 
-   /// <summary>The stage that runs only while a script does.</summary>
+   /// <summary>The stage that runs only while a script does, and the hook of a script that gives the field
+   /// back.</summary>
    private const string RELEASE = "release";
    private const string RELEASE_NEEDS = "script_running";
 
@@ -95,11 +96,15 @@ public sealed partial class FieldProfile
    public static IReadOnlyDictionary<string, string> hooks_of { get; } = new Dictionary<string, string>
    {
       ["start"] = "hook_start:", ["end"] = HOOK, ["stop"] = HOOK_IF, ["intent"] = "hook_intent:",
-      ["starting"] = "hook_warp:",
+      ["starting"] = "hook_warp:", [RELEASE] = HOOK, ["metatile"] = "hook_metatile:", ["movement"] = "hook_movement:",
    };
 
+   /// <summary>The functions that translate what a script changes on the map.</summary>
+   public static IReadOnlyList<string> cell_hooks { get; } = ["metatile", "movement"];
+
    private static readonly HashSet<string> file_keys =
-      ["schema", "frame", "parts", "fade", "warp", "step_events", "scripts", "intent", "editor"];
+      ["schema", "frame", "parts", "fade", "warp", "step_events", "scripts", "intent", "field_cells",
+       "editor"];
    private static readonly HashSet<string> linear_keys = ["style", "frames"];
    private static readonly HashSet<string> stepped_keys =
       ["style", "delta", "alternate", "hold", "from_shown", "first_at_once"];
@@ -109,7 +114,7 @@ public sealed partial class FieldProfile
       "exit_door", "exit_hook", "field_runs", "starting",
    ];
    private static readonly HashSet<string> step_keys = ["order", "no_step_on"];
-   private static readonly HashSet<string> script_keys = ["start", "end", "stop", "spotters_stop"];
+   private static readonly HashSet<string> script_keys = ["start", "end", "stop", RELEASE, "spotters_stop"];
 
    private readonly OrderedDictionary<string, bool> plain = [];
    private readonly OrderedDictionary<string, string> kinds = [];
@@ -166,6 +171,7 @@ public sealed partial class FieldProfile
       found.check_steps(file.get("step_events", new JsonObject { ["order"] = new JsonArray(default_steps) }),
                         $"{where}: step_events");
       found.check_scripts(file.get("scripts", new JsonObject()), $"{where}: scripts");
+      found.check_cells(file.get("field_cells", new JsonObject()), $"{where}: field_cells");
 
       if (file.ContainsKey("intent"))
       {
@@ -559,7 +565,25 @@ public sealed partial class FieldProfile
          plain_hook(scripts.get("stop"), true, $"{where}.stop");
       }
 
+      if (scripts.ContainsKey(RELEASE))
+      {
+         plain_hook(scripts.get(RELEASE), false, $"{where}.{RELEASE}");
+      }
+
       flag(scripts.get("spotters_stop", false), $"{where}.spotters_stop");
+   }
+
+   private void check_cells(object? raw, string where)
+   {
+      if (raw is not JsonObject cells || !cells.Keys.All(cell_hooks.Contains))
+      {
+         throw new ManifestError($"{where}: an object of {string.Join(", ", cell_hooks)}");
+      }
+
+      foreach (string key in cell_hooks.Where(cells.ContainsKey))
+      {
+         typed_hook(cells.get(key), key, hooks_of[key], $"{where}.{key}");
+      }
    }
 
    // -- values ----------------------------------------------------------------------------------------------------

@@ -162,7 +162,7 @@ def compare_usage(both: parity.Both) -> None:
               **{key: [{"name": n, **pick([{}, {"reason": "why"}, {"reason": ""}])} for n in some(names)]
                  for key, names in lists.items()}}
 
-   def read(folder: str, chosen: dict[str, list[str]]) -> dict[str, Any]:
+   def read(folder: str, chosen: dict[str, list[str]], filters: list[list[Any]]) -> dict[str, Any]:
       doc = project.open_project(Path(folder) / "reference" / "project.json")
       build = exclusion.read_build(folder, exclusion.game_name(doc))
       old = exclusion.read_manifest(doc)
@@ -171,6 +171,11 @@ def compare_usage(both: parity.Both) -> None:
              "ops": [["script_ops", o.name, o.emitted, o.suggested] for o in exclusion.op_rows(build, old)],
              "effects": [[e.key, e.name, e.uses, e.suggested] for e in exclusion.effect_rows(build, old)],
              "findings": build.findings}
+      effects = exclusion.effect_rows(build, old)
+      out["core"] = [e.name for e in effects if e.core]
+      out["filtered"] = [[f"{exclusion.effect_kind(e)} {e.name}"
+                          for e in exclusion.filter_effect_rows(effects, text, kind or "", state or "")]
+                         for text, kind, state in filters]
       made = exclusion.build_manifest(build, chosen["modules"], chosen["script_ops"], old,
                                       {k: v for k, v in chosen.items() if k in exclude.EFFECT_LISTS})
       path, added = exclusion.save(doc, made)
@@ -207,7 +212,10 @@ def compare_usage(both: parity.Both) -> None:
                for name in SYMBOLS) + "\n00000000 T short\n")
          shutil.copytree(base, Path(folder) / "jade")
          chosen = {key: some(names) for key, names in lists.items()}
-         both.check("project.usage", lambda b=str(base), c=chosen: read(b, c), exact_errors=False,
+         filters = [[pick(["", "", "move", " Push ", "x"]), pick([None, *exclusion.EFFECT_LIST_TITLES.values()]),
+                     pick([None, *exclusion.EFFECT_STATES])] for _ in range(STEPS)]
+         both.check("project.usage", lambda b=str(base), c=chosen, f=filters: read(b, c, f), exact_errors=False,
+                    filters=filters,
                     folder=f"{folder}/jade", project=f"{folder}/jade/reference/project.json", chosen=chosen)
 
 

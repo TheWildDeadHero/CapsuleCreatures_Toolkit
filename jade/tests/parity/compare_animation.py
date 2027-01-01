@@ -5,6 +5,7 @@ frame, affine animations step by step, scanline tables, pictures, and the refusa
 from __future__ import annotations
 
 import copy
+import struct
 import sys
 from pathlib import Path
 from typing import Any
@@ -123,11 +124,21 @@ def compare_bank(both: parity.Both, text: str, folder: Path) -> None:
       data = tool.assemble(text, indexed=indexed, base=folder, usage=usage)
       return {"bank": data.hex(), "usage": usage}
 
+   def is_overflow() -> bool:
+      """!Whether the tool stops at a number too large for the bank; Jade says which one."""
+      try:
+         assemble()
+      except struct.error:
+         return True
+      except (ValueError, OSError):
+         return False
+      return False
+
    both.check("anim.assemble", assemble, text=text, folder=str(folder), indexed=indexed,
-              exact_errors=".manifest" not in text)
+              exact_errors=".manifest" not in text and not is_overflow())
    try:
       bank = assemble()["bank"]
-   except (ValueError, OSError):
+   except (ValueError, OSError, struct.error):
       return
    compare_read(both, bank)
    for script in range(-1, len(tool.read_bank(bytes.fromhex(bank)).scripts)):

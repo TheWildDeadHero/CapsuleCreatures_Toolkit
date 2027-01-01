@@ -219,6 +219,10 @@ internal sealed partial class ScriptCompiler
             emit_stat(to, node);
             return true;
 
+         case "stat_get":
+            emit_stat_get(to, node);
+            return true;
+
          case "name_set":
             emit_name(to, node);
             return true;
@@ -254,13 +258,46 @@ internal sealed partial class ScriptCompiler
       }
    }
 
-   private void emit_stat(ScriptEmitter to, ScriptNode node)
+   private bool finds_stat(ScriptNode node, out string stat, out string? variable)
    {
-      string stat = node.text("stat")!;
+      stat = node.text("stat")!;
+      bool is_known = game.stats.TryGetValue(stat, out variable);
 
-      if (!game.stats.TryGetValue(stat, out string? variable))
+      if (!is_known)
       {
          error($"stat: {JsonText.repr(stat)} is no statistic of the manifest's stats", node);
+      }
+
+      return is_known;
+   }
+
+   private void emit_stat_get(ScriptEmitter to, ScriptNode node)
+   {
+      if (!finds_stat(node, out string stat, out string? variable))
+      {
+         return;
+      }
+
+      // A statistic with a variable is a copy of it; the engine counts the others.
+      if (variable is null)
+      {
+         to.op("StatGet");
+         to.u8(game.stats.IndexOf(stat));
+         emit_result(to, node);
+         return;
+      }
+
+      to.op("SetVar");
+      emit_result(to, node);
+      ScriptNode source = ScriptNode.at(node, "varop");
+      source["name"] = variable;
+      emit_operand(to, source);
+   }
+
+   private void emit_stat(ScriptEmitter to, ScriptNode node)
+   {
+      if (!finds_stat(node, out string stat, out string? variable))
+      {
          return;
       }
 

@@ -47,6 +47,19 @@ public sealed class GameBlockTests : IDisposable
    }
 
    [Fact]
+   public void a_very_large_block_shows_only_what_is_stated()
+   {
+      const long SIZE = int.MaxValue;
+      long before = GC.GetAllocatedBytesForCurrentThread();
+      save.edit("Game block", () => GameBlock.set(save, 1, SIZE, [1, 2]));
+      Assert.Equal($"game block: version 1, {SIZE} bytes (2 up to the last non-zero byte)", info);
+      Assert.Equal("01 02", form.view().find<TextField>("hex").value);
+      Assert.Empty(GameBlock.check(save));
+      Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, SIZE / 1000);
+      Assert.Throws<DocumentError>(() => GameBlock.bytes(save));
+   }
+
+   [Fact]
    public void a_block_is_taken_from_the_newest_image_of_a_save_file()
    {
       SaveImage older = new(1, new Dictionary<string, byte[]> { ["bag"] = [1, 2, 3] });

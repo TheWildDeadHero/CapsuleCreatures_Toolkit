@@ -10,6 +10,9 @@ internal sealed class GameBlockForm(Func<Document?> save) : Panel
    private const int MAX_BYTES = int.MaxValue;
    private const int HEX_LINES = 6;
 
+   /// <summary>Bytes of the largest block whose zeros at the end are shown too.</summary>
+   private const int MOST_SHOWN = 0x10000;
+
    private Document? shown;
    private int revision = -1;
    private long version;
@@ -80,7 +83,7 @@ internal sealed class GameBlockForm(Func<Document?> save) : Panel
 
       try
       {
-         hex = string.Join('\n', GameBlock.hex_rows(current));
+         hex = string.Join('\n', GameBlock.hex_rows(current, MOST_SHOWN));
       }
       catch (DocumentError)
       {

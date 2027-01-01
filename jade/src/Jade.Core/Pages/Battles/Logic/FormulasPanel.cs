@@ -86,7 +86,7 @@ internal sealed class FormulasPanel : BattlePanel
          {
             commit = (row, column, text) => change(names[row], column, text.Trim()), add_text = "Add named formula...",
             add = () => start(add),
-            remove = row => edit("Remove formula", () => Formulas.remove(project, names[row])),
+            remove = row => edit_rules("Remove formula", () => Formulas.remove(project, names[row])),
          });
    }
 
@@ -94,12 +94,12 @@ internal sealed class FormulasPanel : BattlePanel
    {
       if (column == EXPRESSION)
       {
-         edit("Formula", () => Formulas.set(project, name, text));
+         edit_rules("Formula", () => Formulas.set(project, name, text));
       }
       else if (Fields.typed(text) is long value)
       {
-         edit("Formula", () => Formulas.set(project, name, null, column == LOWEST ? value : null,
-                                            column == LOWEST ? null : value));
+         edit_rules("Formula", () => Formulas.set(project, name, null, column == LOWEST ? value : null,
+                                                  column == LOWEST ? null : value));
       }
       else
       {
@@ -114,7 +114,7 @@ internal sealed class FormulasPanel : BattlePanel
       if (await host.ask_text(TITLE, "Name (a lower-case identifier):") is string name && name.Trim().Length > 0 &&
           await host.ask_text(TITLE, "Its arguments, comma separated:") is string arguments)
       {
-         edit(TITLE, () => Formulas.set(project, name.Trim(), null, null, null, Asked.names(arguments)));
+         edit_rules(TITLE, () => Formulas.set(project, name.Trim(), null, null, null, Asked.names(arguments)));
       }
    }
 
@@ -124,7 +124,8 @@ internal sealed class FormulasPanel : BattlePanel
       return Fields.column(
          new Label(name, TextStyle.Heading),
          Fields.expression("Expression", Formulas.entry(battle, name).text(Formulas.EXPRESSION),
-                           text => edit("Formula", () => Formulas.set(project, name, text)), names.words, problem),
+                           text => edit_rules("Formula", () => Formulas.set(project, name, text)), names.words,
+                           problem),
          Fields.note($"Inputs: {Fields.listed(names.inputs)}. Constants: {Fields.listed(names.constants)}. " +
                      $"Binds from weak to strong: {Expressions.precedence}"));
    }

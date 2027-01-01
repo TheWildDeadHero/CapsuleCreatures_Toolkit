@@ -19,6 +19,8 @@ What works in another way, or not yet:
 | Record performance | times by panel, not by function |
 | Colors | typed or picked in fields, not in a dialog |
 | Battle lists | reordered with Up and Down, not by dragging; values change in place, without an Apply button |
+| Effect items of a build | sorted with a choice above the table, not by its headings |
+| Very large game blocks of a test save | above 64 KiB the form shows the bytes the save states, not the zeros after them |
 
 ## Building
 

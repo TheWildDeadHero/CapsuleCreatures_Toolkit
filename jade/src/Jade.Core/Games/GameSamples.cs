@@ -93,6 +93,7 @@ internal static partial class GameSamples
 
       string project = PlainPath.below(game, manifest);
       rename(project, sample, name ?? Path.GetFileName(game));
+      Builds.ExclusionManifest.keep_effect_items(project, game);
       List<string> problems = outside_paths(game);
       return problems.Count == 0 ? project : throw new DocumentError(
          $"the copy of {sample.id} in {game} still leads out of its folder: {string.Join("; ", problems)}");

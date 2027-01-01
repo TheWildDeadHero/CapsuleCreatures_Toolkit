@@ -10,7 +10,14 @@ internal sealed class BuildUsagePanel : PagePanel
 {
    private const int MODULE_EXCLUDED = 4;
    private const int OP_EXCLUDED = 2;
-   private const int EFFECT_EXCLUDED = 3;
+   private const int EFFECT_EXCLUDED = 4;
+
+   private static readonly string[] kind_choices =
+      ["All kinds", .. ExclusionManifest.effect_lists.Select(list => list.kind)];
+   private static readonly string[] state_choices =
+      ["Any state", .. EffectItemFilter.states.Select(one => one.title)];
+   private static readonly string[] order_choices =
+      ["Engine's order", "By name", "By kind", "Most used first", "Core first", "Excluded first"];
 
    private readonly ProjectPage page;
 
@@ -21,6 +28,8 @@ internal sealed class BuildUsagePanel : PagePanel
    private List<ModuleUsage> modules = [];
    private List<ItemUsage> script_ops = [];
    private List<ItemUsage> effect_items = [];
+   private EffectItemFilter filter = new();
+   private int order;
    private JsonObject? manifest;
    private string? problem;
    private Document? read_for;
@@ -57,7 +66,7 @@ internal sealed class BuildUsagePanel : PagePanel
          new Split(true,
                    new Group("Engine modules", module_table()) { weight = 1 },
                    new Group("Script ops", item_table("ops", "Script op", script_ops)) { weight = 1 },
-                   new Group("Effect items", item_table("effects", "Effect item", effect_items)) { weight = 1 })
+                   new Group("Effect items", effect_list()) { weight = 1 })
          {
             weight = 1,
          },
@@ -160,15 +169,73 @@ internal sealed class BuildUsagePanel : PagePanel
       };
    }
 
-   private Table item_table(string key, string heading, List<ItemUsage> items)
+   private Column effect_list()
    {
-      bool has_kinds = items == effect_items;
+      List<ItemUsage> shown = filter.kept(effect_items, item => is_saved(item.list, item.name));
+      int kind = filter.kind is null ? 0 : Array.IndexOf(kind_choices, filter.kind);
+      int state = filter.state is null ? 0
+         : EffectItemFilter.states.Select(one => one.state).ToList().IndexOf(filter.state) + 1;
+      return new Column(
+         new TextField(null, filter.text, text => set_filter(filter with { text = text }))
+         {
+            key = "effect name", placeholder = "Filter by name", live = true,
+            tip = "Show the effect items whose name contains this",
+         },
+         new Row(new Choice(null, kind_choices, kind,
+                            i => set_filter(filter with { kind = i <= 0 ? null : kind_choices[i] }))
+                 {
+                    key = "effect kind", tip = "Show one kind of effect item: ops, reads or hooks",
+                 },
+                 new Choice(null, state_choices, state, i => set_filter(
+                    filter with { state = i <= 0 ? null : EffectItemFilter.states[i - 1].state }))
+                 {
+                    key = "effect state",
+                    tip = "Show the items the logic uses, does not use, the manifest excludes, or the build offers " +
+                          "to exclude",
+                 },
+                 new Choice(null, order_choices, order, i =>
+                 {
+                    order = Math.Max(i, 0);
+                    refresh();
+                 })
+                 {
+                    key = "effect order", tip = "The order of the items",
+                 },
+                 new Label($"{shown.Count} of {effect_items.Count}") { key = "effect count" }),
+         item_table("effects", "Effect item", sorted(shown), true))
+      {
+         weight = 1,
+      };
+   }
+
+   private void set_filter(EffectItemFilter changed)
+   {
+      filter = changed;
+      refresh();
+   }
+
+   /// <summary>Items in the order chosen; those alike stay in the engine's.</summary>
+   private List<ItemUsage> sorted(List<ItemUsage> items)
+   {
+      return order switch
+      {
+         1 => items.OrderBy(item => item.name, StringComparer.OrdinalIgnoreCase).ToList(),
+         2 => items.OrderBy(ExclusionManifest.kind_of, StringComparer.Ordinal).ToList(),
+         3 => items.OrderByDescending(item => item.uses).ToList(),
+         4 => items.OrderByDescending(item => item.is_core).ToList(),
+         5 => items.OrderByDescending(item => is_ticked(item.list, item.name)).ToList(),
+         _ => items,
+      };
+   }
+
+   private Table item_table(string key, string heading, List<ItemUsage> items, bool has_kinds = false)
+   {
       List<TableColumn> columns = has_kinds
-         ? [new(heading), new("Kind"), new("Uses"), new("Excluded", CellKind.Check)]
+         ? [new(heading), new("Kind"), new("Uses"), new("Core"), new("Excluded", CellKind.Check)]
          : [new(heading), new("Emitted"), new("Excluded", CellKind.Check)];
       return new Table(columns, items.Select(IReadOnlyList<TableCell> (item) =>
       {
-         string uses = item.uses > 0 ? item.uses.ToString() : "";
+         string uses = item.uses > 0 || has_kinds ? item.uses.ToString() : "";
          bool is_excluded = is_ticked(item.list, item.name);
          TableCell box = new(is_excluded ? "true" : "false")
          {
@@ -182,7 +249,7 @@ internal sealed class BuildUsagePanel : PagePanel
             },
          };
          return has_kinds
-            ? [item.name, ExclusionManifest.effect_lists.First(list => list.key == item.list).kind, uses, box]
+            ? [item.name, ExclusionManifest.kind_of(item), uses, core_cell(item), box]
             : [item.name, uses, box];
       }).ToList())
       {
@@ -193,6 +260,15 @@ internal sealed class BuildUsagePanel : PagePanel
                tick(items[row].list, items[row].name, text);
             }
          },
+      };
+   }
+
+   private static TableCell core_cell(ItemUsage item)
+   {
+      return new TableCell(item.is_core ? "core" : "")
+      {
+         tip = item.is_core
+            ? "nearly every effect program needs it: only a game without effect logic leaves it out" : null,
       };
    }
 
@@ -260,7 +336,7 @@ internal sealed class BuildUsagePanel : PagePanel
 
       foreach (EffectList list in ExclusionManifest.effect_lists)
       {
-         choose_in(list.key, list.names);
+         choose_in(list.key, list.names());
       }
 
       void choose_in(string list, IEnumerable<string> names)
@@ -299,7 +375,7 @@ internal sealed class BuildUsagePanel : PagePanel
 
       foreach (EffectList list in ExclusionManifest.effect_lists)
       {
-         picked[list.key] = list.names.Where(name => is_ticked(list.key, name)).ToList();
+         picked[list.key] = list.names().Where(name => is_ticked(list.key, name)).ToList();
       }
 
       JsonObject made = usage.manifest(picked, manifest);

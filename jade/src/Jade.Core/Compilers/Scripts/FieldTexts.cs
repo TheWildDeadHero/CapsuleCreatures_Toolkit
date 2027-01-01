@@ -86,9 +86,11 @@ internal sealed class FieldTexts
          return null;
       }
 
+      string folder = Path.GetDirectoryName(path) ?? "";
       RecordLayout layout = manifest.text("battle") is string battle
-         ? ScriptBattle.layout_of(ManifestFiles.join(Path.GetDirectoryName(path) ?? "", battle))
-         : RecordLayout.engine;
+         ? ScriptBattle.layout_of(ManifestFiles.join(folder, battle))
+         : manifest.text(ScriptGame.LAYOUT_KEY) is string named
+            ? ScriptBattle.layout_file(ManifestFiles.join(folder, named)) : RecordLayout.engine;
       return CodePage.field_placeholders(new FieldTexts(manifest, page, layout).bindings.Keys);
    }
 

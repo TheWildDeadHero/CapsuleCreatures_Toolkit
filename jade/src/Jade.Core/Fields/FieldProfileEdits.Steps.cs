@@ -19,10 +19,11 @@ public static partial class FieldProfileEdits
    private const string ORDER_KEY = "order";
    private const string NO_STEP_KEY = "no_step_on";
    private const string SCRIPTS_KEY = "scripts";
+   private const string CELLS_KEY = "field_cells";
    private const string SPOTTERS_STOP = "spotters_stop";
 
    /// <summary>The hooks around a script.</summary>
-   public static IReadOnlyList<string> script_hooks { get; } = ["start", "end", "stop"];
+   public static IReadOnlyList<string> script_hooks { get; } = ["start", "end", "stop", "release"];
 
    /// <summary>The moves of behaviors that can leave a step out.</summary>
    public static IReadOnlyList<string> moves { get; } = WorldSettings.BEHAVIOR_KINDS.Skip(1).ToList();
@@ -170,23 +171,42 @@ public static partial class FieldProfileEdits
          throw new DocumentError($"the scripts have no hook {JsonText.repr(key)} in the engine in use");
       }
 
-      edit_scripts(profile, key, string.IsNullOrEmpty(name) ? null : hook(FieldProfile.hooks_of[key], name));
+      edit_section(profile, SCRIPTS_KEY, key,
+                   string.IsNullOrEmpty(name) ? null : hook(FieldProfile.hooks_of[key], name));
    }
 
    /// <summary>Sets whether the group of a spotter whose script ended stops spotting.</summary>
    public static void set_spotters_stop(JsonObject profile, bool on)
    {
-      edit_scripts(profile, SPOTTERS_STOP, on ? true : null);
+      edit_section(profile, SCRIPTS_KEY, SPOTTERS_STOP, on ? true : null);
    }
 
-   private static void edit_scripts(JsonObject profile, string key, object? value)
+   /// <summary>The function that translates what a script changes on the map, or null.</summary>
+   public static string? cell_hook(JsonObject profile, string key)
    {
-      JsonObject scripts = profile.child_or_new(SCRIPTS_KEY);
-      put(scripts, key, value);
+      return profile.child(CELLS_KEY)?.text(key) is string named ? hook_name(named) : null;
+   }
 
-      if (scripts.Count == 0)
+   /// <summary>Sets the function that translates what a script changes on the map; null or empty: none.</summary>
+   public static void set_cell_hook(JsonObject profile, string key, string? name)
+   {
+      if (!FieldProfile.cell_hooks.Contains(key))
       {
-         profile.Remove(SCRIPTS_KEY);
+         throw new DocumentError($"the map edits have no hook {JsonText.repr(key)}");
+      }
+
+      edit_section(profile, CELLS_KEY, key, string.IsNullOrEmpty(name) ? null : hook(FieldProfile.hooks_of[key], name));
+   }
+
+   /// <summary>Writes a key of a section; an empty section goes.</summary>
+   private static void edit_section(JsonObject profile, string section, string key, object? value)
+   {
+      JsonObject edited = profile.child_or_new(section);
+      put(edited, key, value);
+
+      if (edited.Count == 0)
+      {
+         profile.Remove(section);
       }
    }
 }

@@ -31,7 +31,11 @@ internal sealed record ModuleUsage(string name, IReadOnlyList<string> used_by)
 /// <param name="name">Its name.</param>
 /// <param name="uses">How often the game uses it.</param>
 /// <param name="is_suggested">Whether the build offers to leave it out.</param>
-internal sealed record ItemUsage(string list, string name, long uses, bool is_suggested);
+internal sealed record ItemUsage(string list, string name, long uses, bool is_suggested)
+{
+   /// <summary>Whether nearly every program of the battle logic needs it.</summary>
+   public bool is_core => list == ExclusionManifest.EFFECT_OPS && ExclusionManifest.core_ops.Contains(name);
+}
 
 /// <summary>What a game's last build used of the engine.</summary>
 internal sealed partial class BuildUsage
@@ -130,7 +134,7 @@ internal sealed partial class BuildUsage
    /// <summary>The items of the battle logic.</summary>
    public List<ItemUsage> effect_items()
    {
-      return ExclusionManifest.effect_lists.SelectMany(list => items(list.key, list.category, list.names)).ToList();
+      return ExclusionManifest.effect_lists.SelectMany(list => items(list.key, list.category, list.names())).ToList();
    }
 
    /// <summary>A manifest that leaves out what was chosen; known reasons are kept.</summary>

@@ -630,6 +630,12 @@ internal sealed partial class ScriptParser
 
       if (is_get)
       {
+         if (vm.has_op("RoleBits") && accept("bits"))
+         {
+            found["first_bit"] = number();
+            found["bit_count"] = number();
+         }
+
          found["name"] = result();
       }
       else

@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Jade.Core.Documents;
 using Jade.Core.Engine;
 using Jade.Core.Json;
@@ -10,8 +11,34 @@ namespace Jade.Core.Builds;
 /// <param name="key">Its key in the manifest.</param>
 /// <param name="kind">What one item is called.</param>
 /// <param name="category">Where the usage report counts the items.</param>
-/// <param name="names">The items.</param>
-internal sealed record EffectList(string key, string kind, string category, params IReadOnlyList<string> names);
+/// <param name="type">The enum of the engine's effect machine that lists the items.</param>
+/// <param name="is_lower_case">Whether the items are written in lower case with underscores.</param>
+internal sealed partial record EffectList(string key, string kind, string category, string type, bool is_lower_case)
+{
+   /// <summary>The items, in the order of the engine in use; none when its header cannot be read.</summary>
+   public List<string> names()
+   {
+      string header = Path.Combine(EngineFolder.required, "include", "capsule", "battle", "effect.h");
+
+      if (!File.Exists(header))
+      {
+         return [];
+      }
+
+      return File.ReadLines(header)
+                 .SkipWhile(line => line != $"enum class {type} : uint8_t")
+                 .TakeWhile(line => line != "};")
+                 .Select(line => entry().Match(line)).Where(match => match.Success)
+                 .Select(match => match.Groups[1].Value)
+                 .Select(name => is_lower_case ? word_start().Replace(name, "_").ToLowerInvariant() : name).ToList();
+   }
+
+   [GeneratedRegex("^   ([A-Z][A-Za-z0-9]*),")]
+   private static partial Regex entry();
+
+   [GeneratedRegex("(?<!^)(?=[A-Z])")]
+   private static partial Regex word_start();
+}
 
 /// <summary>The manifest of the engine's parts a game leaves out (capsule.exclude/1).</summary>
 internal static class ExclusionManifest
@@ -19,6 +46,7 @@ internal static class ExclusionManifest
    public const string SCHEMA = "capsule.exclude/1";
    public const string MODULES = "modules";
    public const string SCRIPT_OPS = "script_ops";
+   public const string EFFECT_OPS = "effect_ops";
 
    /// <summary>The manifest made for a project that names none, seen from the game's folder.</summary>
    public const string DEFAULT_FILE = "reference/exclude.json";
@@ -32,11 +60,14 @@ internal static class ExclusionManifest
    /// <summary>The battle logic items a game can leave out.</summary>
    public static readonly IReadOnlyList<EffectList> effect_lists =
    [
-      new("effect_ops", "op", "effect.op", "RecruitRate", "TransformsWith", "KeepItem"),
-      new("effect_refs", "read", "effect.ref", "encounter_method", "map_kind", "battle_kind", "time_of_day", "caught",
-          "base_stat"),
-      new("effect_hooks", "hook", "effect.hook", "recruited"),
+      new(EFFECT_OPS, "op", "effect.op", "Op", false),
+      new("effect_refs", "read", "effect.ref", "Ref", true),
+      new("effect_hooks", "hook", "effect.hook", "Hook", true),
    ];
+
+   /// <summary>The ops nearly every program needs: only a game without battle logic leaves them out.</summary>
+   public static readonly IReadOnlySet<string> core_ops =
+      new HashSet<string> { "End", "Push8", "Push16", "Load", "Store", "Jmp", "Jz", "Get" };
 
    private static readonly IReadOnlyList<string> lists =
       [MODULES, SCRIPT_OPS, .. effect_lists.Select(list => list.key)];
@@ -56,6 +87,42 @@ internal static class ExclusionManifest
    public static IEnumerable<string> names(JsonObject? manifest, string key)
    {
       return manifest?.array(key)?.objects().Select(item => item.text("name")!) ?? [];
+   }
+
+   /// <summary>What an item of the battle logic is called: an op, a read or a hook.</summary>
+   public static string kind_of(ItemUsage item) => effect_lists.First(list => list.key == item.list).kind;
+
+   /// <summary>Lets a game leave out nothing of the battle logic any more: a new game's own may need any of it.</summary>
+   /// <param name="project">The game's project manifest.</param>
+   /// <param name="game">The folder its entries count from.</param>
+   /// <exception cref="DocumentError">The manifest it names cannot be read.</exception>
+   public static void keep_effect_items(string project, string game)
+   {
+      if (JsonText.load(project).text(PROJECT_KEY) is not string named || !File.Exists(Path.Combine(game, named)))
+      {
+         return;
+      }
+
+      string path = Path.Combine(game, named);
+      JsonObject manifest;
+
+      try
+      {
+         manifest = JsonText.load(path);
+      }
+      catch (System.Text.Json.JsonException e)
+      {
+         throw new DocumentError($"{path}: {e.Message}");
+      }
+
+      List<string> left_out = effect_lists.Select(list => list.key)
+                                          .Where(key => Compilers.PythonValues.is_true(manifest.get(key))).ToList();
+
+      if (left_out.Count > 0)
+      {
+         left_out.ForEach(key => manifest[key] = new JsonArray());
+         JsonText.save(path, manifest, new JsonLayout(1, false));
+      }
    }
 
    /// <summary>Reads a manifest.</summary>

@@ -10,6 +10,10 @@ internal sealed partial class ScriptCompiler
    private const int COMBINE_ITEMS = 0x80;
    private const int COMBINE_AT = 0x40;
    private const int COMBINE_BOXES = 0x20;
+
+   /// <summary>Bits of the widest role, and the most one statement reads.</summary>
+   private const int MAX_ROLE_WIDTH = 32;
+   private const int MAX_ROLE_BITS = 31;
    private const int NAMED_NURSERY = 0x80;
    private const int UNOWNED_OPERANDS = 3;
 
@@ -133,6 +137,10 @@ internal sealed partial class ScriptCompiler
             emit_parts(to, node, "move");
             break;
 
+         case "forget":
+            emit_parts(to, node, "given", "move");
+            break;
+
          case "give":
             emit_parts(to, node, "given", "level");
             emit_operand(to, node.node("item") ?? ScriptNode.number_at(node, 0));
@@ -218,6 +226,12 @@ internal sealed partial class ScriptCompiler
          error($"{node.kind}: element {index} does not exist (0-{count - 1})", node);
       }
 
+      if (node.has("bit_count"))
+      {
+         emit_role_bits(to, node, id, role?.width ?? MAX_ROLE_WIDTH);
+         return;
+      }
+
       if (is_get)
       {
          int variable = variable_id(node.name, node);
@@ -239,6 +253,30 @@ internal sealed partial class ScriptCompiler
       emit_operand(to, slot);
       to.u8(id);
       emit_parts(to, node, "element", "value");
+   }
+
+   /// <summary>Reads some of a role's bits: a variable is signed, so the widest role takes two reads.</summary>
+   private void emit_role_bits(ScriptEmitter to, ScriptNode node, int id, int width)
+   {
+      BigInteger first = node.number("first_bit");
+      BigInteger count = node.number("bit_count");
+
+      if (count < 1 || count > MAX_ROLE_BITS || first < 0 || first > width - count)
+      {
+         error($"role_get: bits {first} {count} do not fit the role ({width} bits, at most {MAX_ROLE_BITS} at once)",
+               node);
+         return;
+      }
+
+      int variable = variable_id(node.name, node);
+      check_span(node.name, node, 0, (BigInteger.One << (int)count) - 1, $"role_get of {count} bits");
+      to.op("RoleBits");
+      to.u16(variable);
+      emit_parts(to, node, "slot");
+      to.u8(id);
+      emit_parts(to, node, "element");
+      to.u8(first);
+      to.u8(count);
    }
 
    private (int id, RecordRole? role) role_of(ScriptNode node)
@@ -348,6 +386,7 @@ internal sealed partial class ScriptCompiler
             to.op("Boxes");
             to.u8(vm.word("BoxesOp", kind));
             emit_result(to, node);
+            emit_parts(to, node, "move");
             return true;
 
          case "plot":
