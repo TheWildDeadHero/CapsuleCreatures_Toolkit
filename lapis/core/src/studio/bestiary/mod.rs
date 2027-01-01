@@ -212,7 +212,11 @@ impl Panel for BestiaryPanel {
          let own = self.tabs().into_iter();
          let own = own.map(|part| show(part.id(), part.title(), &|| part.form(&self.source, bestiary)));
          let added = self.added.tabs();
-         let added = added.map(|view| show(&view.panel().id, &view.panel().title, &|| view.form()));
+         let added = added.map(|view| {
+            show(&view.panel().id, &view.panel().title, &|| {
+               Added::form(&self.source, view)
+            })
+         });
          let tabs = Element::group(Kind::Tabs, "tabs", own.chain(added).collect());
          page.push(tabs.with_value(format!("{TAB}{}", self.current)).growing());
          page.push(problems(bestiary, &self.added));
@@ -238,13 +242,13 @@ impl Panel for BestiaryPanel {
          _ if self.added.press(&mut self.source, id, &input) => {}
          _ => match self.front() {
             (Some(part), source) => part.input(source, id, input),
-            (None, _) => self.added.input(&mut self.source, &self.current, id),
+            (None, _) => self.added.input(&mut self.source, &self.current, id, &input),
          },
       }
    }
 
    fn answer(&mut self, id: &str, answer: &Answer) {
-      if self.added.answer(&mut self.source, &self.current, id, answer) {
+      if self.added.answer(&mut self.source, id, answer) {
          return;
       }
 
@@ -277,7 +281,8 @@ impl Panel for BestiaryPanel {
 
    fn document(&self) -> Option<DocumentRef> {
       let bestiary = || Some(self.source.bestiary()?.document().clone());
-      self.source.desk.last_edited().or_else(bestiary)
+      let added = self.added.document(&self.current);
+      added.or_else(|| self.source.desk.last_edited()).or_else(bestiary)
    }
 
    fn canvas(&mut self, id: &str) -> Option<&mut dyn Canvas> {
@@ -293,12 +298,10 @@ impl Panel for BestiaryPanel {
    }
 
    fn is_moving(&self) -> bool {
-      let is_drawing = self.is_shown && self.current == self.habitat.id() && self.habitat.is_moving();
-      is_drawing || self.added.is_moving()
+      self.is_shown && self.current == self.habitat.id() && self.habitat.is_moving()
    }
 
-   fn tick(&mut self, now: u64) {
+   fn tick(&mut self, _now: u64) {
       self.habitat.map.draw_some();
-      self.added.tick(&mut self.source, now);
    }
 }

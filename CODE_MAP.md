@@ -669,11 +669,11 @@ How to use it: find the file here, run `python3 toolkit/code_map.py find NAME` f
    - function: `_cell`
    - method: `HeldItemsTab.__init__, HeldItemsTab._fill, HeldItemsTab.choose, HeldItemsTab.chosen, HeldItemsTab.refresh`
    - constant: `CHANCE_COLUMN, DETAIL_STRETCH, HELD_COLUMNS, ITEM_COLUMN, LIST_STRETCH, SHARE_COLUMN`
-- **`panel.py`**: The Bestiary panel: a game's bestiary (core.bestiary) in its tabs, Entries (one column per parameter, each edited with its kind's field), Dexes (each dex's entries in its order), Parameters (the declarations), Areas (the world's maps each groups; maps with encounter tables in no area are flagged), Habitat (an entry's habitat computed from the world's encounter tables, its override, the result and each area's spawn-rarity tier; the world's maps tinted by the entry's tiers; the tiers themselves), Reveal (which parameters and functions an entry shows once seen, caught, counted or at a research level, with a preview), Held items (an entry's unowned held items, read only: held_items_tab.py) and Research (D-52: the research tasks and levels, with a preview of an entry's points and level: research_tab.py), then the tabs plugins register (plugin API 3, registry.add_bestiary_tab()).
+- **`panel.py`**: The Bestiary panel: a game's bestiary (core.bestiary) in its tabs, Entries (one column per parameter, each edited with its kind's field), Dexes (each dex's entries in its order), Parameters (the declarations), Areas (the world's maps each groups; maps with encounter tables in no area are flagged), Habitat (an entry's habitat computed from the world's encounter tables, its override, the result and each area's spawn-rarity tier; the world's maps tinted by the entry's tiers; the tiers themselves), Reveal (which parameters and functions an entry shows once seen, caught, counted or at a research level, with a preview), Held items (an entry's unowned held items, read only: held_items_tab.py) and Research (D-52: the research tasks and levels, with a preview of an entry's points and level: research_tab.py), then the tabs plugins register (plugin API 4, registry.add_bestiary_tab()).
    - class: `AreasTab, BestiaryPanel, DexesTab, EntriesTab, FlagsEditor, HabitatMap, HabitatTab, ParamsTab, RevealTab, TiersBox, ValueDelegate`
    - type alias: `CellParam`
    - function: `_ask, _item, _rarity_text, _record_text, _row_buttons, _square, tier_color, world_state`
-   - method: `AreasTab.__init__, AreasTab._fill_maps, AreasTab._map_toggled, AreasTab.add_area, AreasTab.chosen, AreasTab.move_area, AreasTab.refresh, AreasTab.remove_area, AreasTab.rename_area, AreasTab.set_map, BestiaryPanel.__init__, BestiaryPanel._game_project, BestiaryPanel._resolve, BestiaryPanel._show_problems, BestiaryPanel._sync_plugins, BestiaryPanel.add_habitat, BestiaryPanel.add_held_items, BestiaryPanel.bestiary, BestiaryPanel.changed, BestiaryPanel.current_document, BestiaryPanel.document_replaced, BestiaryPanel.new_bestiary, BestiaryPanel.refresh, BestiaryPanel.registry, BestiaryPanel.run_change, BestiaryPanel.run_import, BestiaryPanel.showEvent, BestiaryPanel.why, DexesTab.__init__, DexesTab._all_toggled, DexesTab._fill_entries, DexesTab.add_dex, DexesTab.add_entry, DexesTab.chosen, DexesTab.chosen_entry, DexesTab.move_dex, DexesTab.move_entry, DexesTab.refresh, DexesTab.remove_dex, DexesTab.remove_entry, DexesTab.rename_dex, EntriesTab.__init__, EntriesTab._change, EntriesTab.add_entry, EntriesTab.areas, EntriesTab.cell_param, EntriesTab.chosen, EntriesTab.clear_value, EntriesTab.fill, EntriesTab.move_entry, EntriesTab.refresh, EntriesTab.remove_entry, EntriesTab.rename_entry, EntriesTab.row_key, EntriesTab.set_species, EntriesTab.set_value, EntriesTab.species, FlagsEditor.__init__, FlagsEditor.set_value, FlagsEditor.value, HabitatMap.__init__, HabitatMap._draw_next, HabitatMap._paint, HabitatMap.drain, HabitatMap.picture, HabitatMap.show_tints, HabitatMap.showEvent, HabitatMap.tint_of, HabitatTab.__init__, HabitatTab._fill, HabitatTab._fill_levels, HabitatTab._fill_map, HabitatTab._hidden_toggled, HabitatTab.choose, HabitatTab.chosen, HabitatTab.refresh, HabitatTab.set_hidden, HabitatTab.set_override, ParamsTab.__init__, ParamsTab._fill_form, ParamsTab._show_fields, ParamsTab.add_param, ParamsTab.apply, ParamsTab.chosen, ParamsTab.move_param, ParamsTab.refresh, ParamsTab.remove_param, ParamsTab.rename_param, ParamsTab.settings, RevealTab.__init__, RevealTab._choose_later, RevealTab._fill_preview, RevealTab._fill_rule, RevealTab._rule_chosen, RevealTab.add_reveal, RevealTab.add_rule, RevealTab.apply, RevealTab.checked, RevealTab.chosen, RevealTab.counter_values_now, RevealTab.move_rule, RevealTab.refresh, RevealTab.remove_rule, TiersBox.__init__, TiersBox._edited, TiersBox.add_tier, TiersBox.chosen, TiersBox.clear_tiers, TiersBox.move_tier, TiersBox.refresh, TiersBox.remove_tier, TiersBox.set_tier, ValueDelegate.__init__, ValueDelegate.createEditor, ValueDelegate.setEditorData, ValueDelegate.setModelData`
+   - method: `AreasTab.__init__, AreasTab._fill_maps, AreasTab._map_toggled, AreasTab.add_area, AreasTab.chosen, AreasTab.move_area, AreasTab.refresh, AreasTab.remove_area, AreasTab.rename_area, AreasTab.set_map, BestiaryPanel.__init__, BestiaryPanel._game_project, BestiaryPanel._resolve, BestiaryPanel._show_problems, BestiaryPanel._sync_plugins, BestiaryPanel.add_habitat, BestiaryPanel.add_held_items, BestiaryPanel.bestiary, BestiaryPanel.changed, BestiaryPanel.current_document, BestiaryPanel.document_replaced, BestiaryPanel.extra_documents, BestiaryPanel.new_bestiary, BestiaryPanel.refresh, BestiaryPanel.registry, BestiaryPanel.run_change, BestiaryPanel.run_import, BestiaryPanel.showEvent, BestiaryPanel.why, DexesTab.__init__, DexesTab._all_toggled, DexesTab._fill_entries, DexesTab.add_dex, DexesTab.add_entry, DexesTab.chosen, DexesTab.chosen_entry, DexesTab.move_dex, DexesTab.move_entry, DexesTab.refresh, DexesTab.remove_dex, DexesTab.remove_entry, DexesTab.rename_dex, EntriesTab.__init__, EntriesTab._change, EntriesTab.add_entry, EntriesTab.areas, EntriesTab.cell_param, EntriesTab.chosen, EntriesTab.clear_value, EntriesTab.fill, EntriesTab.move_entry, EntriesTab.refresh, EntriesTab.remove_entry, EntriesTab.rename_entry, EntriesTab.row_key, EntriesTab.set_species, EntriesTab.set_value, EntriesTab.species, FlagsEditor.__init__, FlagsEditor.set_value, FlagsEditor.value, HabitatMap.__init__, HabitatMap._draw_next, HabitatMap._paint, HabitatMap.drain, HabitatMap.picture, HabitatMap.show_tints, HabitatMap.showEvent, HabitatMap.tint_of, HabitatTab.__init__, HabitatTab._fill, HabitatTab._fill_levels, HabitatTab._fill_map, HabitatTab._hidden_toggled, HabitatTab.choose, HabitatTab.chosen, HabitatTab.refresh, HabitatTab.set_hidden, HabitatTab.set_override, ParamsTab.__init__, ParamsTab._fill_form, ParamsTab._show_fields, ParamsTab.add_param, ParamsTab.apply, ParamsTab.chosen, ParamsTab.move_param, ParamsTab.refresh, ParamsTab.remove_param, ParamsTab.rename_param, ParamsTab.settings, RevealTab.__init__, RevealTab._choose_later, RevealTab._fill_preview, RevealTab._fill_rule, RevealTab._rule_chosen, RevealTab.add_reveal, RevealTab.add_rule, RevealTab.apply, RevealTab.checked, RevealTab.chosen, RevealTab.counter_values_now, RevealTab.move_rule, RevealTab.refresh, RevealTab.remove_rule, TiersBox.__init__, TiersBox._edited, TiersBox.add_tier, TiersBox.chosen, TiersBox.clear_tiers, TiersBox.move_tier, TiersBox.refresh, TiersBox.remove_tier, TiersBox.set_tier, ValueDelegate.__init__, ValueDelegate.createEditor, ValueDelegate.setEditorData, ValueDelegate.setModelData`
    - constant: `AREA_COLUMN, COMPUTED_COLUMN, DETAIL_STRETCH, DIM_OPACITY, FIXED_COLUMNS, FLAG_COLOR, FRAME_WIDTH, HABITAT_COLUMNS, HALF, ICON_BACKGROUND, INT32_MAX, INT32_MIN, KEY_COLUMN, LEGEND_SPACES, LEVEL_COLUMNS, LIST_STRETCH, LISTED_COLOR, MAP_ICON, MAX_PROBLEMS_SHOWN, NAME_FIELDS, NO_PREVIEW_ENTRY, NUMBER_COLUMN, NUMBER_FIELDS, OVERRIDE_ADD_INDEX, OVERRIDE_CHOICES, OVERRIDE_COLUMN, OVERRIDE_REMOVE_INDEX, PARAM_FIELDS, PICTURE_INSET, RARITY_COLUMN, RENDER_INTERVAL_MS, RESULT_COLUMN, RULE_COLUMNS, RULE_SHOWS_COLUMN, RULE_WHEN_COLUMN, SPECIES_COLUMN, TEXT_CAP, TIER_COLORS, TIER_COLUMNS, TIER_MIN_COLUMN, TIER_NAME_COLUMN, TINT_ALPHA`
 - **`research_tab.py`**: The Bestiary panel's Research tab: the bestiary's research function (core.bestiary, D-52).
    - class: `ResearchTab`
@@ -695,7 +695,7 @@ How to use it: find the file here, run `python3 toolkit/code_map.py find NAME` f
    - class: `EncounterBrush, EncounterOverlay`
    - type alias: `CellFunction, CellMark, Rgba`
    - function: `hover_text, slot_color`
-   - method: `EncounterBrush.__init__, EncounterBrush.apply, EncounterBrush.options, EncounterOverlay.prepare`
+   - method: `EncounterBrush.__init__, EncounterBrush.apply, EncounterBrush.settings_widget, EncounterOverlay.prepare`
    - constant: `ALPHA, BRIGHTNESS, CHANNEL_MAX, ENCOUNTER_FIELD, HUE_STEP, MISSING, SATURATION, SLOT_FIELD`
 - **`panel.py`**: The Encounters panel: the world's encounter settings, each map's tables and the shared tables, with each entry's share under chosen conditions.
    - class: `EncounterPanel`
@@ -718,7 +718,7 @@ How to use it: find the file here, run `python3 toolkit/code_map.py find NAME` f
    - class: `EventOverlay, EventTool`
    - type alias: `CellFunction, CellMark, JsonDict, Rgba`
    - function: `hover_text, select, selected`
-   - method: `EventOverlay.prepare, EventTool.__init__, EventTool.apply, EventTool.options`
+   - method: `EventOverlay.prepare, EventTool.__init__, EventTool.apply, EventTool.settings_widget`
    - constant: `ACTIONS, CELL_COORDINATES, COLORS, DYNAMIC_MARK, LETTERS, SELECTION, WARP_LETTERS`
 - **`panel.py`**: The Events panel: a map's warps, triggers and signs, its area root, and the world's scripts manifest and step hooks (B-3).
    - class: `EventsPanel`
@@ -756,7 +756,7 @@ How to use it: find the file here, run `python3 toolkit/code_map.py find NAME` f
    - class: `ObjectOverlay, ObjectTool`
    - type alias: `CellFunction, CellMark, JsonDict, Rgba`
    - function: `hover_text, select, selected`
-   - method: `ObjectOverlay.prepare, ObjectTool.__init__, ObjectTool.apply, ObjectTool.options`
+   - method: `ObjectOverlay.prepare, ObjectTool.__init__, ObjectTool.apply, ObjectTool.settings_widget`
    - constant: `ACTIONS, ARROWS, CELL_COORDINATES, COLORS, SELECTION`
 - **`movement_args.py`**: The settings box of a movement (I3 "movement_args"): the widgets the chosen movement takes, as the engine's object_compiler.MOVEMENT_ARGS lists them (turn / roam: choices and delays, watch_runner; rotate: clockwise; circuit: four legs; mirror: its reference facing and the vehicle class whose terrain it keeps to; in_place: the pace; static: keep_facing).
    - class: `MovementArgsBox`
@@ -784,7 +784,7 @@ How to use it: find the file here, run `python3 toolkit/code_map.py find NAME` f
    - class: `OverrideOverlay, OverrideTool`
    - type alias: `CellFunction, CellMark, Rgba`
    - function: `choose, hover_text`
-   - method: `OverrideOverlay.prepare, OverrideTool.__init__, OverrideTool.apply, OverrideTool.options`
+   - method: `OverrideOverlay.prepare, OverrideTool.__init__, OverrideTool.apply, OverrideTool.settings_widget`
    - constant: `ACTIONS, CHOSEN_COLOR, LETTER, OTHER_COLOR, SELECTION`
 - **`panel.py`**: The Override sets panel (S3, D-30 section 2): a map's named cell override sets.
    - class: `OverrideSetsPanel`
@@ -823,30 +823,31 @@ How to use it: find the file here, run `python3 toolkit/code_map.py find NAME` f
    - class: `Event, FormError, NativeHost, NativePanel`
    - type alias: `Node, Option`
    - function: `_check_options, _check_table, _check_values, _is, _node, _options, button, cell, check, check_form, choice, color, column, group, heading, line, lines, menu, number, panes, progress, row, scroll, section, slider, table, table_row, tabs, text`
-   - method: `NativeHost.data, NativeHost.document, NativeHost.edit, NativeHost.game_file, NativeHost.project_path, NativeHost.say, NativeHost.set_data, NativePanel.__init__, NativePanel.form, NativePanel.game_changed, NativePanel.handle`
+   - method: `NativeHost.bestiary, NativeHost.data, NativeHost.document, NativeHost.edit, NativeHost.game_file, NativeHost.project_path, NativeHost.say, NativeHost.set_data, NativePanel.__init__, NativePanel.form, NativePanel.game_changed, NativePanel.handle`
    - constant: `CELL_KINDS, COLOR_LENGTH, COMMON_FIELDS, CONTAINERS, FIELDS, HIGHEST_NUMBER, LOWEST_NUMBER, PROGRESS_DONE, TONES`
 - **`native_host.py`**: What every editor's side of a native panel does the same way (plugins/native.py), without Qt.
-   - class: `Host`
+   - class: `_SharedFiles, Host`
    - function: `failure_form, failure_text`
-   - method: `Host.__init__, Host._forget_data, Host._open, Host._run_edit, Host.data, Host.document, Host.documents, Host.edit, Host.forget, Host.game_file, Host.project_path, Host.say, Host.set_data`
+   - method: `_SharedFiles.__init__, _SharedFiles.adopt, _SharedFiles.open, Host.__init__, Host._forget_data, Host._open, Host._open_world, Host._run_edit, Host._unsaved, Host.bestiary, Host.data, Host.document, Host.documents, Host.edit, Host.forget, Host.game_file, Host.project_path, Host.say, Host.set_data`
    - constant: `FAILURE_ID`
 - **`native_remote.py`**: Native panels (plugins/native.py) for an editor that is not written in Python.
    - class: `_Shown, Panels, RemoteHost`
    - type alias: `Stamp`
    - function: `_stamp`
-   - method: `_Shown.__init__, _Shown.failed, _Shown.form, _Shown.handle, _Shown.start, Panels.__init__, Panels.answer, RemoteHost.__init__, RemoteHost._open, RemoteHost._replace, RemoteHost._run_edit, RemoteHost.follow, RemoteHost.project_path, RemoteHost.say, RemoteHost.take`
+   - method: `_Shown.__init__, _Shown.failed, _Shown.form, _Shown.handle, _Shown.start, Panels.__init__, Panels._make, Panels.answer, RemoteHost.__init__, RemoteHost._open, RemoteHost._replace, RemoteHost._run_edit, RemoteHost._unsaved, RemoteHost.follow, RemoteHost.project_path, RemoteHost.say, RemoteHost.take`
+   - constant: `PARTS`
 - **`project.py`**: Finding a world's project manifest and the plugins it lists (D-10 §3).
    - function: `find_game, find_project, game_of, plugin_folders`
    - constant: `SCHEMA, SEARCH_DEPTH`
 - **`purity.py`**: The pure-Python rule for plugins.
    - class: `ImportGuard, PurityError`
-   - function: `_imports, _is_native, check_folder, check_sources, install`
+   - function: `_imports, _is_native, _is_ui, check_folder, check_sources, install`
    - method: `ImportGuard.__init__, ImportGuard._caller_plugin, ImportGuard.find_spec, ImportGuard.watch`
-   - constant: `CALLER_FRAME_DEPTH, FOLDER_NAME_PARTS, GUARD, HOST_PACKAGES, NATIVE_LOADERS, NATIVE_SUFFIXES, STDLIB_DIRS, UI_MODULES`
+   - constant: `CALLER_FRAME_DEPTH, FOLDER_NAME_PARTS, GUARD, NATIVE_LOADERS, NATIVE_SUFFIXES, STDLIB_DIRS, STUDIO_UI, UI_MODULES, UI_REASON`
 - **`registry.py`**: What extensions register (D-10 §5), and the context they register through.
    - class: `BestiaryImporter, BestiaryTabSpec, Command, DesignerSystemSpec, Diagnostic, ExtensionContext, FileFormat, MapOverlay, MapTool, PanelSpec, Preview, RegistrationError, Registry, RenameChange`
-   - type alias: `BestiaryTabFactory, BestiaryValidator, CellPosition, HoverText, OverlayCell, RenameHook, Rgba, Validator`
-   - method: `BestiaryImporter.run, ExtensionContext.__init__, ExtensionContext._api, ExtensionContext._ident, ExtensionContext.add_battle_template, ExtensionContext.add_bestiary_importer, ExtensionContext.add_bestiary_tab, ExtensionContext.add_bestiary_validator, ExtensionContext.add_command, ExtensionContext.add_designer_system, ExtensionContext.add_format, ExtensionContext.add_hover_text, ExtensionContext.add_map_overlay, ExtensionContext.add_map_tool, ExtensionContext.add_native_panel, ExtensionContext.add_panel, ExtensionContext.add_preview, ExtensionContext.add_rename_hook, ExtensionContext.add_validator, FileFormat.can_export, FileFormat.can_import, FileFormat.export_data, FileFormat.import_data, MapOverlay.prepare, MapTool.apply, MapTool.options, Preview.render, Registry.__init__, Registry._of, Registry.add, Registry.battle_templates, Registry.bestiary_importer, Registry.bestiary_importers, Registry.bestiary_tabs, Registry.commands, Registry.connectors, Registry.copy, Registry.designer_systems, Registry.find, Registry.forget, Registry.formats, Registry.hover_texts, Registry.map_overlays, Registry.map_tools, Registry.panel, Registry.panels, Registry.previews, Registry.rename_hooks, Registry.validate, Registry.validate_bestiary`
+   - type alias: `BestiaryValidator, CellPosition, HoverText, NativeFactory, OverlayCell, RenameHook, Rgba, Validator`
+   - method: `BestiaryImporter.run, ExtensionContext.__init__, ExtensionContext._api, ExtensionContext._ident, ExtensionContext._native_api, ExtensionContext.add_battle_template, ExtensionContext.add_bestiary_importer, ExtensionContext.add_bestiary_tab, ExtensionContext.add_bestiary_validator, ExtensionContext.add_command, ExtensionContext.add_designer_system, ExtensionContext.add_format, ExtensionContext.add_hover_text, ExtensionContext.add_map_overlay, ExtensionContext.add_map_tool, ExtensionContext.add_native_panel, ExtensionContext.add_panel, ExtensionContext.add_preview, ExtensionContext.add_rename_hook, ExtensionContext.add_validator, FileFormat.can_export, FileFormat.can_import, FileFormat.export_data, FileFormat.import_data, MapOverlay.prepare, MapTool.apply, MapTool.has_options, MapTool.options, MapTool.settings_widget, Preview.render, Registry.__init__, Registry._of, Registry.add, Registry.battle_templates, Registry.bestiary_importer, Registry.bestiary_importers, Registry.bestiary_tabs, Registry.commands, Registry.connectors, Registry.copy, Registry.designer_systems, Registry.find, Registry.forget, Registry.formats, Registry.hover_texts, Registry.map_overlays, Registry.map_tools, Registry.panel, Registry.panels, Registry.previews, Registry.rename_hooks, Registry.validate, Registry.validate_bestiary`
    - constant: `API, AUDIO_EDITOR, BATTLE_EDITOR, CONNECTOR_API, MAP_EDITOR, MIN_API, MIN_SUFFIX, NATIVE_API, NEEDS, PAGE_HOSTS, PROJECT_SETTINGS, SCENE_EDITOR, STROKES, STUDIO, STUDIO_HOSTS, TOOL_KIND`
 - **`versions.py`**: Calendar versions and deprecations (D-10 §3).
    - class: `PluginDeprecationWarning, VersionError`
@@ -912,7 +913,7 @@ How to use it: find the file here, run `python3 toolkit/code_map.py find NAME` f
    - constant: `CHECK_TEXTS, CONTROLS, FIELD_COLUMN, GRID_COLUMNS, HEADING_SCALE, KEY_ROLE, LABEL_COLUMN, SWATCH_SIZE, TABLE_LEAST_HEIGHT, TEXT_ROLE, TONE_COLORS`
 - **`native_panel.py`**: Hosts a native panel (plugins/native.py) as a panel of this editor.
    - class: `_Host, NativeEditorPanel`
-   - method: `_Host.__init__, _Host._open, _Host._run_edit, _Host.forget, _Host.project_path, _Host.say, NativeEditorPanel.__init__, NativeEditorPanel._fail, NativeEditorPanel._handle, NativeEditorPanel._redraw, NativeEditorPanel._remember, NativeEditorPanel.commit, NativeEditorPanel.current_document, NativeEditorPanel.document_replaced, NativeEditorPanel.extra_documents, NativeEditorPanel.own_documents, NativeEditorPanel.refresh`
+   - method: `_Host.__init__, _Host._open, _Host._open_world, _Host._run_edit, _Host._unsaved, _Host.forget, _Host.project_path, _Host.say, NativeEditorPanel.__init__, NativeEditorPanel._fail, NativeEditorPanel._handle, NativeEditorPanel._redraw, NativeEditorPanel._remember, NativeEditorPanel.commit, NativeEditorPanel.current_document, NativeEditorPanel.document_replaced, NativeEditorPanel.extra_documents, NativeEditorPanel.forget_last_edit, NativeEditorPanel.own_documents, NativeEditorPanel.refresh`
 - **`new_dialog.py`**: The New game / New battle data dialog (D-23 section 3.5, S10): pick a battle data template (core.templates.discover(): the built-in Blank, the engine's samples such as Starter, the reference repo's and the plugins'), see what it gives, and create:
    - class: `NewDialog`
    - function: `template_registry`
@@ -1121,7 +1122,7 @@ How to use it: find the file here, run `python3 toolkit/code_map.py find NAME` f
    - class: `BorderCanvas, MapCanvas, MapPanel`
    - type alias: `Area, Box, Cell, OverlayCell, Pictures, Stamp`
    - function: `line_cells`
-   - method: `BorderCanvas.__init__, BorderCanvas.cell_at, BorderCanvas.cell_size, BorderCanvas.mouseMoveEvent, BorderCanvas.mousePressEvent, BorderCanvas.mouseReleaseEvent, BorderCanvas.paintEvent, BorderCanvas.pattern, BorderCanvas.sync_size, MapCanvas.__init__, MapCanvas.cell, MapCanvas.cell_at, MapCanvas.cell_rect, MapCanvas.draw_attribute, MapCanvas.draw_extension, MapCanvas.footprint_rect, MapCanvas.leaveEvent, MapCanvas.mouseMoveEvent, MapCanvas.mousePressEvent, MapCanvas.mouseReleaseEvent, MapCanvas.paintEvent, MapCanvas.pick_area, MapCanvas.picture, MapCanvas.rect_cells, MapCanvas.set_area, MapCanvas.set_zoom, MapCanvas.update_cells, MapPanel.__init__, MapPanel._block_chosen, MapPanel._extension_diagnostics, MapPanel._field_chosen, MapPanel._fill_layers, MapPanel._filter_maps, MapPanel._layer_chosen, MapPanel._layer_edited, MapPanel._layer_ticked, MapPanel._map_chosen, MapPanel._metatile_chosen, MapPanel._pick_tilesets, MapPanel._rebuild, MapPanel._run_edit, MapPanel._sync_extensions, MapPanel._tool_chosen, MapPanel._zoom_changed, MapPanel.add_layer, MapPanel.apply_attribute, MapPanel.apply_tool, MapPanel.attribute_value, MapPanel.behavior_short, MapPanel.border_stamp_cells, MapPanel.choose_tilesets, MapPanel.current_document, MapPanel.document_replaced, MapPanel.extension_overlay_cell, MapPanel.extension_tool, MapPanel.extensions, MapPanel.faded_layers, MapPanel.hovered, MapPanel.layer_index, MapPanel.map_doc, MapPanel.map_tilesets, MapPanel.move_node, MapPanel.move_to_subregion, MapPanel.new_group, MapPanel.new_map, MapPanel.overlay_field, MapPanel.paint_border, MapPanel.paint_stamp, MapPanel.pick, MapPanel.pick_backdrop, MapPanel.pick_border, MapPanel.pick_rect, MapPanel.project, MapPanel.refresh, MapPanel.remove_group, MapPanel.remove_layer, MapPanel.rename_group, MapPanel.resize_border, MapPanel.select_map, MapPanel.set_all_metatiles, MapPanel.stamp_size, MapPanel.stroke_footprint, MapPanel.tileset_pictures, MapPanel.tool, MapPanel.trim, MapPanel.view`
+   - method: `BorderCanvas.__init__, BorderCanvas.cell_at, BorderCanvas.cell_size, BorderCanvas.mouseMoveEvent, BorderCanvas.mousePressEvent, BorderCanvas.mouseReleaseEvent, BorderCanvas.paintEvent, BorderCanvas.pattern, BorderCanvas.sync_size, MapCanvas.__init__, MapCanvas.cell, MapCanvas.cell_at, MapCanvas.cell_rect, MapCanvas.draw_attribute, MapCanvas.draw_extension, MapCanvas.footprint_rect, MapCanvas.leaveEvent, MapCanvas.mouseMoveEvent, MapCanvas.mousePressEvent, MapCanvas.mouseReleaseEvent, MapCanvas.paintEvent, MapCanvas.pick_area, MapCanvas.picture, MapCanvas.rect_cells, MapCanvas.set_area, MapCanvas.set_zoom, MapCanvas.update_cells, MapPanel.__init__, MapPanel._block_chosen, MapPanel._extension_diagnostics, MapPanel._field_chosen, MapPanel._fill_layers, MapPanel._filter_maps, MapPanel._layer_chosen, MapPanel._layer_edited, MapPanel._layer_ticked, MapPanel._map_chosen, MapPanel._metatile_chosen, MapPanel._pick_tilesets, MapPanel._rebuild, MapPanel._refresh_options, MapPanel._run_edit, MapPanel._sync_extensions, MapPanel._tool_chosen, MapPanel._tool_settings, MapPanel._zoom_changed, MapPanel.add_layer, MapPanel.apply_attribute, MapPanel.apply_tool, MapPanel.attribute_value, MapPanel.behavior_short, MapPanel.border_stamp_cells, MapPanel.choose_tilesets, MapPanel.current_document, MapPanel.document_replaced, MapPanel.extension_overlay_cell, MapPanel.extension_tool, MapPanel.extensions, MapPanel.extra_documents, MapPanel.faded_layers, MapPanel.hovered, MapPanel.layer_index, MapPanel.map_doc, MapPanel.map_tilesets, MapPanel.move_node, MapPanel.move_to_subregion, MapPanel.new_group, MapPanel.new_map, MapPanel.overlay_field, MapPanel.paint_border, MapPanel.paint_stamp, MapPanel.pick, MapPanel.pick_backdrop, MapPanel.pick_border, MapPanel.pick_rect, MapPanel.project, MapPanel.refresh, MapPanel.remove_group, MapPanel.remove_layer, MapPanel.rename_group, MapPanel.resize_border, MapPanel.select_map, MapPanel.set_all_metatiles, MapPanel.stamp_size, MapPanel.stroke_footprint, MapPanel.tileset_pictures, MapPanel.tool, MapPanel.trim, MapPanel.view`
    - constant: `AREA_H, AREA_W, ATTRIBUTE_FIELDS, ATTRIBUTES, BEHAVIOR_SHORT_LETTERS, BEHAVIOR_TINTS, BG_DIGIT_INDEX, BORDER_CELL, BORDER_DIM, BORDER_GRID_COLOR, BORDER_SIZE_FIELDS, CANVAS_BACKGROUND, CELL_TEXT_COLOR, CELL_TEXT_INSET, CHUNK_LINE_COLOR, CHUNK_MASK, CHUNK_SHIFT, COLLISION_FIELD, COLLISION_TINT, DEFAULT_ZOOM, DIAGNOSTICS_SHOWN, EMPTY_AREA, ENCOUNTER_TINT, ERROR_SCALE, FADED_OPACITY, FRAME_PEN_WIDTH, GRID_COLOR, HALF, HOVER_COLOR, LAYER_LIST_HEIGHT, LINE_RANGE_END, LIST_STRETCH, MAP_STRETCH, MIN_GRID_CELL, MIN_ZOOM, MISSING_COLOR, NO_MAP_AREA, PERCENT, PICK_AREA_COLOR, REPAINT_MARGIN, SIDE_STRETCH, STAMP_PREVIEW_OPACITY, STROKE_SHADE, TILESETS_SPACING, TOOLS, VALUE_FIELDS, VIEW_MARGIN, VIEW_MARGIN_SPAN, ZOOM_LEVELS`
 - **`maptree.py`**: The map editor's map list: the world's map groups as a tree (like common tile-map editors' map lists), with a filter, drag and drop to reorganise, and a context menu for groups and new maps.
    - class: `MapTree`
@@ -1608,8 +1609,8 @@ How to use it: find the file here, run `python3 toolkit/code_map.py find NAME` f
 - **`test_flatpak.py`**: The Flatpak manifests of the native Linux editors (packaging/flatpak) agree with the files they stand for.
    - class: `Flatpak`
    - function: `manifest`
-   - method: `Flatpak.test_names_agree, Flatpak.test_python_packages_are_the_pinned_ones`
-   - constant: `ARCHES, ENTRIES, MANIFESTS, ROOT, WHEEL`
+   - method: `Flatpak.test_names_agree, Flatpak.test_python_brings_no_packages`
+   - constant: `ENTRIES, MANIFESTS, ROOT`
 - **`test_fonts.py`**: Tests for proportional fonts [the older studio] (no Qt): core.fonts (capsule.font/2 edits, the engine's compile check), core.text_render (text drawn as the engine's text windows draw it, the screens of a text) and the `font` commands.
    - class: `CommandTests, FontCase, FontTests, RenderTests`
    - method: `CommandTests.run_cli, CommandTests.test_font_commands, FontCase.setUp, FontCase.tearDown, FontTests.test_edits, FontTests.test_memory_file_reads_unsaved_edits, FontTests.test_schema_and_compile, RenderTests.test_colours, RenderTests.test_render_and_screens`
@@ -1654,9 +1655,9 @@ How to use it: find the file here, run `python3 toolkit/code_map.py find NAME` f
    - method: `ArtTests.test_art_edits_and_refusals, ArtTests.test_max_tiles_is_the_engines, ArtTests.test_styles_compile_with_their_images, GameBlockTests.test_commands, GameBlockTests.test_set_check_export_and_read_back, HelpAndViewTests.test_json_view, HelpAndViewTests.test_route_step_help, MenuTests.test_arrows, MenuTests.test_column, MenuTests.test_commands, MenuTests.test_every_key_and_grid, MenuTests.test_fields_follow_the_compiler, MenuTests.test_list_against_the_model, MenuTests.test_repeat_counter, MenuTests.test_run_preview_and_script, UiCase.menu, UiCase.setUp, UiCase.style, UiCase.tearDown, UiCase.window, WindowTests.test_print_at_and_arrow_image`
    - constant: `ARROW_DELAY, ARROW_LOOK, ARROW_TOP_ROWS, BACKGROUND, COLUMN, GAME_BYTES, GAME_SIZE, GAME_VERSION, INK, ITEMS, LIST, LIST_MOVES, MESSAGE, MOST_SHOWN, MOVE_SOUND, OPEN_SOUND, OPTION_X, REPEAT_EVERY, REPEAT_START, REPEATS, ROW_HEIGHT, START, TILE, TOP`
 - **`test_native_panels.py`**: Native panels without Qt (plugin API 4, plugins/native.py): the forms check_form() takes and refuses, how a plugin registers one, the sample examples/plugins/opponents_sample with its commands, and what an editor in another language gets from plugins/native_remote.py.
-   - class: `FormTests, RegistrationTests, RemoteTests, SampleCase, SampleTests`
+   - class: `FormTests, PartTests, RegistrationTests, RemoteTests, SampleCase, SampleTests`
    - function: `every_control`
-   - method: `FormTests.test_every_control, FormTests.test_needs_no_qt, FormTests.test_refusals, RegistrationTests.load, RegistrationTests.test_refusals, RegistrationTests.test_registers, RemoteTests.ask, RemoteTests.setUp, RemoteTests.shown, RemoteTests.table, RemoteTests.test_follows, RemoteTests.test_problems, RemoteTests.test_steps, SampleCase.rewards, SampleCase.setUp, SampleTests.run_cli, SampleTests.test_commands`
+   - method: `FormTests.test_every_control, FormTests.test_needs_no_qt, FormTests.test_refusals, PartTests.ask, PartTests.setUp, PartTests.test_bestiary_tab, PartTests.test_tool_settings, RegistrationTests.load, RegistrationTests.test_refusals, RegistrationTests.test_registers, RegistrationTests.test_settings_and_tabs, RemoteTests.ask, RemoteTests.setUp, RemoteTests.shown, RemoteTests.table, RemoteTests.test_follows, RemoteTests.test_problems, RemoteTests.test_steps, SampleCase.rewards, SampleCase.setUp, SampleTests.run_cli, SampleTests.test_commands`
    - constant: `EDITOR, SAMPLE_ID, SAMPLE_PLUGIN`
 - **`test_new_game_scene.py`**: Every new game has a first scene (D-40 RG): core.templates.new_game() gives each game, whatever its template, src/game.cpp (from capsule_studio/starter_scene/game.cpp.in, core.starter_scene), the player's sprite in its asset manifest, and the project manifest's "sources" and "rom" header, so the engine's capsule_game() builds it at once.
    - class: `NewGameSceneTests`
@@ -1779,7 +1780,7 @@ How to use it: find the file here, run `python3 toolkit/code_map.py find NAME` f
    - function: `recorded`
    - method: `BenchPanelTestCase.bench_page, BenchPanelTestCase.run_panel, BenchPanelTestCase.set_data, FakeRunner.__init__, FakeRunner.build_and_run, FakeRunner.cancel, RunTests.test_cancel_and_run_on_save, RunTests.test_close_while_running, RunTests.test_event_list, RunTests.test_expected_check, RunTests.test_no_toolchain, RunTests.test_trace_opens_effects, ScenarioFormTests.test_edits, ScenarioFormTests.test_migrate_offer, ScenarioFormTests.test_new_and_list, ScenarioFormTests.test_round_trip`
    - constant: `MOVES, OWNER, RICH, STEP_COLUMN, STEP_LINES`
-- **`test_qt_bestiary.py`**: Smoke test of the Bestiary page's Qt layer: the bestiary editor's window on a copy of the engine's bestiary sandbox (every tab, the entries table's editors per kind, refusals, Undo; the Habitat tab's tiers, rarity column and map tint, the Reveal tab's rules and preview; D-52 the Research tab), the Studio's World page tab, the empty states (no world, a game without a bestiary: New bestiary...), and the sample plugin's tab and importer (plugin API 3).
+- **`test_qt_bestiary.py`**: Smoke test of the Bestiary page's Qt layer: the bestiary editor's window on a copy of the engine's bestiary sandbox (every tab, the entries table's editors per kind, refusals, Undo; the Habitat tab's tiers, rarity column and map tint, the Reveal tab's rules and preview; D-52 the Research tab), the Studio's World page tab, the empty states (no world, a game without a bestiary: New bestiary...), and the sample plugin's tab and importer (plugin API 4).
    - class: `QtBestiaryTests`
    - type alias: `QtWidgets`
    - method: `QtBestiaryTests.panel, QtBestiaryTests.saved, QtBestiaryTests.settle, QtBestiaryTests.setUp, QtBestiaryTests.setUpClass, QtBestiaryTests.tearDown, QtBestiaryTests.test_app_opens_a_project, QtBestiaryTests.test_dexes_params_areas_habitat, QtBestiaryTests.test_plugin_tab_and_importer, QtBestiaryTests.test_research, QtBestiaryTests.test_standalone_window_and_entries, QtBestiaryTests.test_studio_page_and_empty_states, QtBestiaryTests.test_tiers_map_and_reveal, QtBestiaryTests.window`
@@ -1836,7 +1837,7 @@ How to use it: find the file here, run `python3 toolkit/code_map.py find NAME` f
 - **`test_qt_encounters.py`**: Smoke test of the encounter editor's Qt layer: the Studio's world page with the Encounters tab, the Encounters tool and the Encounter tables overlay, and the encounter editor app's window.
    - class: `QtEncounterTests`
    - type alias: `QtWidgets`
-   - method: `QtEncounterTests.settle, QtEncounterTests.setUp, QtEncounterTests.setUpClass, QtEncounterTests.tearDown, QtEncounterTests.test_encounter_editor_app_window, QtEncounterTests.test_map_editor_with_encounters`
+   - method: `QtEncounterTests.settle, QtEncounterTests.setUp, QtEncounterTests.setUpClass, QtEncounterTests.tearDown, QtEncounterTests.test_encounter_editor_app_window, QtEncounterTests.test_map_editor_with_encounters, QtEncounterTests.test_plugin_tool_settings`
 - **`test_qt_events.py`**: Smoke test of the events extension's Qt layer on the Studio's world page: the Events tab, the Events map tool, the Map events overlay and hover text.
    - class: `QtEventTests`
    - type alias: `QtWidgets`
@@ -1910,7 +1911,7 @@ How to use it: find the file here, run `python3 toolkit/code_map.py find NAME` f
    - class: `QtObjectTests`
    - type alias: `QtWidgets`
    - method: `QtObjectTests.settle, QtObjectTests.setUp, QtObjectTests.setUpClass, QtObjectTests.tearDown, QtObjectTests.test_objects_tab_and_tool`
-- **`test_qt_panel_guards.py`**: The panel guards (ui/panel.py): a panel cannot hide one of EditorPanel's methods with an attribute, and a plugin panel's failing hook is reported instead of stopping its host (offscreen).
+- **`test_qt_panel_guards.py`**: The panel guards (ui/panel.py): a panel cannot hide one of EditorPanel's methods with an attribute, and a failing hook of an extension's panel is reported instead of stopping its host (offscreen).
    - class: `PanelGuardTests`
    - type alias: `QtWidgets`
    - method: `PanelGuardTests.setUp, PanelGuardTests.setUpClass, PanelGuardTests.tearDown, PanelGuardTests.test_a_hidden_method_is_refused, PanelGuardTests.test_failing_hooks_are_reported`
@@ -1923,7 +1924,7 @@ How to use it: find the file here, run `python3 toolkit/code_map.py find NAME` f
 - **`test_qt_plugin_pages.py`**: Plugin panels on every page of the Studio, and the documents pages share (ui/plugin_tabs.py, core.workspace): a plugin's panels show on the Assets, Battle (its Plugins group), Project and World pages; the Battle page and the World page edit one Document of battle.json; a plugin panel's own file counts as unsaved on its page and is saved with it.
    - class: `QtPluginPagesTests`
    - type alias: `QtWidgets`
-   - method: `QtPluginPagesTests.settle, QtPluginPagesTests.setUp, QtPluginPagesTests.setUpClass, QtPluginPagesTests.tearDown, QtPluginPagesTests.test_file_panel_opens_its_file, QtPluginPagesTests.test_pages_host_plugin_panels_and_share_documents, QtPluginPagesTests.test_plugin_panel_launcher, QtPluginPagesTests.test_standalone_page_finds_its_game`
+   - method: `QtPluginPagesTests.settle, QtPluginPagesTests.setUp, QtPluginPagesTests.setUpClass, QtPluginPagesTests.tearDown, QtPluginPagesTests.test_file_panel_opens_its_file, QtPluginPagesTests.test_launcher_lists_a_plugin_no_game_lists, QtPluginPagesTests.test_pages_host_plugin_panels_and_share_documents, QtPluginPagesTests.test_plugin_panel_launcher, QtPluginPagesTests.test_standalone_page_finds_its_game`
    - constant: `EXTENSION, NOTES_FILE, PLUGIN_FOLDER, SETTLE_ROUNDS`
 - **`test_qt_project.py`**: Smoke test of the project settings window and its build settings panel.
    - class: `QtProjectTests`
@@ -2180,16 +2181,16 @@ How to use it: find the file here, run `python3 toolkit/code_map.py find NAME` f
 ## `examples/plugins/bestiary_sample/bestiary_sample/`
 
 - **`__init__.py`**: A sample plugin of the Bestiary page's points (plugin API 3).
-- **`extension.py`**: Registers the sample's importer, validator, tab and command (plugin API 3).
+- **`extension.py`**: Registers the sample's importer, validator, tab and command (plugin API 4).
    - class: `CsvValues`
-   - function: `_summary, _tab, register`
+   - function: `_summary, register`
    - method: `CsvValues.run`
 - **`summary.py`**: The sample's logic without Qt: reading a CSV of entry values, checking a bestiary and summing it up.
    - function: `check, import_values, summary`
    - constant: `KEY_COLUMN, SPECIES_COLUMN`
 - **`tab.py`**: The sample's Summary tab: how many entries each area's habitat lists (summary.summary()).
    - class: `SummaryTab`
-   - method: `SummaryTab.__init__, SummaryTab.refresh`
+   - method: `SummaryTab.form`
 
 ## `examples/plugins/opponents_sample/opponents_sample/`
 

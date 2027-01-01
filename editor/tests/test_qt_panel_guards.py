@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""!The panel guards (ui/panel.py): a panel cannot hide one of EditorPanel's methods with an attribute, and a plugin
-panel's failing hook is reported instead of stopping its host (offscreen)."""
+"""!The panel guards (ui/panel.py): a panel cannot hide one of EditorPanel's methods with an attribute, and a failing
+hook of an extension's panel is reported instead of stopping its host (offscreen)."""
 from __future__ import annotations
 
 import json
@@ -22,7 +22,8 @@ except ImportError:   # the headless toolkit (core only)
 
 from qt_test_case import QtTestCase  # noqa: E402
 
-## A plugin with two panels that need nothing: one hides stop() with a check box, one fails in its hooks.
+## An extension of the studio's own, with two panels that need nothing:
+## one hides stop() with a check box, one fails in its hooks.
 EXTENSION = '''
 from capsule_studio.plugins import registry
 
@@ -89,7 +90,7 @@ class PanelGuardTests(QtTestCase):
          "extension": {"module": "guards.extension"}}), encoding="utf-8")
       ## The registry with the plugin.
       self.reg = registry.Registry()
-      self.assertEqual(loader.load_folders(self.reg, [folder]), ["acme.guards"], self.reg.errors)
+      self.assertEqual(loader.load_folders(self.reg, [folder], builtin=True), ["acme.guards"], self.reg.errors)
 
    def tearDown(self) -> None:
       """!Removes the folder.

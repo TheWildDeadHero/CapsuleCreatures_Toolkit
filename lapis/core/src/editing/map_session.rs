@@ -100,8 +100,8 @@ pub struct MapSession {
    atlas_revision: u64,
    compiled: Option<Rc<CompiledMap>>,
    error: Option<String>,
-   /// Whether the last edit changed the world file, which Undo then takes back first.
-   world_edited_last: bool,
+   /// The document the last edit changed when it was not the map: Undo takes that back first.
+   edited_last: Option<DocumentRef>,
    status: Option<String>,
    /// The last edit that was refused: what it was called, and why.
    refusal: Option<(String, String)>,
@@ -132,7 +132,7 @@ impl MapSession {
          atlas_revision: 0,
          compiled: None,
          error: None,
-         world_edited_last: false,
+         edited_last: None,
          status: None,
          refusal: None,
          revision: 0,
@@ -284,7 +284,7 @@ impl MapSession {
       }
 
       self.map_name = Some(name.to_string());
-      self.world_edited_last = false;
+      self.edited_last = None;
       self.refresh();
    }
 
@@ -381,15 +381,17 @@ impl MapSession {
 
    // -- undo ---------------------------------------------------------------------------------------------------------
 
-   /// The document Undo and Redo act on: the map, or the world right after a change to it.
+   /// The document Undo and Redo act on: the map, or the world or another document right after a change
+   /// to it.
    pub fn undo_target(&self) -> Option<DocumentRef> {
-      let file = self.world.file();
+      let has_steps = |own: &&DocumentRef| own.undo_label().or(own.redo_label()).is_some();
+      let other = self.edited_last.as_ref().filter(has_steps).cloned();
+      other.or_else(|| self.document())
+   }
 
-      if self.world_edited_last && file.undo_label().or(file.redo_label()).is_some() {
-         return Some(file.clone());
-      }
-
-      self.document()
+   /// Undo and Redo act on another document than the map from now on: a change was made in it.
+   pub fn follow(&mut self, document: DocumentRef) {
+      self.edited_last = Some(document);
    }
 
    /// Takes the last change back.
@@ -530,7 +532,7 @@ impl MapSession {
 
    /// Reads everything again after another area's tool changed the map or a file of its own.
    pub fn read_changes(&mut self) {
-      self.world_edited_last = false;
+      self.edited_last = None;
       self.refresh();
    }
 
@@ -858,7 +860,7 @@ impl MapSession {
 
       match result {
          Ok(()) => {
-            self.world_edited_last = Rc::ptr_eq(target, self.world.file());
+            self.edited_last = Rc::ptr_eq(target, self.world.file()).then(|| target.clone());
 
             if target.revision() == revision {
                self.say(format!("{label}: nothing to change"));

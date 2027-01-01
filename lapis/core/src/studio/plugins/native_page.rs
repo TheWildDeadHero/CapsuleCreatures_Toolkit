@@ -52,7 +52,7 @@ impl Page for NativePage {
    }
 
    fn input(&mut self, id: &str, input: Input) {
-      let Said { status, refused } = self.view.input(&self.game, id, &input);
+      let Said { status, refused, .. } = self.view.input(&self.game, id, &input);
       self.changes += 1;
       self.status = status.or(self.status.take());
 
@@ -146,7 +146,7 @@ impl Panel for NativeBattlePanel {
    }
 
    fn input(&mut self, id: &str, input: Input) {
-      let Said { status, refused } = self.view.input(&self.desk.session.game, id, &input);
+      let Said { status, refused, .. } = self.view.input(&self.desk.session.game, id, &input);
       self.desk.touch();
       status.into_iter().for_each(|line| self.desk.say(line));
 

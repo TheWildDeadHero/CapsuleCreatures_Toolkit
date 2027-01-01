@@ -469,14 +469,15 @@ A game can extend the Studio without changing the toolkit. An extension
 (a plugin) is a folder with a `plugin.json` and a pure-Python package whose
 `register(ctx)` adds panels (tabs on the World page or a world tool), map
 tools, map overlays, hover text, command-line commands, validators,
-battle templates, tabs, importers and validators of the Bestiary page, and
-(plugin API 3) systems of the manifest designer, file formats and previews.
-Since plugin API 4 a plugin can describe a tab as data, which each editor
-draws with its own controls.
+battle templates, tabs, importers and validators of the Bestiary page,
+systems of the manifest designer, file formats and previews. An extension
+describes what it shows with the Extension API, and each editor draws that
+with its own controls.
 A game lists its plugins in `reference/project.json`
 (`"plugins": ["plugins/day_cycle"]`), and opening the game loads them. The
 Studio's own world tools (bestiary, encounters, events, objects, locations,
-override sets) are extensions too, loaded the same way. Plugins with native code are refused.
+override sets) are extensions too, loaded the same way. Plugins with native code, and plugins that build
+windows with PySide6, are refused: a message names the file when the game opens.
 
 A plugin can also bring a **connector**: its own data on the game's records
 (a mood on an opponent's party, a value on a map cell), which the game's

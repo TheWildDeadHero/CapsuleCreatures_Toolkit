@@ -12,14 +12,15 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
   macOS, Windows, and Haiku for ProjectJasper). `python3 peridot/peridot.py`
   lists, checks and shows packages. The editors don't use them yet: they still
   build from their own built-in targets.
-- **Native panels** (plugin API 4): a plugin can describe a panel as data
-  (`ctx.add_native_panel()`, `capsule_studio.plugins.native`) instead of
-  building it with PySide6. Each editor can then draw it with its own
-  system's controls. The Python editor, ProjectLapis and ProjectCarnelian do
-  so now, on every page that shows plugin panels; the other native editors
-  don't yet. Panels built with PySide6 still open in a Python editor window
-  there, and plugins for API 1 to 3 load as before.
-  `examples/plugins/opponents_sample` shows one.
+- **Extensions use the Extension API only** (plugin API 4): a plugin
+  describes its panels, its Bestiary tabs and the settings of its map tools
+  as data (`ctx.add_native_panel()`, `ctx.add_bestiary_tab()`,
+  `MapTool.options()`, `capsule_studio.plugins.native`), and each editor
+  draws them with its own system's controls. The Python editor, ProjectLapis
+  and ProjectCarnelian do so now; the other native editors open them in a
+  Python editor window for now. A plugin that imports PySide6, PyQt or the
+  Studio's own windows is refused in every editor, with a message naming the
+  file. `examples/plugins/opponents_sample` and `bestiary_sample` show how.
 - **ProjectLapis and ProjectCarnelian** (`lapis/`, `carnelian/`): the Studio
   as native Linux applications for KDE and GNOME, with every page and
   command of the Python editor on the same files. They share one core in

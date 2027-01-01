@@ -91,7 +91,7 @@ class EncounterBrush(MapTool):
                maps.set_attributes(doc, x, y, encounter=False, slot=0)
       view.edit(f"Encounters (slot {self.slot})" if self.on else "No encounters", run)
 
-   def options(self, parent: QtWidgets.QWidget) -> QtWidgets.QWidget:
+   def settings_widget(self, parent: QtWidgets.QWidget) -> QtWidgets.QWidget:
       """!Slot and on/off chooser, with the slot's tables (Qt).
       @param parent  QWidget
       @return QWidget

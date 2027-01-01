@@ -3,7 +3,7 @@
 Loading a plugin checks, in order: its manifest, the plugin API number
 (registry.MIN_API to registry.API),
 the studio version it requires, the plugins it requires (already loaded),
-and the pure-Python rule (purity.py); then imports its extension module
+and the pure-Python rule, which also keeps Qt out (purity.py); then imports its extension module
 and calls register(ctx). A plugin that fails any step is skipped and the
 reason recorded in Registry.errors; nothing it registered stays.
 
@@ -123,7 +123,7 @@ def load_plugin(reg: registry.Registry, info: manifest.PluginInfo, studio_versio
                         f"(plugin.json \"api\" is {info.api})")
    try:
       purity.check_folder(info.id, info.folder)
-      purity.check_sources(info.id, info.folder)
+      purity.check_sources(info.id, info.folder, info.builtin)
    except purity.PurityError as e:
       raise PluginError(str(e)) from None
    for w in info.wheels:
@@ -134,7 +134,7 @@ def load_plugin(reg: registry.Registry, info: manifest.PluginInfo, studio_versio
       if str(wheel) not in sys.path:
          sys.path.append(str(wheel))
    purity.install()
-   purity.GUARD.watch(info.id, info.folder)
+   purity.GUARD.watch(info.id, info.folder, info.builtin)
    if info.connector is not None:
       from ..core import plugin_data   # local: the engine is found only for plugins with a connector
       try:

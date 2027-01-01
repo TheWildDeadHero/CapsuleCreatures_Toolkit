@@ -14,11 +14,13 @@ import shutil
 import sys
 import tempfile
 import textwrap
+import types
 import unittest
 import warnings
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -391,9 +393,9 @@ class PluginHostTests(unittest.TestCase):
       self.assertEqual([h(None, 0, 0, 0) for h in reg.hover_texts()], ["a", "b"])
 
    def test_refusals(self) -> None:
-      """!Native files, platform wheels, ctypes, other API numbers, newer studio, missing dependencies,
-      connectors of plugins older than API 3 and broken register() are refused, naming the plugin and file;
-      nothing stays registered.
+      """!Native files, platform wheels, ctypes, Qt and the studio's windows, other API numbers, newer studio, missing
+      dependencies, connectors of plugins older than API 3 and broken register() are refused, naming the plugin and
+      file; nothing stays registered.
       @return None
       """
       cases = [
@@ -406,6 +408,15 @@ class PluginHostTests(unittest.TestCase):
           "ext/extension.py:1 imports ctypes"),
          (self.plugin("acme.dyn", {"ext/extension.py": "import importlib\nimportlib.import_module('cffi')\n"}),
           "imports cffi"),
+         (self.plugin("acme.qt", {"ext/extension.py": "def register(ctx): pass\n",
+                                  "ext/page.py": "def make(host):\n    from PySide6.QtWidgets import QLabel\n"}),
+          "ext/page.py:2 imports PySide6; plugins describe their pages with the Extension API"),
+         (self.plugin("acme.windows", {"ext/extension.py": "from capsule_studio import ui\n"}),
+          "ext/extension.py:1 imports capsule_studio.ui; plugins describe"),
+         (self.plugin("acme.panel", {"ext/extension.py": "from capsule_studio.ui.panel import EditorPanel\n"}),
+          "ext/extension.py:1 imports capsule_studio.ui; plugins describe"),
+         (self.plugin("acme.page", {"ext/extension.py": "def register(ctx):\n    ctx.add_panel('p', 'P', object)\n"}),
+          "describe their pages with add_native_panel()"),
          (self.plugin("acme.api", {"ext/extension.py": "def register(ctx): pass\n"}, api=99), "plugin API 99"),
          (self.plugin("acme.future", {"ext/extension.py": "def register(ctx): pass\n"},
                       requires={"capsule_studio": ">=2099.01.01.0000"}), "needs capsule-studio"),
@@ -430,12 +441,14 @@ class PluginHostTests(unittest.TestCase):
          self.assertEqual(reg.plugins, {})
 
    def test_import_guard(self) -> None:
-      """!Code in a watched folder cannot import ctypes or compiled modules outside the standard library.
+      """!Code in a watched folder cannot import ctypes, compiled modules outside the standard library, or Qt; one
+      of the studio's own extensions may use Qt.
       @return None
       """
       folder = self.dir / "guarded"
       folder.mkdir()
-      (folder / "probe.py").write_text("def go():\n    import ctypes\n", encoding="utf-8")
+      (folder / "probe.py").write_text("def go():\n    import ctypes\n\ndef window():\n    import PySide6.capsule\n",
+                                       encoding="utf-8")
       purity.install()
       purity.GUARD.watch("acme.guarded", folder)
       sys.path.insert(0, str(folder))
@@ -446,6 +459,14 @@ class PluginHostTests(unittest.TestCase):
             probe.go()
          self.assertIn("plugin acme.guarded: probe.py imports ctypes", str(cm.exception))
          import ctypes  # noqa: F401  (outside plugin code: fine)
+         purity.GUARD.watch("acme.guarded", folder, builtin=True)
+         with mock.patch.dict(sys.modules, {"PySide6": types.ModuleType("PySide6")}):   # also without Qt installed
+            sys.modules["PySide6"].__path__ = []
+            with self.assertRaises(ModuleNotFoundError):   # looked for, not refused
+               probe.window()
+            purity.GUARD.watch("acme.guarded", folder)
+            with self.assertRaisesRegex(ImportError, "probe.py imports PySide6.capsule; plugins describe"):
+               probe.window()
       finally:
          sys.path.remove(str(folder))
          purity.GUARD.roots.pop(folder.resolve(), None)

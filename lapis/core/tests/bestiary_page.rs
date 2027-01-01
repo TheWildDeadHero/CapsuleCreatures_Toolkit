@@ -431,8 +431,8 @@ fn a_game_without_a_bestiary_gets_one() {
 
 /// A plugin with an importer, a check and a tab for the bestiary.
 const PROBE: &str = r#"
-from capsule_studio.plugins.registry import Diagnostic
-from capsule_studio.plugins.registry import BestiaryImporter
+from capsule_studio.plugins import native
+from capsule_studio.plugins.registry import BestiaryImporter, Diagnostic
 
 
 class Notes(BestiaryImporter):
@@ -454,11 +454,25 @@ def check(bestiary):
    return [Diagnostic("warning", "a bad area") for area in bestiary.areas() if area["name"] == "bad"]
 
 
+class Areas(native.NativePanel):
+   """!The names of the areas, and a button that removes the last."""
+
+   def form(self):
+      """!Called as the page's own elements."""
+      names = [area["name"] for area in self.host.bestiary().areas()]
+      return native.column("tabs", [native.text("problems", " ".join(names)), native.button("create", "Remove")])
+
+   def handle(self, event):
+      """!Removes it."""
+      document = self.host.bestiary().doc
+      self.host.edit("Remove an area", document, lambda: document.data["areas"].pop())
+
+
 def register(ctx):
    """!Adds them."""
    ctx.add_bestiary_importer(Notes())
    ctx.add_bestiary_validator(check)
-   ctx.add_bestiary_tab("acme-tab", "Acme tab", lambda page: None)
+   ctx.add_bestiary_tab("acme-tab", "Acme tab", Areas)
 "#;
 
 #[test]
@@ -470,7 +484,7 @@ fn plugins_add_importers_checks_and_tabs() {
    let add = |place: &Place| {
       const PLUGIN: &str = "apps/sandbox_bestiary/plugins/probe";
       fs::create_dir_all(place.file(PLUGIN).join("probe")).expect("the plugin's folder");
-      let manifest = r#"{"schema": "capsule.plugin/1", "id": "acme.probe", "version": "2026.11.12.1080", "api": 3,
+      let manifest = r#"{"schema": "capsule.plugin/1", "id": "acme.probe", "version": "2026.11.12.1080", "api": 4,
          "title": "Probe", "extension": {"module": "probe.studio"}}"#;
       place.write(&format!("{PLUGIN}/plugin.json"), manifest);
       place.write(&format!("{PLUGIN}/probe/__init__.py"), "");
@@ -501,7 +515,20 @@ fn plugins_add_importers_checks_and_tabs() {
    assert_eq!(desk.bestiary().entries("areas").len(), count);
    assert_eq!(desk.label("problems"), "The bestiary compiles.");
    desk.set("tabs", "part.acme-tab");
-   assert_eq!(desk.label("python_open"), "Open Acme tab");
+   let names = |data: &Json| -> Vec<String> {
+      let areas = data.entries("areas").iter();
+      areas
+         .filter_map(|area| area.text("name"))
+         .map(str::to_string)
+         .collect()
+   };
+   let before = names(&desk.bestiary());
+   assert_eq!(desk.label("added.problems"), before.join(" "));
+   desk.press("added.create");
+   assert_eq!(names(&desk.bestiary()), before[..count - 1]);
+   assert_eq!(desk.label("added.problems"), before[..count - 1].join(" "));
+   desk.undo();
+   assert_eq!(desk.label("added.problems"), before.join(" "));
 }
 
 #[test]

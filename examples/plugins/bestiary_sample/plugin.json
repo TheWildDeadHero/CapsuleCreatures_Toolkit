@@ -2,11 +2,11 @@
   "schema": "capsule.plugin/1",
   "id": "example.bestiary_sample",
   "title": "Bestiary sample",
-  "version": "2026.12.26.1200",
-  "api": 3,
+  "version": "2027.01.01.1365",
+  "api": 4,
   "requires": {"capsule_studio": ">=2026.10.17.0000"},
   "extension": {"module": "bestiary_sample.extension"},
   "editor": {
-    "notes": "A sample of the Bestiary page's plugin points (plugin API 3): a CSV importer of entry values, a validator over the bestiary and a Summary tab, with the command that prints the same summary. List it in a game's reference/project.json \"plugins\" (a copy inside the game folder, e.g. plugins/bestiary_sample) to try it."
+    "notes": "A sample of the Bestiary page's plugin points (plugin API 4): a CSV importer of entry values, a validator over the bestiary and a Summary tab, with the command that prints the same summary. List it in a game's reference/project.json \"plugins\" (a copy inside the game folder, e.g. plugins/bestiary_sample) to try it."
   }
 }
