@@ -154,7 +154,7 @@ final class ScanlinePanel: AssetPanel
       let plot = ScanlinePicture.plot(entries.prefix(rules.height).map(effect.plotted))
       let titles = ["Line", "Value", "Meaning"].map { DataTable.Column($0) }
       return .split(is_horizontal: false, Node(.table(DataTable(titles, rows))).with(key: Key.TABLE, fills: true),
-                    .scroll(Node(.picture(Picture(plot))).with(key: Key.PLOT,
+                    .scroll(Node(.picture(PixelPicture(plot))).with(key: Key.PLOT,
                                                                tip: "The values, a line for each of the screen")))
    }
 
@@ -172,7 +172,7 @@ final class ScanlinePanel: AssetPanel
          return .split(is_horizontal: true, form, Node.label("The table can't be made.", .muted).with(fills: true))
       }
 
-      let picture = Node(.picture(Picture(screen(effect, rules), zoom: ScanlinePanel.ZOOM))).with(key: Key.SCREEN)
+      let picture = Node(.picture(PixelPicture(screen(effect, rules), zoom: ScanlinePanel.ZOOM))).with(key: Key.SCREEN)
       return Node.split(is_horizontal: true, form,
                         Node.column(Node.scroll(picture).with(fills: true), Node(.embedded(bar))).with(fills: true),
                         table(tables[bar.frame], effect,

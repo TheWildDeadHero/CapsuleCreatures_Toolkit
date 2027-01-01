@@ -148,7 +148,7 @@ final class ScenesPanel: AssetPanel
    {
       let place = scene.map { ": scene \($0.index) \($0.name), its frame \(bar.frame - $0.frames.lowerBound)" } ?? ""
       let picture = shown?.image.map { image -> Node in
-         .scroll(Node(.picture(Picture(image, zoom: ScenesPanel.ZOOM))).with(key: Key.SCREEN))
+         .scroll(Node(.picture(PixelPicture(image, zoom: ScenesPanel.ZOOM))).with(key: Key.SCREEN))
       }
 
       let missing = viewer == nil ? "No viewer yet: build the engine's tests (\(SceneViewer.NAME)), then find it."

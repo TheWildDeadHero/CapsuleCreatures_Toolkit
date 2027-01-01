@@ -98,7 +98,7 @@ public indirect enum NodeKind
    /// A program's output as it grows; it follows the end while that is in view.
    case log(OutputLog)
    case table(DataTable)
-   case picture(Picture)
+   case picture(PixelPicture)
    case gallery(Gallery)
 
    /// Another panel inside this one. A change in it shows only its own part of the window again.
@@ -599,7 +599,7 @@ public struct DataTable
    public var pick: ((Set<Int>) -> Void)?
 
    /// Called with the row and the column of a clicked cell, in a table whose cells are worked on with the mouse.
-   public var click: ((Int, Int, Picture.MouseButton) -> Void)?
+   public var click: ((Int, Int, PixelPicture.MouseButton) -> Void)?
 
    /// Called with a row the user drags and the place it gets; nil: rows stay where they are.
    public var reorder: ((Int, Int) -> Void)?
@@ -621,7 +621,7 @@ public struct DataTable
 }
 
 /// A picture shown in whole pixels that can be worked on with the mouse. All places count the image's own pixels.
-public struct Picture
+public struct PixelPicture
 {
    public enum MouseButton
    {

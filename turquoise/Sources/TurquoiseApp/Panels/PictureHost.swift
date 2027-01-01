@@ -16,7 +16,7 @@ struct PictureHost: NSViewRepresentable
 {
    typealias NSViewType = PictureView
 
-   let picture: Picture
+   let picture: PixelPicture
    let tip: String?
 
    func makeNSView(context: Context) -> PictureView { PictureView() }
@@ -49,7 +49,7 @@ final class PictureView: NSView, NSDraggingSource
    private static let SHADE = NSColor(white: 0.12, alpha: 0.67)
    private static let CARRIED_ZOOM = 3
 
-   private var picture = Picture(PixelImage(w: 1, h: 1))
+   private var picture = PixelPicture(PixelImage(w: 1, h: 1))
    private var image: CGImage?
 
    override var isFlipped: Bool { true }
@@ -61,7 +61,7 @@ final class PictureView: NSView, NSDraggingSource
       return NSSize(width: picture.image.w * picture.zoom, height: picture.image.h * picture.zoom)
    }
 
-   func show(_ next: Picture)
+   func show(_ next: PixelPicture)
    {
       let has_changed = image == nil || next.image.w != picture.image.w || next.image.rgba != picture.image.rgba
       picture = next
@@ -204,7 +204,7 @@ final class PictureView: NSView, NSDraggingSource
                                                             .inVisibleRect], owner: self))
    }
 
-   private func press(_ button: Picture.MouseButton, _ event: NSEvent)
+   private func press(_ button: PixelPicture.MouseButton, _ event: NSEvent)
    {
       let place = pixel(under: event)
       picture.on_event(.press(button, x: place.x, y: place.y))

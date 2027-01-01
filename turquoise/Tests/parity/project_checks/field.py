@@ -23,7 +23,10 @@ SECTIONS: dict[str, list[Any]] = {
             {"arrive_with": "hook:load", "exit_hook": "hook_if:bye", "starting": "hook_warp:begin"}],
    "step_events": [{"order": ["spotter", {"on_step": "hook_script:walk"}, {"event": "hook_event:mine"},
                               {"check": "hook:grass"}, "trigger"], "no_step_on": ["push", "slide"]}],
-   "scripts": [{"start": "hook_start:s", "end": "hook:e", "stop": "hook_if:q", "spotters_stop": True}],
+   "scripts": [{"start": "hook_start:s", "end": "hook:e", "stop": "hook_if:q", "spotters_stop": True},
+               {"release": "hook:close", "end": "hook:close"}, {"release": "hook_if:hud"}],
+   "field_cells": [{"metatile": "hook_metatile:tile", "movement": "hook_movement:walk"}, {"metatile": "hook:hud"},
+                   {"movement": "hook_movement:hud"}, {"tile": "hook_metatile:tile"}],
    "intent": ["hook_intent:keys"]}
 
 

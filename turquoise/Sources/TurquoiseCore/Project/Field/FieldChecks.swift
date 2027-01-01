@@ -49,6 +49,7 @@ struct FieldChecks
       try check_steps(data.get(FieldFormat.STEPS, missing: ["order": .strings(FieldFormat.STEP_DEFAULT)]),
                       "\(place): step_events")
       try check_scripts(data.get(FieldFormat.SCRIPTS, missing: [:]), "\(place): scripts")
+      try check_cells(data.get(FieldFormat.CELLS, missing: [:]), "\(place): field_cells")
 
       if data.has(FieldFormat.INTENT)
       {
@@ -496,6 +497,26 @@ struct FieldChecks
          try note_plain(scripts["stop"], is_condition: true, "\(place).stop")
       }
 
+      if scripts.has(FieldFormat.RELEASE)
+      {
+         try note_plain(scripts[FieldFormat.RELEASE], is_condition: false, "\(place).release")
+      }
+
       try FieldChecks.check_flag(scripts.get(FieldFormat.SPOTTERS_STOP, missing: false), "\(place).spotters_stop")
+   }
+
+   private mutating func check_cells(_ raw: Json, _ place: String) throws
+   {
+      let known = FieldFormat.CELL_HOOKS.map(\.0)
+
+      guard let cells = raw.object, cells.keys.allSatisfy(known.contains) else
+      {
+         throw DocumentError("\(place): an object of \(known.joined(separator: ", "))")
+      }
+
+      for (key, kind) in FieldFormat.CELL_HOOKS where cells.has(key)
+      {
+         try note(cells[key], kind, "\(place).\(key)")
+      }
    }
 }

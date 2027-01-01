@@ -385,7 +385,8 @@ final class TextTablesPanel: AssetPanel
             self?.stop = $0 - 1
             self?.refresh()
          }.with(tip: "\(count) times the text waits for a button, or ends"),
-         .scroll(Node(.picture(Picture(image, zoom: TextTablesPanel.ZOOM))).with(key: Key.PREVIEW)).with(fills: true))
+         .scroll(Node(.picture(PixelPicture(image, zoom: TextTablesPanel.ZOOM))).with(key: Key.PREVIEW))
+            .with(fills: true))
    }
 
    /// The text where it waits, and how often it does.

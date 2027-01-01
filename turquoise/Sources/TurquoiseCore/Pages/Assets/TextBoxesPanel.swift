@@ -323,7 +323,7 @@ final class TextBoxesPanel: StylePanel
          .text("Steps", steps, placeholder: "0") { [weak self] in self?.set_steps(style, $0) }
             .with(tip: "The first row shown in each step, such as 0, 1, 2, 1", enabled: has),
          TextBoxPicture(style, project.source).arrow_strip.map {
-            Node(.picture(Picture($0, zoom: TextBoxesPanel.ARROW_ZOOM))).with(key: Key.ARROW)
+            Node(.picture(PixelPicture($0, zoom: TextBoxesPanel.ARROW_ZOOM))).with(key: Key.ARROW)
          }))
    }
 
@@ -391,7 +391,8 @@ final class TextBoxesPanel: StylePanel
       }
 
       return .column(choices + shown +
-         [.scroll(Node(.picture(Picture(image, zoom: TextBoxesPanel.ZOOM))).with(key: Key.PREVIEW)).with(fills: true),
+         [.scroll(Node(.picture(PixelPicture(image, zoom: TextBoxesPanel.ZOOM))).with(key: Key.PREVIEW))
+            .with(fills: true),
           apply(style, tables)])
    }
 

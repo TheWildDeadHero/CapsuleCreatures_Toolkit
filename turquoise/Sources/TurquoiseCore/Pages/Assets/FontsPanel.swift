@@ -88,7 +88,7 @@ final class FontsPanel: AssetPanel
       refresh()
    }
 
-   private func handle(_ event: Picture.Event, _ glyph: GlyphRow)
+   private func handle(_ event: PixelPicture.Event, _ glyph: GlyphRow)
    {
       switch event
       {
@@ -195,7 +195,7 @@ final class FontsPanel: AssetPanel
 
       let drawn_rows = FontEdits.drawn_rows(font)
       let image = FontsPanel.image(stroke ?? glyph.rows, width: glyph.width, drawn_rows: drawn_rows)
-      var picture = Picture(image, zoom: FontsPanel.EDIT_ZOOM)
+      var picture = PixelPicture(image, zoom: FontsPanel.EDIT_ZOOM)
       picture.line_step = 1
       picture.picks_pixel = true
       picture.frames = [CellArea(0, 0, min(glyph.width, image.w), drawn_rows)]
@@ -287,7 +287,7 @@ final class FontsPanel: AssetPanel
 
       let image = TextPicture.whole(compiled, pieces.flatMap { $0.codes ?? [] }, .PREVIEW,
                                     margin: FontsPanel.PREVIEW_MARGIN)
-      return .scroll(Node(.picture(Picture(image, zoom: FontsPanel.PREVIEW_ZOOM))).with(key: Key.PREVIEW))
+      return .scroll(Node(.picture(PixelPicture(image, zoom: FontsPanel.PREVIEW_ZOOM))).with(key: Key.PREVIEW))
          .with(fills: true)
    }
 }

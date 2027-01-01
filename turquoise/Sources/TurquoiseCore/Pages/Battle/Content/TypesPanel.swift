@@ -21,7 +21,7 @@ final class TypesPanel: EntryPanel
    override func form(_ entry: JsonObject) -> Node
    {
       let chart = TypeChartPicture(project)
-      var picture = Picture(chart.image, zoom: TypeChartPicture.ZOOM)
+      var picture = PixelPicture(chart.image, zoom: TypeChartPicture.ZOOM)
       picture.on_event = { [weak self] in self?.handle($0, chart) }
 
       let hint = hovered.map { pair in
@@ -38,7 +38,7 @@ final class TypesPanel: EntryPanel
          .label(hint ?? " ", .mono))
    }
 
-   private func handle(_ event: Picture.Event, _ chart: TypeChartPicture)
+   private func handle(_ event: PixelPicture.Event, _ chart: TypeChartPicture)
    {
       switch event
       {

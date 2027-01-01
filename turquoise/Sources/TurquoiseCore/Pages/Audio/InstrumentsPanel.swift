@@ -329,7 +329,7 @@ final class InstrumentsPanel: AudioPanel
             .with(enabled: voice != nil, width: AudioPanel.CHOICE_WIDTH)]
       let below: [Node] = [
          .label("Envelope (level per frame; dashed: the note's end)"),
-         Node(.picture(Picture(SoundPictures.envelope(envelope, held: held)))).with(key: "envelope"),
+         Node(.picture(PixelPicture(SoundPictures.envelope(envelope, held: held)))).with(key: "envelope"),
          .number("Frames held", held, InstrumentsPanel.HELD) { [weak self] frames in
             self?.held = frames
             self?.refresh()
@@ -425,7 +425,7 @@ final class InstrumentsPanel: AudioPanel
          "Keys \(SongCommands.key_name($0.lowerBound))-\(SongCommands.key_name($0.upperBound)) "
             + "(\($0.lowerBound)-\($0.upperBound))"
       }
-      var strip = Picture(SoundPictures.keys(entries, picked: picked_keys))
+      var strip = PixelPicture(SoundPictures.keys(entries, picked: picked_keys))
       strip.on_event = { [weak self] in self?.follow($0, entries) }
       let columns = [
          DataTable.Column("Keys"), DataTable.Column("Entry"),
@@ -461,7 +461,7 @@ final class InstrumentsPanel: AudioPanel
       return (try? Keymaps.split(document, voice)) ?? []
    }
 
-   private func follow(_ event: Picture.Event, _ entries: JsonArray?)
+   private func follow(_ event: PixelPicture.Event, _ entries: JsonArray?)
    {
       guard case .press(let button, let x, _) = event, x >= 0, x / SoundPictures.KEY_WIDTH < AudioFormat.KEYS else
       {
@@ -549,7 +549,7 @@ final class InstrumentsPanel: AudioPanel
                + "the other's)"
          }
       }
-      let picture = Picture(SoundPictures.banks(banks, current: set))
+      let picture = PixelPicture(SoundPictures.banks(banks, current: set))
       return .split(is_horizontal: false,
                     .scroll(Node(.picture(picture)).with(key: "banks")).with(fills: true),
                     text("overlaps", lines.isEmpty ? "No windows overlap" : lines.joined(separator: "\n"))

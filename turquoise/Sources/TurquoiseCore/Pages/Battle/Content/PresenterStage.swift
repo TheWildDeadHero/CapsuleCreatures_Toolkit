@@ -218,7 +218,7 @@ final class PresenterStage: Panel
                  self?.stop()
                  self?.refresh()
               }.with(enabled: is_running)),
-         Node(.picture(Picture(screen, zoom: PresenterStage.ZOOM))).with(key: Key.SCREEN),
+         Node(.picture(PixelPicture(screen, zoom: PresenterStage.ZOOM))).with(key: Key.SCREEN),
          problem.map { .label($0, .warning) })
    }
 }

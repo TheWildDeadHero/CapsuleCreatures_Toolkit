@@ -77,7 +77,8 @@ public struct ScriptSettings
       let given_depth = manifest.get("stack_depth", missing: .int(ScriptSettings.DEFAULT_STACK_DEPTH))
 
       // The engine takes true for 1 here.
-      guard let depth = given_depth.integer ?? (given_depth.flag == true ? 1 : nil), (1...deepest).contains(depth) else
+      guard let depth = given_depth.integer ?? (given_depth.flag == true ? 1 : nil), depth >= 1,
+            depth <= deepest else
       {
          throw ScriptError("stack_depth must be 1-\(deepest)")
       }

@@ -4,7 +4,7 @@ enum FieldFormat
 {
    static let SCHEMA = "capsule.field/1"
    static let KEYS: Set<String> = ["schema", "frame", "parts", "fade", "warp", "step_events", "scripts", "intent",
-                                   "editor"]
+                                   "field_cells", "editor"]
    static let FRAME = "frame"
    static let PARTS = "parts"
 
@@ -74,14 +74,18 @@ enum FieldFormat
 
    // Scripts and input.
    static let SCRIPTS = "scripts"
-   static let SCRIPT_KEYS = ["end", "spotters_stop", "start", "stop"]
+   static let SCRIPT_KEYS = ["end", "release", "spotters_stop", "start", "stop"]
    static let SPOTTERS_STOP = "spotters_stop"
    static let INTENT = "intent"
+
+   // A script's map edits, where the game's ids are translated.
+   static let CELLS = "field_cells"
+   static let CELL_HOOKS = [("metatile", Hook.metatile), ("movement", .movement)]
 
    /// Functions of the game with arguments of their own.
    enum Hook
    {
-      case step_script, check, event, script_start, script_end, intent, warp_start
+      case step_script, check, event, script_start, script_end, intent, warp_start, metatile, movement
 
       /// What a profile writes before its name.
       var prefix: String
@@ -105,6 +109,12 @@ enum FieldFormat
 
             case .warp_start:
                return "hook_warp:"
+
+            case .metatile:
+               return "hook_metatile:"
+
+            case .movement:
+               return "hook_movement:"
          }
       }
    }

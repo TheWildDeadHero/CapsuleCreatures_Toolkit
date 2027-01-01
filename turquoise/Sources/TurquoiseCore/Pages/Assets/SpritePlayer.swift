@@ -84,7 +84,7 @@ final class SpritePlayer: Panel
       let shown = image.map { $0.mirrored(across: step.is_mirrored, down: step.is_upside_down) }
 
       return .column(
-         .scroll(shown.map { Node(.picture(Picture($0, zoom: zoom))).with(key: SpritePlayer.PICTURE) } ??
+         .scroll(shown.map { Node(.picture(PixelPicture($0, zoom: zoom))).with(key: SpritePlayer.PICTURE) } ??
                  .label("The frame can't be shown.", .muted)).with(fills: true),
          controls,
          .label("frame \(step.number)  ·  \(place + 1)/\(timeline.count)  (\(DisplayClock.milliseconds(place)) ms)"))

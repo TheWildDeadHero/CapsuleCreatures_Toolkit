@@ -297,7 +297,7 @@ final class TileAnimationPanel: Panel
       return .column(
          .label("\(count) frames, offsets 0-\(count - 1); the targets of the tileset save " +
                 "\(pictures.tileset.saved_by_targets) bytes of ROM", .muted),
-         image.map { Node(.picture(Picture($0, zoom: TileAnimationPanel.PREVIEW_ZOOM))).with(key: Key.PREVIEW) },
+         image.map { Node(.picture(PixelPicture($0, zoom: TileAnimationPanel.PREVIEW_ZOOM))).with(key: Key.PREVIEW) },
          .row(.button(started == nil ? "Play" : "Pause")
               { [weak self] in
                  if self?.started == nil

@@ -52,7 +52,7 @@ final class FormatsPanel: EntryPanel
                       stands(name, row),
                       .button(Label.CLEAR_STANDS) { [weak self] in self?.clear_stands(name) }
                          .with(tip: "Drop the format's own stands: each side stands at its first position"))),
-         Node(.picture(Picture(image, zoom: FormatPicture.ZOOM))).with(key: Label.PICTURE),
+         Node(.picture(PixelPicture(image, zoom: FormatPicture.ZOOM))).with(key: Label.PICTURE),
          row.error.map { .label($0, .error) })
    }
 

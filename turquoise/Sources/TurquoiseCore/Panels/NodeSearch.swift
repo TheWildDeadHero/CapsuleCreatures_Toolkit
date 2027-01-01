@@ -100,7 +100,7 @@ extension Node
    }
 
    /// The picture with a key.
-   public func picture(_ key: String) throws -> Picture
+   public func picture(_ key: String) throws -> PixelPicture
    {
       return try use(key) { if case .picture(let picture) = $0 { return picture } else { return nil } }
    }

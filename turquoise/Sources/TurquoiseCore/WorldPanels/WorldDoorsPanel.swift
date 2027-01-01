@@ -192,7 +192,7 @@ final class WorldDoorsPanel: WorldPanel
             .init(name: $0.name, bottom: ($0.row + 1) * Screen.CELL, elevation: $0.elevation)
          })
          let (front, back) = (ordered[0], ordered[1])
-         let picture = Picture(draw(ordered), zoom: Screen.ZOOM)
+         let picture = PixelPicture(draw(ordered), zoom: Screen.ZOOM)
 
          return .column(
             Node(.picture(picture)).with(key: WorldDoorsPanel.PREVIEW),

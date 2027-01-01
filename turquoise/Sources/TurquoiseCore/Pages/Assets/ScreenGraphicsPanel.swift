@@ -389,7 +389,7 @@ final class ScreenGraphicsPanel: AssetPanel
    {
       let side = ScreenPictures.SWATCH
       let across = ScreenPictures.SWATCHES_ACROSS
-      var picture = Picture(ScreenPictures.swatches(colors), zoom: ScreenGraphicsPanel.SWATCH_ZOOM)
+      var picture = PixelPicture(ScreenPictures.swatches(colors), zoom: ScreenGraphicsPanel.SWATCH_ZOOM)
       picture.frames = [CellArea(color % across * side, color / across * side, side, side)]
       picture.on_event = { [weak self] event in
          if case .press(_, let x, let y) = event
@@ -431,7 +431,7 @@ final class ScreenGraphicsPanel: AssetPanel
 
       do
       {
-         var picture = Picture(try ScreenPictures.picture(project, key, look), zoom: zoom)
+         var picture = PixelPicture(try ScreenPictures.picture(project, key, look), zoom: zoom)
          picture.is_checkered = kind != Kind.PALETTE
          picture.line_step = kind == Kind.PALETTE ? 0 : Tile.SIZE
 
@@ -464,7 +464,7 @@ final class ScreenGraphicsPanel: AssetPanel
 
       let across = ScreenPictures.SHEET_COLUMNS
       let at = brush.tile - look.first_tile
-      var picture = Picture(image, zoom: ScreenGraphicsPanel.STRIP_ZOOM)
+      var picture = PixelPicture(image, zoom: ScreenGraphicsPanel.STRIP_ZOOM)
       picture.is_checkered = true
       picture.frames = at < 0 ? [] : [CellArea(at % across * Tile.SIZE, at / across * Tile.SIZE, Tile.SIZE, Tile.SIZE)]
       picture.on_event = { [weak self] event in

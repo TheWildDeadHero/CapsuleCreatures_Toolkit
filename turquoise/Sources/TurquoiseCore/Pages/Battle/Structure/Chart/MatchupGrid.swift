@@ -64,7 +64,7 @@ final class MatchupGrid
    }
 
    /// The column counts the defending types, without the attackers' names.
-   private func click(_ row: Int, _ column: Int, _ button: Picture.MouseButton)
+   private func click(_ row: Int, _ column: Int, _ button: PixelPicture.MouseButton)
    {
       let types = ChartEdits.type_names(project)
 

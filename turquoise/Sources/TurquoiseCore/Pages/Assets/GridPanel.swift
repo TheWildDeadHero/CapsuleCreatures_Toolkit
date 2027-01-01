@@ -342,7 +342,7 @@ final class GridWalks: Panel
       return .column(
          .row(walks.map { direction, images in
             .column(.label(direction, .muted),
-                    images.isEmpty ? .label("-") : Node(.picture(Picture(images[frame % images.count],
+                    images.isEmpty ? .label("-") : Node(.picture(PixelPicture(images[frame % images.count],
                                                                          zoom: GridWalks.ZOOM)))
                        .with(key: GridPanel.Key.WALK + direction))
          }),

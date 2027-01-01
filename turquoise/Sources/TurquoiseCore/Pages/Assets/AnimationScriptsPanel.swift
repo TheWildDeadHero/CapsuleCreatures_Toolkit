@@ -234,7 +234,7 @@ final class AnimationScriptsPanel: AssetPanel
 
    private func timeline_view(_ timeline: TimelinePicture) -> Node
    {
-      var picture = Picture(timeline.shown(at: frames.frame))
+      var picture = PixelPicture(timeline.shown(at: frames.frame))
 
       picture.on_event = { [weak self] event in
          switch event

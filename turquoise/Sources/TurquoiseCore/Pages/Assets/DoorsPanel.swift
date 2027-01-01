@@ -557,7 +557,7 @@ final class DoorsPanel: AssetPanel
             self?.frame = .some(Int($0))
             self?.refresh()
          },
-         made.map { .scroll(Node(.picture(Picture(picture($0), zoom: DoorsPanel.ZOOM))).with(key: Key.PREVIEW)) },
+         made.map { .scroll(Node(.picture(PixelPicture(picture($0), zoom: DoorsPanel.ZOOM))).with(key: Key.PREVIEW)) },
          .label(place, .muted)).with(fills: true)
    }
 

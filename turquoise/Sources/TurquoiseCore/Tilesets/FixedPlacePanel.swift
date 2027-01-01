@@ -102,7 +102,7 @@ final class FixedPlacePanel: Panel
          }
       }
 
-      var picture = Picture(image, zoom: FixedPlacePanel.SWATCH_ZOOM)
+      var picture = PixelPicture(image, zoom: FixedPlacePanel.SWATCH_ZOOM)
       picture.line_step = 1
       picture.is_checkered = true
       picture.on_event = { [weak self] in

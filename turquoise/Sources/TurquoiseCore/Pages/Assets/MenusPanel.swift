@@ -233,7 +233,7 @@ final class MenusPanel: StylePanel
       do
       {
          let run = try run(style, preview, font)
-         let picture = Picture(run.screen(bar.frame, project.source), zoom: MenusPanel.ZOOM)
+         let picture = PixelPicture(run.screen(bar.frame, project.source), zoom: MenusPanel.ZOOM)
          return (run.style, .column(choices(preview) + [
             Node(.embedded(bar)).with(key: "frames"), .label(run.summary, .muted),
             .scroll(Node(.picture(picture)).with(key: Key.PREVIEW)).with(fills: true)]))

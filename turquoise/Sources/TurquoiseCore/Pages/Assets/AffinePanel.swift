@@ -346,7 +346,8 @@ final class AffinePanel: AssetPanel
 
       let shown = steps.indices.contains(bar.frame - 1) ? steps[bar.frame - 1] : nil
       let picture = shown.map { step -> Node in
-         var picture = Picture(AffinePicture.draw(step.matrix, shape, is_double: is_double), zoom: AffinePanel.ZOOM)
+         var picture = PixelPicture(AffinePicture.draw(step.matrix, shape, is_double: is_double),
+                                      zoom: AffinePanel.ZOOM)
          picture.is_checkered = true
          return .scroll(Node(.picture(picture)).with(key: Key.PREVIEW))
       }

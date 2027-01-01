@@ -150,7 +150,7 @@ struct DataTableHost: NSViewRepresentable
          }
       }
 
-      fileprivate func click(_ row: Int, _ column: Int, _ button: Picture.MouseButton)
+      fileprivate func click(_ row: Int, _ column: Int, _ button: PixelPicture.MouseButton)
       {
          if let table, table.rows.indices.contains(row), table.rows[row].indices.contains(column)
          {
@@ -392,7 +392,7 @@ extension DataTableHost.Coordinator
       text.textColor = cell.style.color
       text.lineBreakMode = .byTruncatingTail
       let picture = PictureView()
-      picture.show(Picture(cell.image ?? PixelImage(w: 1, h: 1)))
+      picture.show(PixelPicture(cell.image ?? PixelImage(w: 1, h: 1)))
       let row = NSStackView(views: [picture, text])
       row.orientation = .horizontal
       row.spacing = DataTableHost.Coordinator.PICTURE_GAP

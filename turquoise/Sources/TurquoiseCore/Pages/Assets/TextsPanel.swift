@@ -177,7 +177,7 @@ final class TextsPanel: AssetPanel
 
       do
       {
-         let shown = Picture(try picture(text), zoom: TextsPanel.ZOOM)
+         let shown = PixelPicture(try picture(text), zoom: TextsPanel.ZOOM)
          return .column(choice, .scroll(Node(.picture(shown)).with(key: Key.PREVIEW)).with(fills: true))
       }
       catch

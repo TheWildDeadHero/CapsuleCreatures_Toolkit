@@ -174,7 +174,7 @@ final class BestiaryHabitatPanel: BestiaryPanel
 
    private static func legend(_ color: Color8, _ text: String) -> [Node]
    {
-      return [Node(.picture(Picture(PixelImage(w: SWATCH, h: SWATCH, fill: color)))), .label(text)]
+      return [Node(.picture(PixelPicture(PixelImage(w: SWATCH, h: SWATCH, fill: color)))), .label(text)]
    }
 
    private func map_view(_ view: Bestiary.HabitatView?) -> Node

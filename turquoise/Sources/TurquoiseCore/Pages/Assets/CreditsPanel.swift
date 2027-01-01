@@ -187,7 +187,7 @@ final class CreditsPanel: AssetPanel
       {
          var screen = ScreenText(project.page, try workspace.printed_font())
          screen.print_credits(page.heading, names)
-         let picture = Picture(screen.image, zoom: CreditsPanel.ZOOM)
+         let picture = PixelPicture(screen.image, zoom: CreditsPanel.ZOOM)
          return .split(is_horizontal: true, fields.with(fills: true),
                        Node.scroll(Node(.picture(picture)).with(key: Key.PREVIEW))
                           .with(width: Double(ScreenText.WIDTH * CreditsPanel.ZOOM)))

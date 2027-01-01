@@ -163,8 +163,10 @@ class Editing:
       @return its result
       """
       module_name, name = call.name.rsplit(".", 1)
-      module = importlib.import_module(f"capsule_studio.core.{call.module
-                                                              or module_name}") if call.runs is None else None
+      module = None
+
+      if call.runs is None:
+         module = importlib.import_module(f"capsule_studio.core.{call.module or module_name}")
       in_ruleset = module_name in RULESET_MODULES or call.ruleset
       doc = project.ruleset if in_ruleset else project.battle
       first = [project] if call.takes_project else [doc]

@@ -102,6 +102,10 @@ final class StudioGamesTests: XCTestCase
 
    func test_sample() throws
    {
+      // Without it the samples would come from an engine beside the toolkit, where there is one.
+      setenv("CAPSULE_ENGINE", game.path("engine"), 1)
+      defer { unsetenv("CAPSULE_ENGINE") }
+
       try write_sample()
       host.answer(new_form(game.path("copy")))
       try studio.front.view().press("Open a sample...")

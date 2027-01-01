@@ -299,12 +299,9 @@ public struct ShapeCanvas
             throw ManifestError("\(place): polygon needs at least \(fewest) points")
          }
 
-         // The compiler names a wrong color before it looks at the points themselves.
-         _ = try color()
-
          return try listed.items.map { point in
             guard let items = point.array?.items, items.count >= 2,
-                  let x = ManifestValues.whole(items[0]), let y = ManifestValues.whole(items[1]) else
+                  let x = items[0].integer, let y = items[1].integer else
             {
                throw ManifestError("\(place): polygon points are [x, y]")
             }

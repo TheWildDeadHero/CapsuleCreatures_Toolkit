@@ -87,7 +87,7 @@ class ZoomedView: Panel
    {
       let image = painted ?? paint()
       painted = image
-      var picture = Picture(image)
+      var picture = PixelPicture(image)
 
       if let marked
       {
@@ -117,7 +117,7 @@ class ZoomedView: Panel
       return drawing.image
    }
 
-   private func follow(_ event: Picture.Event)
+   private func follow(_ event: PixelPicture.Event)
    {
       if case .press(.left, let x, _) = event
       {

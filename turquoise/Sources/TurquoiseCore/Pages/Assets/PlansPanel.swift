@@ -586,7 +586,8 @@ final class PlansPanel: AssetPanel
       let fade = fade_row(plan, rules)
       let shown = current(plan, rules)
       let picture = shown.image.map { image in
-         Node.scroll(Node(.picture(Picture(image, zoom: PlansPanel.ZOOM))).with(key: Key.PREVIEW)).with(fills: true)
+         Node.scroll(Node(.picture(PixelPicture(image, zoom: PlansPanel.ZOOM))).with(key: Key.PREVIEW))
+            .with(fills: true)
       }
 
       return Node.column(

@@ -16,7 +16,7 @@ enum PaletteStrip
          image.fill(CellArea(index * SIDE, 0, SIDE, SIDE), color)
       }
 
-      var picture = Picture(image)
+      var picture = PixelPicture(image)
       picture.frames = picked.map { [CellArea($0 * SIDE, 0, SIDE, SIDE)] } ?? []
       picture.on_event = { event in
          if case .press(_, let x, _) = event, colors.indices.contains(x / SIDE)

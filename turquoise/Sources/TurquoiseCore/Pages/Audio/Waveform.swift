@@ -77,7 +77,7 @@ final class Waveform: Panel
    {
       let image = painted ?? paint()
       painted = image
-      var picture = Picture(image)
+      var picture = PixelPicture(image)
 
       if let playhead
       {

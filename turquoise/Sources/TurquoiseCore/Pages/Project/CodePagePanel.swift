@@ -208,7 +208,7 @@ final class CodePagePanel: ProjectPanel
    private func grid() -> Node
    {
       let (side, cell) = (CodePagePanel.SIDE, CellFont.CELL)
-      var picture = Picture(grid_image(), zoom: CodePagePanel.ZOOM)
+      var picture = PixelPicture(grid_image(), zoom: CodePagePanel.ZOOM)
       picture.line_step = cell
       picture.frames = [CellArea(code % side * cell, code / side * cell, cell, cell)]
       picture.on_event = { [weak self] event in

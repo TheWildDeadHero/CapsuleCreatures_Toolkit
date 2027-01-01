@@ -299,7 +299,7 @@ public final class TilesetPanel: WorldPanel
 
    // -- the sheet ----------------------------------------------------------------------------------------------------
 
-   private func use_sheet(_ event: Picture.Event)
+   private func use_sheet(_ event: PixelPicture.Event)
    {
       guard let sheet_name, let image = sheet_image else
       {
@@ -402,7 +402,7 @@ public final class TilesetPanel: WorldPanel
       return 0..<side ~= x && 0..<side ~= y ? y / Tile.SIZE * TilesetEdits.SIDE + x / Tile.SIZE : nil
    }
 
-   private func use_maker(_ event: Picture.Event)
+   private func use_maker(_ event: PixelPicture.Event)
    {
       switch event
       {
@@ -610,7 +610,7 @@ public final class TilesetPanel: WorldPanel
       let takes_color = shown?.has("image") == true && !is_fixed
       let color = shown?.text("transparent")
       let color_text = shown == nil ? "" : color ?? (takes_color ? "none" : "palette entry 0")
-      var picture = Picture(sheet_image ?? PixelImage(w: Tile.SIZE, h: Tile.SIZE), zoom: TilesetPanel.SHEET_ZOOM)
+      var picture = PixelPicture(sheet_image ?? PixelImage(w: Tile.SIZE, h: Tile.SIZE), zoom: TilesetPanel.SHEET_ZOOM)
       picture.line_step = Tile.SIZE
       picture.strong_line_step = MetatileAtlas.METATILE
       picture.picks_pixel = picks_color
@@ -644,7 +644,7 @@ public final class TilesetPanel: WorldPanel
    {
       var image = PixelImage(w: 1, h: 1)
       image.set(0, color)
-      return Node(.picture(Picture(image, zoom: SWATCH_ZOOM)))
+      return Node(.picture(PixelPicture(image, zoom: SWATCH_ZOOM)))
    }
 
    private func set_picking(_ on: Bool)
@@ -742,13 +742,13 @@ public final class TilesetPanel: WorldPanel
 
    private var preview: Node?
    {
-      return shown_metatile.map { Node(.picture(Picture($0, zoom: TilesetPanel.PREVIEW_ZOOM))) }
+      return shown_metatile.map { Node(.picture(PixelPicture($0, zoom: TilesetPanel.PREVIEW_ZOOM))) }
    }
 
    private var maker: Node
    {
       let side = MetatileAtlas.METATILE
-      var picture = Picture(shown_metatile ?? PixelImage(w: side, h: side), zoom: TilesetPanel.MAKER_ZOOM)
+      var picture = PixelPicture(shown_metatile ?? PixelImage(w: side, h: side), zoom: TilesetPanel.MAKER_ZOOM)
       picture.line_step = Tile.SIZE
       picture.is_checkered = true
       picture.hint = metatile == nil ? "Drop tiles for a new metatile" : ""

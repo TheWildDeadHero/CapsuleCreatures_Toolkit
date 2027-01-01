@@ -41,11 +41,11 @@ final class TilesetPanelTests: XCTestCase
 
    private var data: JsonObject { (try? page.session?.world.tileset("land"))?.data ?? JsonObject() }
 
-   private func sheet_picture() throws -> Picture { try page.view().picture(TilesetPanel.Key.SHEET) }
+   private func sheet_picture() throws -> PixelPicture { try page.view().picture(TilesetPanel.Key.SHEET) }
 
-   private func maker() throws -> Picture { try page.view().picture(TilesetPanel.Key.MAKER) }
+   private func maker() throws -> PixelPicture { try page.view().picture(TilesetPanel.Key.MAKER) }
 
-   private func use(_ picture: () throws -> Picture, _ events: [Picture.Event]) throws
+   private func use(_ picture: () throws -> PixelPicture, _ events: [PixelPicture.Event]) throws
    {
       try events.forEach { try picture().on_event($0) }
    }
