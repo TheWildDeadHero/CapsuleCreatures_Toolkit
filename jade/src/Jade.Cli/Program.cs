@@ -1,4 +1,6 @@
+using System.Text;
 using System.Text.Json;
+using Jade.Cli.Probes;
 using Jade.Core.Compilers;
 using Jade.Core.Documents;
 using Jade.Core.Drawing;
@@ -22,6 +24,7 @@ internal static class Program
       jade render FILE MAP OUT.png         draw a map, border included
       jade edit FILE MAP ACTIONS.json      run the map editor's actions and save
       jade dump FILE                       print every map's compiled data as JSON
+      jade serve                           answer the comparison's requests, one JSON object per line
 
       FILE is a world.json or a game's reference/project.json.
       """;
@@ -55,6 +58,9 @@ internal static class Program
 
          case ["dump", string file]:
             return dump(open(file));
+
+         case ["serve"]:
+            return serve();
 
          default:
             Console.Error.WriteLine(USAGE);
@@ -117,6 +123,16 @@ internal static class Program
       }
 
       world.save_all();
+      return SUCCESS;
+   }
+
+   private static int serve()
+   {
+      // UTF-8 without a mark on every system, whatever the console's own encoding is.
+      UTF8Encoding encoding = new(false);
+      using StreamReader input = new(Console.OpenStandardInput(), encoding);
+      using StreamWriter output = new(Console.OpenStandardOutput(), encoding);
+      ProbeTable.create().serve(input, output);
       return SUCCESS;
    }
 

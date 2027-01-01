@@ -134,11 +134,14 @@ public static class JsonText
    /// Writes a manifest file through a temporary one, so a failed write never leaves half a manifest behind.
    /// Missing folders are created. Lines end with LF on every system, as the repositories store them.
    /// </summary>
-   public static void save(string path, object? value)
+   /// <param name="path">The file.</param>
+   /// <param name="value">What it holds.</param>
+   /// <param name="layout">The layout of a file another tool wrote, or null for the compact one.</param>
+   public static void save(string path, object? value, JsonLayout? layout = null)
    {
       Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
       string temporary = path + ".tmp";
-      File.WriteAllText(temporary, format(value) + "\n", utf8);
+      File.WriteAllText(temporary, (layout?.format(value) ?? format(value)) + "\n", utf8);
       File.Move(temporary, path, true);
    }
 
@@ -255,7 +258,7 @@ public static class JsonText
       }
    }
 
-   private static void write_string(StringBuilder text, string value)
+   internal static void write_string(StringBuilder text, string value)
    {
       text.Append('"');
 

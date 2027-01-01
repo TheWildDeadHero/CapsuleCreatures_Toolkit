@@ -1,5 +1,5 @@
 # Builds and tests ProjectJade, the Windows application in jade/, when it or what it is compared with changes:
-#   core:    unit tests, and the comparison with the Python editor and the engine's compilers (Linux)
+#   core:    unit tests, and the comparisons with the Python editor and the engine's compilers (Linux)
 #   windows: the application, built, started on a sample world and photographed; its files are kept as an artifact
 # Actions are pinned to full commit SHAs; the comment names the release tag.
 name: jade
@@ -23,6 +23,8 @@ env:
    DOTNET_CLI_TELEMETRY_OPTOUT: "1"
    DOTNET_NOLOGO: "1"
    PYTHONDONTWRITEBYTECODE: "1"
+   # Unit tests that need the engine's files look here.
+   CAPSULE_ENGINE: ${{ github.workspace }}/engine
 
 jobs:
    core:
@@ -43,10 +45,15 @@ jobs:
            run: dotnet test toolkit/jade/tests/Jade.Core.Tests
          - name: Command line
            run: dotnet build toolkit/jade/src/Jade.Cli -c Release
-         - name: Comparison with the Python editor
+         # One comparison draws its test pictures with it.
+         - name: Pillow
+           run: python3 -m pip install --break-system-packages pillow
+         - name: Comparisons with the Python editor
            run: |
-              python3 toolkit/jade/tests/parity/compare_with_onyx.py --engine engine --toolkit toolkit \
-                 --jade "dotnet toolkit/jade/src/Jade.Cli/bin/Release/net10.0/jade.dll" --rounds 4
+              python3 toolkit/jade/tests/parity/run_all.py --engine engine --toolkit toolkit \
+                 --jade "dotnet toolkit/jade/src/Jade.Cli/bin/Release/net10.0/jade.dll" --rounds 2
+         - name: No comparison wrote into the engine
+           run: test -z "$(git -C engine status --porcelain)"
 
    windows:
       runs-on: windows-2025
@@ -67,10 +74,14 @@ jobs:
               dotnet-version: "10.0.x"
          - name: Unit tests
            run: dotnet test toolkit/jade/tests/Jade.Core.Tests
+         # Built and started also when a unit test fails, so one run shows everything that is wrong.
          - name: Application
+           id: application
+           if: ${{ !cancelled() }}
            run: dotnet publish toolkit/jade/src/Jade.App -c Release -p:Platform=x64 -o app
          # A window that fails to come up ends the process: that, or a logged error, fails the job.
          - name: Start it on a sample world
+           if: ${{ !cancelled() && steps.application.outcome == 'success' }}
            run: |
               $world = Resolve-Path engine/apps/sandbox_map/reference/project.json
               $app = Start-Process app/ProjectJade.exe -ArgumentList "`"$world`"" -PassThru

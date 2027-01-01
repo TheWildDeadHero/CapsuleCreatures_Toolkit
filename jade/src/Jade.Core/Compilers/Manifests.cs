@@ -4,7 +4,7 @@ using Jade.Core.Json;
 namespace Jade.Core.Compilers;
 
 /// <summary>A manifest rule was broken; the message says where and how.</summary>
-public sealed class ManifestError(string message) : Exception(message);
+public class ManifestError(string message) : Exception(message);
 
 /// <summary>Checks every compiler shares, with the engine compilers' wording.</summary>
 public static class Manifests

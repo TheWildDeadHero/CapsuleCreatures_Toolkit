@@ -3,7 +3,7 @@ using Jade.Core.Json;
 namespace Jade.Core.Documents;
 
 /// <summary>An edit was refused (an unknown name, a file that exists already, ...).</summary>
-public sealed class DocumentError(string message) : Exception(message);
+public class DocumentError(string message) : Exception(message);
 
 /// <summary>One entry of a document's undo or redo history.</summary>
 /// <param name="label">What the step is called.</param>
@@ -24,6 +24,15 @@ public sealed class EditGroup
    /// <summary>Steps made in the group, oldest first.</summary>
    private readonly List<(Document document, EditStep step)> made = [];
 
+   /// <summary>What to do after the group is undone or redone.</summary>
+   private readonly List<Action> undone = [];
+
+   private readonly List<Action> redone = [];
+
+   /// <summary>What to do once if the steps made so far are reverted, with the number of steps when it was
+   /// noted.</summary>
+   private readonly List<(int mark, Action action)> rolled_back = [];
+
    /// <summary>Each member's unsaved state before its first step in the group.</summary>
    private readonly Dictionary<Document, bool> was_dirty = [];
 
@@ -39,7 +48,16 @@ public sealed class EditGroup
    internal List<Document> members { get; } = [];
 
    /// <summary>The group edits join now, or null outside <see cref="run"/>.</summary>
-   internal static EditGroup? current => open_group;
+   public static EditGroup? current => open_group;
+
+   /// <summary>Calls an action each time the group is undone, after its documents changed.</summary>
+   public void on_undo(Action action) => undone.Add(action);
+
+   /// <summary>Calls an action each time the group is redone, after its documents changed.</summary>
+   public void on_redo(Action action) => redone.Add(action);
+
+   /// <summary>Calls an action once if the steps made so far are reverted because the group's changes failed.</summary>
+   public void on_rollback(Action action) => rolled_back.Add((made.Count, action));
 
    /// <summary>
    /// Runs changes as one undo step. A group inside another one joins it. When the changes throw, the steps they made
@@ -116,12 +134,22 @@ public sealed class EditGroup
          }
       }
 
+      if (changed.Count == 0)
+      {
+         return false;
+      }
+
+      foreach (Action action in (forward ? redone : undone).ToList())
+      {
+         action();
+      }
+
       foreach (Document member in changed)
       {
          member.mark_changed();
       }
 
-      return changed.Count > 0;
+      return true;
    }
 
    /// <summary>Settles the history of every member once the outermost group ends without an error.</summary>
@@ -152,6 +180,15 @@ public sealed class EditGroup
       }
 
       members.RemoveAll(member => made.All(m => m.document != member));
+
+      // Actions noted after the mark belong to the reverted part; the newest one runs first.
+      List<Action> hooks = rolled_back.Where(h => h.mark > mark).Select(h => h.action).Reverse().ToList();
+      rolled_back.RemoveAll(h => h.mark > mark);
+
+      foreach (Action hook in hooks)
+      {
+         hook();
+      }
 
       foreach (Document document in reverted)
       {
