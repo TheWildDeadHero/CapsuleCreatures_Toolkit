@@ -6,8 +6,11 @@
 #include <numeric>
 
 #include <GroupLayout.h>
+#include <Looper.h>
 #include <ScrollBar.h>
 #include <SpaceLayoutItem.h>
+
+#include "tasks.h"
 
 namespace jasper::app
 {
@@ -517,7 +520,23 @@ void LiveWidget::show_node(const Node& node)
       }
 
       part_ = live.part;
-      part_->show = [this](const Node& content) { show_content(content); };
+      part_->show = [this, part = std::weak_ptr(part_)](const Node& content)
+      {
+         // The page may run in another window's thread. By the time the task runs, this control may be gone.
+         if (Looper() != nullptr && Looper()->Thread() != find_thread(nullptr))
+         {
+            send_task(BMessenger(nullptr, Looper()), [part, content](const BMessage&)
+            {
+               if (std::shared_ptr<LivePart> shown = part.lock(); shown != nullptr && shown->show)
+               {
+                  shown->show(content);
+               }
+            });
+            return;
+         }
+
+         show_content(content);
+      };
    }
 
    place_ = node;
