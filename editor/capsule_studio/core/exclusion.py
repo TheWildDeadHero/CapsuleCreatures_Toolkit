@@ -6,7 +6,8 @@ A build folder holds, for each game it built (the project's "name"):
 - `usage/GAME.json`: the usage report (which engine modules and script ops the game's data uses);
 - `usage/GAME.exclude.json`: what the build says the game can exclude (capsule.exclude/1: the excludable modules no
   record names and no object of the game's code calls, the script ops its scripts do not emit, and (engine D-52)
-  the excludable effect VM items its battle logic does not use: ops, reads and hooks, effect_rows());
+  the excludable effect VM items its battle logic does not use: ops, reads and hooks, effect_rows(); engine D-53:
+  every op, read and hook of the effect VM is excludable, filter_effect_rows() narrows the list);
 - `usage/GAME.exclude-check.txt`: the last check of the game's own manifest (errors, warnings, notes);
 - for a GBA build, `capsule_GAME.nm`: the program's symbol listing, from which the engine's tools/usage.py tells the
   bytes each module links.
@@ -40,10 +41,15 @@ DEFAULT_MANIFEST = "reference/exclude.json"
 STUDIO_REASON = "chosen in the studio"
 ## The manifest's item lists.
 MODULES, SCRIPT_OPS = "modules", "script_ops"
+## The effect list whose items can be core ops (engine D-53).
+EFFECT_CORE_LIST = "effect_ops"
 ## The usage category of the scripts' opcodes.
 SCRIPT_OP_CATEGORY = "script.op"
 ## What an effect list's items are called (the engine's usage_exclude.EFFECT_WORDS; the lists are its EFFECT_LISTS).
 EFFECT_LIST_TITLES = {"effect_ops": "op", "effect_refs": "read", "effect_hooks": "hook"}
+## The states filter_effect_rows() can keep: the used items, the unused ones, the excluded ones, the ones the build
+## offers to exclude that are not excluded yet.
+EFFECT_STATES = ("used", "unused", "excluded", "suggested")
 ## The findings' line prefixes (tools/usage_exclude.py findings_text()).
 ERROR_PREFIX, WARNING_PREFIX, NOTE_PREFIX = "error: ", "warning: ", "note: "
 ## The manifest's JSON indent (tools/usage_exclude.py).
@@ -116,6 +122,25 @@ class EffectRow:
    suggested: bool
    ## Whether the game's manifest excludes it.
    excluded: bool
+   ## Engine D-53: an op nearly every effect program needs (usage_exclude.CORE_EFFECT_OPS): only a game without
+   ## effect logic leaves it out.
+   core: bool = False
+
+
+def effect_kind(row: EffectRow) -> str:
+   """!What an effect item is (op, read, hook; engine D-53).
+   @param row  the item
+   @return its kind's title
+   """
+   return EFFECT_LIST_TITLES.get(row.key, row.key)
+
+
+def effect_state(row: EffectRow) -> str:
+   """!An effect item in one word: excluded, used, suggested (the build offers it) or unused (engine D-53).
+   @param row  the item
+   @return one of EFFECT_STATES
+   """
+   return "excluded" if row.excluded else "used" if row.uses else "suggested" if row.suggested else "unused"
 
 
 @dataclass
@@ -238,6 +263,14 @@ def effect_lists() -> dict[str, tuple[str, tuple[str, ...]]]:
    return dict(getattr(usage_exclude, "EFFECT_LISTS", {}))
 
 
+def core_effect_ops() -> tuple[str, ...]:
+   """!The ops nearly every effect program needs (engine D-53).
+   @return them (() for an engine before D-53)
+   """
+   _usage, usage_exclude = tools()
+   return tuple(getattr(usage_exclude, "CORE_EFFECT_OPS", ()))
+
+
 def effect_rows(usage: BuildUsage, manifest: dict[str, Any] | None) -> list[EffectRow]:
    """!The effect items table: each list's excludable items, in the engine's order.
    @param usage     read_build()'s result
@@ -245,13 +278,47 @@ def effect_rows(usage: BuildUsage, manifest: dict[str, Any] | None) -> list[Effe
    @return the rows
    """
    used = usage.report.get("used", {})
+   core = set(core_effect_ops())
    rows = []
    for key, (category, excludable) in effect_lists().items():
       counts = used.get(category, {})
       suggested = set(names(usage.suggestion, key))
       excluded = set(names(manifest, key))
-      rows += [EffectRow(key, n, int(counts.get(n, 0)), n in suggested, n in excluded) for n in excludable]
+      rows += [EffectRow(key, n, int(counts.get(n, 0)), n in suggested, n in excluded,
+                         key == EFFECT_CORE_LIST and n in core) for n in excludable]
    return rows
+
+
+def filter_effect_rows(rows: list[EffectRow], text: str = "", kind: str = "", state: str = "") -> list[EffectRow]:
+   """!The effect items that match a filter (engine D-53: a game may have some 200; the panel's and the command's
+   filter).
+   @param rows   effect_rows()
+   @param text   a part of the name (any case), or "": any
+   @param kind   op, read or hook (EFFECT_LIST_TITLES), or "": any
+   @param state  one of EFFECT_STATES, or "": any (unused: neither used nor excluded)
+   @return the rows that match, in order
+   @throws ExclusionError for a kind or a state that is none of them
+   """
+   if kind and kind not in EFFECT_LIST_TITLES.values():
+      raise ExclusionError(f"unknown effect item kind {kind!r} (one of {', '.join(EFFECT_LIST_TITLES.values())})")
+   if state and state not in EFFECT_STATES:
+      raise ExclusionError(f"unknown effect item state {state!r} (one of {', '.join(EFFECT_STATES)})")
+   needle = text.strip().lower()
+
+   def keeps(row: EffectRow) -> bool:
+      """!Whether a row matches.
+      @param row  the row
+      @return True when it does
+      """
+      if needle and needle not in row.name.lower():
+         return False
+      if kind and effect_kind(row) != kind:
+         return False
+      if state == "unused":
+         return not row.uses and not row.excluded
+      return not state or effect_state(row) == state
+
+   return [row for row in rows if keeps(row)]
 
 
 def module_rows(usage: BuildUsage, manifest: dict[str, Any] | None) -> list[ModuleRow]:
@@ -359,12 +426,18 @@ def save(doc: Document, manifest: dict[str, Any]) -> tuple[Path, bool]:
    return path, added
 
 
-def summary(usage: BuildUsage, manifest: dict[str, Any] | None) -> str:
+def summary(usage: BuildUsage, manifest: dict[str, Any] | None, text: str = "", kind: str = "",
+            state: str = "") -> str:
    """!The build usage as text (the command line).
    @param usage     read_build()'s result
    @param manifest  the game's manifest, or None
+   @param text      the effect items listed: a part of their name (filter_effect_rows())
+   @param kind      ... their kind
+   @param state     ... their state
    @return the lines
+   @throws ExclusionError for an unknown kind or state
    """
+   effect_filter = (text, kind, state)   # the module lines below reuse the name state
    rows = module_rows(usage, manifest)
    ops = op_rows(usage, manifest)
    lines = [f"Build usage of {usage.game}"]
@@ -382,11 +455,20 @@ def summary(usage: BuildUsage, manifest: dict[str, Any] | None) -> str:
                 f"{sum(o.emitted > 0 for o in ops)} used by the scripts")
    effect = effect_rows(usage, manifest)
    if effect:
+      # engine D-53: a count per kind, then the items the filter keeps (every one without a filter)
       lines.append("Effect items (excludable):")
-      for r in effect:
-         state = "excluded" if r.excluded else "can be excluded" if r.suggested else \
+      for title in dict.fromkeys(effect_kind(r) for r in effect):
+         of_kind = [r for r in effect if effect_kind(r) == title]
+         lines.append(f"   {len(of_kind)} {title}s: {sum(r.uses > 0 for r in of_kind)} used, "
+                      f"{sum(r.excluded for r in of_kind)} excluded, "
+                      f"{sum(r.suggested and not r.excluded for r in of_kind)} more can be")
+      shown = filter_effect_rows(effect, *effect_filter)
+      if len(shown) < len(effect):
+         lines.append(f"   ({len(shown)} of {len(effect)} shown)")
+      for r in shown:
+         item_state = "excluded" if r.excluded else "can be excluded" if r.suggested else \
             f"used {r.uses} time(s)" if r.uses else "kept"
-         lines.append(f"   {EFFECT_LIST_TITLES.get(r.key, r.key)} {r.name}: {state}")
+         lines.append(f"   {effect_kind(r)} {r.name}: {item_state}" + (" (core)" if r.core else ""))
    if usage.findings:
       lines.append("The last build's check:")
       lines += [f"   {level}: {text}" for level, text in usage.findings]

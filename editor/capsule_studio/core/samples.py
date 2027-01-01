@@ -21,13 +21,17 @@ step):
   4. the project manifest gets the build-safe name rules of New game (core.starter_scene: "name" is build_name(),
      the ROM header's title rom_title() and its code the generic ROM_CODE) and editor.sample {id, version};
   5. outside_paths() must find nothing: no path of the copy leads out of its folder, and its "libraries" are only
-     the engine libraries capsule_game() links for any game (GAME_LIBRARIES).
+     the engine libraries capsule_game() links for any game (GAME_LIBRARIES);
+  6. (engine D-53) the copy's exclusion manifest (the project's "exclude") keeps its modules and script ops but not
+     the sample's effect item lists: a sample's logic uses few of the effect VM's items and a game grows its own, which
+     an excluded item would refuse at the next build (its suggestion offers the unused ones again).
 
 A copy never goes into the engine or the Studio's own files (protected_folders()). Nothing here depends on a user
 interface: the command line (cli/sample_cmds.py) and the Studio's Open a sample... (ui/sample_dialog.py) call it.
 """
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import sys
@@ -36,7 +40,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from . import engine, manifest_io, paths, starter_scene, templates
+from . import engine, exclusion, manifest_io, paths, starter_scene, templates
 from .document import DocumentError
 
 ## A parsed JSON value.
@@ -388,6 +392,30 @@ def _rename(project: Path, sample: Sample, shown: str) -> None:
    manifest_io.save(project, data, layout)
 
 
+def _open_effect_items(game: Path, project: Path) -> None:
+   """!Step 6: the copy's exclusion manifest without effect item lists (engine D-53; the module docstring).
+   @param game     the copy's folder
+   @param project  its reference/project.json
+   @return None
+   @throws DocumentError when the manifest the project names does not read
+   """
+   named = manifest_io.load(project).get(exclusion.EXCLUDE_KEY)
+   path = game / named if isinstance(named, str) else None
+   if path is None or not path.is_file():
+      return
+   try:
+      data = json.loads(path.read_text(encoding="utf-8"))
+   except (OSError, json.JSONDecodeError) as e:
+      raise DocumentError(f"{path}: {e}") from None
+   lists = [key for key in exclusion.EFFECT_LIST_TITLES if data.get(key)]
+   if not lists:
+      return
+   for key in lists:
+      data[key] = []
+   path.write_text(json.dumps(data, indent=exclusion.JSON_INDENT, ensure_ascii=False) + "\n", encoding="utf-8",
+                   newline="\n")
+
+
 def copy(sample: Sample, folder: str | Path, name: str | None = None) -> Path:
    """!Copies a sample into a new folder as a game of its own (the module docstring's steps 1-5).
    @param sample  Sample
@@ -413,6 +441,7 @@ def copy(sample: Sample, folder: str | Path, name: str | None = None) -> Path:
          _rewrite(game, dst, moved, sample.folder)
    project = game / REFERENCE_DIR / PROJECT_FILE
    _rename(project, sample, name or game.name)
+   _open_effect_items(game, project)
    problems = outside_paths(game)
    if problems:
       raise DocumentError(f"the copy of {sample.id} in {game} still leads out of its folder: {'; '.join(problems)}")
