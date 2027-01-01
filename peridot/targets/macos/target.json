@@ -1,0 +1,12 @@
+{
+   "schema": "capsule.target/1",
+   "id": "macos",
+   "name": "macOS",
+   "version": "2027.01.01.2000",
+   "api": 1,
+   "kind": "game",
+   "extends": "desktop-sdl2",
+   "docs": "README.md",
+   "hosts": ["macos"],
+   "default_for_new_games": true
+}

@@ -76,15 +76,19 @@ EMULATOR = Group({
    "firmware": ListOf(FIRMWARE),
    "license": Text(),
    "source": ADDRESS,
-}, ("id", "name", "homepage"))
+}, ("id", "name"))
 
 ## One part of a toolchain: a program on PATH or a file, either under any of several names.
-REQUIREMENT = Group({"name": Text(), "programs": ListOf(Text()), "files": ListOf(Text()), "hint": Text(),
-                     "hosts": ListOf(HOST)}, ("name",))
+REQUIREMENT = Group({"name": Text(), "env": VARIABLE, "programs": ListOf(Text()),
+                     "min_version": Text(r"\d+\.\d+", "a version, MAJOR.MINOR"), "files": ListOf(Text()),
+                     "hint": Text(), "hosts": ListOf(HOST)}, ("name",))
 
-## A folder the toolchain is in: a variable, else each system's usual places.
-FOLDER = Group({"env": VARIABLE, "default": MapOf(Text(choices=(ANY_HOST,) + HOSTS, wanted="a system"),
-                                                  ListOf(Text()))}, ("default",))
+## Where a part of the toolchain is, a folder or a file: a variable, else each system's usual places.
+LOCATION = Group({"env": VARIABLE, "default": MapOf(Text(choices=(ANY_HOST,) + HOSTS, wanted="a system"),
+                                                    ListOf(Text()))}, ("default",))
+
+## Folders for the build's PATH; `unless` names a program that makes them unnecessary when PATH has it already.
+PATH_FOLDERS = Group({"folders": ListOf(Text()), "unless": Text()}, ("folders",))
 
 ## The whole target.json.
 TARGET = Group({
@@ -103,8 +107,8 @@ TARGET = Group({
    "toolchain": Group({
       "cmake": PackagePath(),
       "hooks": PackagePath(),
-      "folders": MapOf(Text(r"[a-z][a-z0-9_]*", "a lower-case name"), FOLDER),
-      "path": MapOf(HOST, ListOf(Text())),
+      "locations": MapOf(Text(r"[a-z][a-z0-9_]*", "a lower-case name"), LOCATION),
+      "path": MapOf(HOST, PATH_FOLDERS),
       "definitions": MapOf(Text(r"[A-Z][A-Z0-9_]*", "a CMake variable's name"), Text()),
       "requires": ListOf(REQUIREMENT),
       "setup": MapOf(HOST, PackagePath()),

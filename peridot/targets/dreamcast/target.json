@@ -1,0 +1,80 @@
+{
+   "schema": "capsule.target/1",
+   "id": "dreamcast",
+   "name": "Dreamcast",
+   "version": "2027.01.01.2000",
+   "api": 1,
+   "kind": "game",
+   "default_for_new_games": true,
+   "docs": "README.md",
+   "platform": "dreamcast",
+   "hosts": ["linux", "macos", "haiku"],
+   "presets": {"debug": "dc-debug", "release": "dc-release"},
+   "toolchain": {
+      "locations": {
+         "kos_environ": {
+            "env": "KOS_ENVIRON",
+            "default": {"any": ["/opt/toolchains/dc/kos/environ.sh"]}
+         }
+      },
+      "requires": [
+         {"name": "CMake", "programs": ["cmake"], "min_version": "3.24"},
+         {
+            "name": "KallistiOS",
+            "files": ["{kos_environ}"],
+            "hint": "set KOS_ENVIRON to its environ.sh"
+         }
+      ]
+   },
+   "outputs": [{"kind": "disc", "suffix": ".cdi", "run": true}, {"kind": "program", "suffix": ".elf", "run": true}],
+   "run": {
+      "kind": "emulator",
+      "env": "CAPSULE_DC_EMULATOR",
+      "emulators": [
+         {
+            "id": "flycast",
+            "name": "Flycast",
+            "homepage": "https://github.com/flyinghead/flycast",
+            "programs": ["flycast"],
+            "flatpak": "org.flycast.Flycast",
+            "license": "GPL-2.0",
+            "source": "https://github.com/flyinghead/flycast"
+         },
+         {
+            "id": "redream",
+            "name": "Redream",
+            "homepage": "https://redream.io",
+            "programs": ["redream"]
+         },
+         {"id": "lxdream", "name": "lxdream", "programs": ["lxdream"]}
+      ]
+   },
+   "limits": {
+      "max_stats": 32,
+      "max_record_bytes": 256,
+      "max_party_size": 8,
+      "max_battler_resources": 8,
+      "max_move_resources": 4,
+      "max_passive_slots": 8,
+      "max_pockets": 16,
+      "max_bag_slots": 1024,
+      "max_save_bytes": 262144,
+      "max_boxes": 32,
+      "max_box_slots": 2048,
+      "max_storage_bytes": 131072,
+      "max_combine_inputs": 8,
+      "max_nursery_slots": 8,
+      "max_nurseries": 8,
+      "max_call_lists": 8,
+      "max_call_methods": 32,
+      "max_contacts": 512,
+      "buttons": ["a", "b", "x", "y", "l", "r", "start", "dpad"]
+   },
+   "licenses": [
+      {
+         "name": "KallistiOS",
+         "license": "KOS License (BSD-style)",
+         "notice": "Credit KallistiOS in the game's documentation."
+      }
+   ]
+}

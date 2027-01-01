@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """!Tests of target packages (peridot/): the format, `extends`, a game's combined limits, and finding a toolchain and
-an emulator. A trial GBA package has to find what core.game_build finds today, which shows that the format can hold
-the targets built into the editor."""
+an emulator. The built-in packages are compared with the targets built into the editor (core.game_build) and with the
+engine's limits and presets."""
 from __future__ import annotations
 
 import contextlib
@@ -30,34 +30,15 @@ from target_packages import hosts, library, limits, manifest  # noqa: E402
 EXE = ".exe" if os.name == "nt" else ""
 ## What every test package says.
 COMMON = {"schema": manifest.SCHEMA, "version": "2027.01.01.0000", "api": manifest.API}
-## The GBA as a package: its toolchain, its emulators and their order as in core.game_build.
-GBA = {
-   **COMMON, "id": "gba", "name": "Game Boy Advance", "kind": "game", "platform": "gba",
-   "hosts": ["linux", "macos", "windows"], "presets": {"debug": "gba-debug", "release": "gba-release"},
-   "toolchain": {
-      "folders": {
-         "devkitpro": {"env": "DEVKITPRO", "default": {"any": ["/opt/devkitpro"], "windows": ["C:/devkitPro"]}},
-         "devkitarm": {"env": "DEVKITARM", "default": {"any": ["{devkitpro}/devkitARM"]}},
-         "libgba": {"env": "LIBGBA", "default": {"any": ["{devkitpro}/libgba"]}}},
-      "requires": [
-         {"name": "devkitARM", "files": ["{devkitarm}/bin/arm-none-eabi-g++"], "hint": "set DEVKITPRO"},
-         {"name": "libgba", "files": ["{libgba}/lib/libgba.a"], "hint": "set LIBGBA"},
-         {"name": "gbafix", "files": ["{devkitpro}/tools/bin/gbafix"]}]},
-   "outputs": [{"kind": "rom", "suffix": ".gba", "run": True}],
-   "run": {"kind": "emulator", "env": "CAPSULE_GBA_EMULATOR", "emulators": [
-      {"id": "mgba", "name": "mGBA", "homepage": "https://mgba.io", "programs": ["mgba-qt", "mgba", "mGBA"],
-       "flatpak": "io.mgba.mGBA",
-       "places": {"any": ["/Applications/mGBA.app/Contents/MacOS/mGBA", "C:/Program Files/mGBA/mGBA.exe",
-                          "C:/Program Files (x86)/mGBA/mGBA.exe", "{workspace}/mgba/build/qt/mgba-qt",
-                          "{workspace}/mgba/build/mgba-qt"]}},
-      {"id": "nocashgba", "name": "No$GBA", "homepage": "https://problemkaputt.de/gba.htm",
-       "env": "CAPSULE_NOCASH_GBA", "programs": ["NO$GBA.EXE"], "windows_program": True,
-       "places": {"any": ["{workspace}/no$gba/NO$GBA.EXE", "{home}/.wine/drive_c/no$gba/NO$GBA.EXE"]}}]},
-   "limits": {"max_party_size": 6, "link_port": True}}
+## The built-in GBA package's manifest, without its README, for tests that change it.
+GBA = {k: v for k, v in json.loads((library.BUILT_IN / "gba" / manifest.MANIFEST_NAME).read_text(
+   encoding="utf-8")).items() if k != "docs"}
 ## A base, and a target for this computer that extends it.
 DESKTOP = {**COMMON, "id": "desktop-sdl2", "name": "Desktop", "kind": "base", "platform": "desktop",
            "presets": {"debug": "desktop-debug", "release": "desktop-release"}, "run": {"kind": "native"},
            "input": "input.json", "limits": {"max_party_size": 8, "max_stats": 32, "canvas_min": [320, 200]}}
+## What the GBA package misses on a computer with nothing installed.
+TOOLS_OF_GBA = ["CMake 3.24 or newer", "devkitARM (set DEVKITPRO)", "libgba (set LIBGBA)", "gbafix (set DEVKITPRO)"]
 ## The target that extends it.
 LINUX = {**COMMON, "id": "linux", "name": "Linux", "kind": "game", "extends": "desktop-sdl2", "hosts": ["linux"],
          "outputs": [{"kind": "program", "suffix": "", "run": True}], "limits": {"max_stats": 24}}
@@ -124,6 +105,52 @@ class TargetPackageTests(unittest.TestCase):
          library.Library(self.targets)
       self.assertIn(message, str(caught.exception))
 
+   # ---- the built-in packages, against the editor and the engine --------------------------------------------------
+
+   def test_same_targets_as_the_editor(self) -> None:
+      """!On each system the packages offer the editor's targets, with the same presets and result files."""
+      known = library.Library()
+      for system, host in (("linux", "linux"), ("darwin", "macos"), ("win32", "windows")):
+         with mock.patch.object(sys, "platform", system):
+            today = {host if t.target_id == "desktop" else t.target_id: t for t in game_build.targets()}
+         self.assertEqual({p.target_id for p in known.games(host)}, set(today))
+         for target_id, target in today.items():
+            with self.subTest(system=system, target=target_id):
+               data = known.game(target_id).data
+               self.assertEqual(data["presets"], {"debug": target.debug_preset, "release": target.release_preset})
+               suffixes = [target.output_suffix] + ([target.fallback_suffix] if target.fallback_suffix else [])
+               self.assertEqual([o["suffix"] for o in data["outputs"] if o.get("run")], suffixes)
+               self.assertEqual(data["run"]["kind"] == manifest.RUN_NATIVE, target.run_kind == game_build.RUN_NATIVE)
+
+   def test_same_limits_and_presets_as_the_engine(self) -> None:
+      """!Every package has its platform's limits in the engine, and presets that the engine has."""
+      settings = engine.tool("build_settings")
+      presets = json.loads((engine.root() / "CMakePresets.json").read_text(encoding="utf-8"))["configurePresets"]
+      names = {p["name"] for p in presets}
+      for package in library.Library().games():
+         with self.subTest(package=package.target_id):
+            limits_of_engine = settings.platform_limits(package.data["platform"])
+            self.assertEqual({k: package.limits.get(k) for k in limits_of_engine}, limits_of_engine)
+            self.assertLessEqual(set(package.data["presets"].values()), names)
+
+   def test_new_games(self) -> None:
+      """!A new game starts with the five targets of D-1 section 7."""
+      found = {p.target_id for p in library.Library().games() if p.data.get("default_for_new_games")}
+      self.assertEqual(found, {"gba", "dreamcast", "linux", "macos", "windows"})
+
+   def test_dreamcast(self) -> None:
+      """!KallistiOS is found by its environment script, and the emulators in the editor's order."""
+      package = library.Library().game("dreamcast")
+      script = self.program(self.root / "environ.sh")
+      here = {"PATH": str(self.root), "KOS_ENVIRON": str(script)}
+      self.assertNotIn("KallistiOS", " ".join(hosts.Host("linux", here).missing_tools(package)))
+      for program in reversed(game_build.DC_PROGRAMS):
+         self.program(self.root / f"{program}{EXE}")
+         with self.subTest(program=program), mock.patch.dict(os.environ, {"PATH": str(self.root)}), \
+                 mock.patch.object(game_build, "FLATPAK_APP_FOLDERS", ()):
+            os.environ.pop("CAPSULE_DC_EMULATOR", None)
+            self.assertEqual(hosts.Host().emulators(package)[0].command, game_build.dreamcast_emulator())
+
    # ---- the format ---------------------------------------------------------------------------------------------
 
    def test_shipped_files(self) -> None:
@@ -153,7 +180,7 @@ class TargetPackageTests(unittest.TestCase):
    def test_bundled_emulators_keep_their_licence(self) -> None:
       """!A bundled emulator needs its licence and source, and a download its checksum."""
       data = copy.deepcopy(GBA)
-      data["run"]["emulators"][0]["bundled"] = {"linux-x86_64": {"program": "mgba", "url": "https://mgba.io/x"}}
+      data["run"]["emulators"][1]["bundled"] = {"linux-x86_64": {"program": "nocash", "url": "https://example.org/x"}}
       for part in (".license: is missing", ".source: is missing", ".sha256: is missing"):
          self.refused(data, part)
 
@@ -223,16 +250,35 @@ class TargetPackageTests(unittest.TestCase):
       """!Missing parts are named with their hint; a variable's folder is used, and folders build on each other."""
       package = self.gba()
       kit = self.root / "kit"
-      host = hosts.Host("linux", {"DEVKITPRO": str(kit)})
+      host = hosts.Host("linux", {"DEVKITPRO": str(kit), "PATH": str(self.root)})
       kit.mkdir()
-      self.assertEqual(host.missing_tools(package), ["devkitARM (set DEVKITPRO)", "libgba (set LIBGBA)", "gbafix"])
+      self.assertEqual(host.definitions(package), {"DEVKITPRO": kit.as_posix()})
+      self.assertEqual(host.missing_tools(package), TOOLS_OF_GBA)
       for part in ("devkitARM/bin/arm-none-eabi-g++", "libgba/lib/libgba.a", "tools/bin/gbafix"):
          self.program(kit / part)
-      self.assertEqual(host.missing_tools(package), [])
+      self.assertEqual(host.missing_tools(package), TOOLS_OF_GBA[:1])
+      self.program(self.root / f"cmake{EXE}")
+      for version, missing in (((3, 24), []), ((3, 9), TOOLS_OF_GBA[:1]), ((), TOOLS_OF_GBA[:1])):
+         with self.subTest(version=version), mock.patch.object(hosts, "_version", return_value=version):
+            self.assertEqual(host.missing_tools(package), missing)
+
+   def test_program_version(self) -> None:
+      """!A program's version comes from its own answer."""
+      self.assertEqual(hosts._version(sys.executable), sys.version_info[:2])
+
+   def test_windows_path(self) -> None:
+      """!MSYS2's folders join PATH unless gcc is on it already."""
+      package = library.Library().game("windows")
+      tools = self.root / "msys" / "ucrt64" / "bin"
+      tools.mkdir(parents=True)
+      environment = {"MSYS2_ROOT": str(self.root / "msys"), "PATH": str(self.root)}
+      self.assertEqual(hosts.Host("windows", environment).build_path(package), f"{tools}{os.pathsep}{self.root}")
+      self.program(self.root / f"gcc{EXE}")
+      self.assertEqual(hosts.Host("windows", environment).build_path(package), str(self.root))
 
    def test_emulator_search_matches_the_editor(self) -> None:
-      """!The trial GBA package finds the same emulator as core.game_build, for each place it can be in."""
-      package = self.gba()
+      """!The GBA package finds the same emulator as core.game_build, for each place it can be in."""
+      package = library.Library().game("gba")
       workspace = self.root / "workspace"
       bin_folder = self.root / "bin"
       self.program(bin_folder / f"wine{EXE}")

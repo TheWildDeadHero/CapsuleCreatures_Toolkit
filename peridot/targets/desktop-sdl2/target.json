@@ -1,0 +1,46 @@
+{
+   "schema": "capsule.target/1",
+   "id": "desktop-sdl2",
+   "name": "Desktop (SDL2)",
+   "version": "2027.01.01.2000",
+   "api": 1,
+   "kind": "base",
+   "docs": "README.md",
+   "platform": "desktop",
+   "presets": {"debug": "desktop-debug", "release": "desktop-release"},
+   "toolchain": {
+      "requires": [
+         {"name": "CMake", "programs": ["cmake"], "min_version": "3.24"},
+         {
+            "name": "a C++20 compiler",
+            "env": "CXX",
+            "programs": ["c++", "g++", "clang++", "cl"],
+            "hint": "on PATH, or named by CXX"
+         }
+      ]
+   },
+   "outputs": [{"kind": "program", "suffix": "", "run": true}],
+   "run": {"kind": "native"},
+   "limits": {
+      "max_stats": 32,
+      "max_record_bytes": 256,
+      "max_party_size": 8,
+      "max_battler_resources": 8,
+      "max_move_resources": 4,
+      "max_passive_slots": 8,
+      "max_pockets": 16,
+      "max_bag_slots": 1024,
+      "max_save_bytes": 262144,
+      "max_boxes": 32,
+      "max_box_slots": 2048,
+      "max_storage_bytes": 131072,
+      "max_combine_inputs": 8,
+      "max_nursery_slots": 8,
+      "max_nurseries": 8,
+      "max_call_lists": 8,
+      "max_call_methods": 32,
+      "max_contacts": 512,
+      "buttons": ["a", "b", "x", "y", "l", "r", "start", "select", "dpad"]
+   },
+   "licenses": [{"name": "SDL2", "license": "Zlib", "url": "https://www.libsdl.org"}]
+}
