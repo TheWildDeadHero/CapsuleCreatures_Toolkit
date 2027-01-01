@@ -5,7 +5,7 @@ import Foundation
 struct PluginChecks
 {
    /// The plugin interfaces of this editor, and the first one with connectors.
-   private static let APIS = 1...3
+   private static let APIS = 1...4
    private static let CONNECTOR_API = 3
 
    private static let WHEEL = "-py3-none-any.whl"

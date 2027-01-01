@@ -16,7 +16,7 @@ final class LocationsPanel: WorldPanel
       static let REMOVE_SEQUENCE = "remove sequence"
    }
 
-   private static let LEFT_WIDTH = 500.0
+   private static let LEFT_WIDTH = 540.0
    private static let LIST_HEIGHT = 150.0
    private static let SEQUENCES_HEIGHT = 100.0
    private static let NONE = ""

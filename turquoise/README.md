@@ -30,8 +30,8 @@ work on a Mac yet.
 
 What differs from the Python editor:
 
-- A plugin's own panel is a Qt window, so it opens in the Python editor. Map tools, map overlays and bestiary tabs of
-  plugins are there only, too.
+- A plugin's own panel opens in the Python editor: most are Qt windows, and the native panels of plugin API 4 aren't
+  drawn here yet. Map tools, map overlays and bestiary tabs of plugins are there only, too.
 - "Record performance" in the Help menu is left out: it measures the Python program.
 - `turquoise` has the commands of `jade`, not every command of `capsule-studio`.
 - A whole number written as `true` is refused. Python reads it as 1.

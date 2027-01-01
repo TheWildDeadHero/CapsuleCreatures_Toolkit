@@ -50,6 +50,9 @@ struct DataTableHost: NSViewRepresentable
       private static let CHOICE_SPACE: CGFloat = 40
       private static let BOX_SPACE: CGFloat = 30
 
+      /// How much wider than its space a table can be by its margins and a scroll bar.
+      private static let MOST_EXCESS: CGFloat = 32
+
       /// The cells of a column that are measured: those with the most letters.
       private static let MEASURED = 4
 
@@ -182,13 +185,17 @@ struct DataTableHost: NSViewRepresentable
       func fit_columns()
       {
          guard let view, let scroller = view.enclosingScrollView, fits_columns,
-               let last = view.tableColumns.indices.last, columns.count == view.tableColumns.count, scroller.contentSize.width > 0 else
+               let last = view.tableColumns.indices.last, columns.count == view.tableColumns.count,
+               scroller.contentSize.width > 0 else
          {
             return
          }
 
          let was_filling = is_filling
          is_filling = true
+
+         // The places of the columns are those of the last time until the table sets itself out again.
+         view.tile()
 
          // What the table adds to its columns: the gaps between them and its own margins.
          let added = view.rect(ofColumn: last).maxX + view.rect(ofColumn: 0).minX -
@@ -209,7 +216,24 @@ struct DataTableHost: NSViewRepresentable
             column.width = CGFloat(width)
          }
 
+         view.tile()
+         take_back_excess(view, of: free > 0 ? last : widths.indices.max { widths[$0] < widths[$1] } ?? last,
+                          in: scroller)
          is_filling = was_filling
+      }
+
+      /// Makes a column narrower when the table came out a few points wider than its space: the scroll bar it would
+      /// bring shows nothing. A table that is much too wide needs its scroll bar.
+      private func take_back_excess(_ view: NSTableView, of index: Int, in scroller: NSScrollView)
+      {
+         let excess = (view.frame.width - scroller.contentSize.width).rounded(.up)
+         let column = view.tableColumns[index]
+
+         if excess > 0, excess <= Coordinator.MOST_EXCESS, column.width - excess >= CGFloat(ColumnWidths.LEAST)
+         {
+            column.width -= excess
+            view.tile()
+         }
       }
 
       func tableViewColumnDidResize(_ notification: Notification)
@@ -572,16 +596,30 @@ final class ResizingScroller: NSScrollView
 {
    var on_resize: () -> Void = {}
 
+   /// A scroll bar that comes or goes changes the size again while the contents are fitted to it.
+   private static let PASSES = 3
+
    private var shown = NSSize.zero
 
    override func layout()
    {
       super.layout()
 
-      if contentSize != shown
+      for _ in 0..<ResizingScroller.PASSES where contentSize != shown
       {
          shown = contentSize
          on_resize()
+      }
+   }
+
+   /// A scroll bar can also come or go between two layouts.
+   override func tile()
+   {
+      super.tile()
+
+      if contentSize != shown
+      {
+         needsLayout = true
       }
    }
 }

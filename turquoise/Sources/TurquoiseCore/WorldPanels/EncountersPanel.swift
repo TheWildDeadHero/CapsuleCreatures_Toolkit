@@ -27,7 +27,7 @@ final class EncountersPanel: MapPanel
    private static let SHARED = "/shared"
 
    private static let FILES_WIDTH = 270.0
-   private static let TABLES_WIDTH = 500.0
+   private static let TABLES_WIDTH = 540.0
    private static let WORLD_LIST_HEIGHT = 90.0
    private static let NUMBER_WIDTH = 60.0
    private static let SHARE_WIDTH = 60.0
