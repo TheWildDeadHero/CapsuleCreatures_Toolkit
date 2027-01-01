@@ -24,6 +24,10 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
   The Python editor's layout stays as the other view. The first start asks
   which one to use, with the desktop's own chosen, and the settings change it
   at any time.
+- **Flatpaks of ProjectLapis and ProjectCarnelian** ([how](packaging/flatpak/README.md)):
+  `packaging/build_flatpak.py` packs both for x86_64 and ARM64 computers, with
+  the engine, Python and the tools that build a game for the computer inside.
+  Needs an engine with `tools/flatpak_game.py`, which packs games the same way.
 - The Field frame's Steps page names the hook run as a script releases the
   field, and the hooks that translate a game's own metatile and movement type
   numbers for a script's map edits. Needs an engine with D-36 §3.2 F4c.

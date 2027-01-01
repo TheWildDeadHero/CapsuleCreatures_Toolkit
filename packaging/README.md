@@ -16,6 +16,7 @@ the bundles for a release.
 | `qt_notices.py` | regenerates `notices/qt/` from a qtbase checkout when the PySide6 pin changes |
 | `requirements-bundle.txt` | the pinned build tools (PyInstaller and its dependencies) |
 | `notices/` | what ships in `notices/` of every download, and the download's `README.md` (`BUNDLE_README.md`) |
+| `build_flatpak.py`, `flatpak/` | the native Linux editors as Flatpaks, apart from the bundle: [flatpak/README.md](flatpak/README.md) |
 | `linux/add-to-menu.sh` | shipped in the Linux download: adds the studio to the desktop's application menu |
 
 ## Choices

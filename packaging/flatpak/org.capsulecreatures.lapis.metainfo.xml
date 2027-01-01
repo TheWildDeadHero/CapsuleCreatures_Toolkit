@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+   <id>org.capsulecreatures.lapis</id>
+   <metadata_license>CC0-1.0</metadata_license>
+   <project_license>MPL-2.0</project_license>
+   <name>CapsuleCreatures Studio for KDE</name>
+   <summary>Make monster-capture games for desktops and consoles</summary>
+   <developer id="org.capsulecreatures"><name>CapsuleCreatures</name></developer>
+   <description>
+      <p>
+         The Studio edits games made with the CapsuleCreatures Engine: worlds and maps, creatures and battles, scripts,
+         pictures, text and music. It builds them for this computer, and for the Game Boy Advance and the Dreamcast
+         when their development kits are installed.
+      </p>
+   </description>
+   <launchable type="desktop-id">org.capsulecreatures.lapis.desktop</launchable>
+   <url type="homepage">https://github.com/TheWildDeadHero/CapsuleCreatures</url>
+   <content_rating type="oars-1.1"/>
+</component>
