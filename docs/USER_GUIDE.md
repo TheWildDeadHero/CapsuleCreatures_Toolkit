@@ -471,6 +471,8 @@ A game can extend the Studio without changing the toolkit. An extension
 tools, map overlays, hover text, command-line commands, validators,
 battle templates, tabs, importers and validators of the Bestiary page, and
 (plugin API 3) systems of the manifest designer, file formats and previews.
+Since plugin API 4 a plugin can describe a tab as data, which each editor
+draws with its own controls.
 A game lists its plugins in `reference/project.json`
 (`"plugins": ["plugins/day_cycle"]`), and opening the game loads them. The
 Studio's own world tools (bestiary, encounters, events, objects, locations,
