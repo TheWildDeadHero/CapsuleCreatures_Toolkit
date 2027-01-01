@@ -5,8 +5,8 @@ set -eu
 
 small="$(mktemp -d)"
 trap 'rm -rf "$small"' EXIT
-WIDTH=1000
-QUALITY=50
+WIDTH=1200
+QUALITY=45
 LINE=1000
 
 for picture in "$1"/*.png

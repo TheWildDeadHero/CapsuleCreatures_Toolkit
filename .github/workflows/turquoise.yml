@@ -38,8 +38,9 @@ jobs:
            with:
               repository: ${{ env.ENGINE_REPO }}
               path: engine
+         # CMake and the C++ compiler build the engine's player, which the listening comparison uses.
          - name: Tools
-           run: apt-get update && apt-get install -y --no-install-recommends python3 zlib1g-dev
+           run: apt-get update && apt-get install -y --no-install-recommends python3 zlib1g-dev cmake make g++
          - name: Unit tests
            run: TURQUOISE_TEST_ENGINE="$PWD/engine" swift test --package-path toolkit/turquoise
          # What follows runs also after a failed test: one run then shows all there is to repair.
@@ -112,7 +113,7 @@ jobs:
               export CAPSULE_ENGINE="$PWD/engine"
               swift build --package-path toolkit/turquoise --product ProjectTurquoise
               toolkit/turquoise/packaging/show_pages.sh "$PWD/toolkit/turquoise/.build/debug/ProjectTurquoise" \
-                 "$PWD/engine" "$PWD/report"
+                 "$PWD/engine" "$PWD/report" --parts
          # Small copies as text, for whoever can read the log but not fetch the report.
          - name: Print the pictures
            if: ${{ !cancelled() }}

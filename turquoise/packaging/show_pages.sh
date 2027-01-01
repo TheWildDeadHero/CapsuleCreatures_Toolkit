@@ -1,6 +1,7 @@
 #!/bin/sh
 # Starts the application on every page of the engine's sample games and keeps a picture of each. Needs macOS.
-# Usage: packaging/show_pages.sh PROGRAM ENGINE_FOLDER PICTURE_FOLDER
+# Usage: packaging/show_pages.sh PROGRAM ENGINE_FOLDER PICTURE_FOLDER [--parts]
+# With --parts, each tab of each page gets a picture too.
 # Fails when a page does not open. The first one that stops the program is started again in the debugger, which says
 # where it stopped.
 set -u
@@ -8,6 +9,7 @@ set -u
 program="$1"
 engine="$2"
 pictures="$3"
+parts="${4:-}"
 failed=""
 is_traced=no
 
@@ -18,7 +20,7 @@ show()
    page="$1"
    game="$engine/apps/$2/reference/project.json"
 
-   if "$program" --snapshot "$pictures/$page.png" --page "$page" "$game"
+   if "$program" --snapshot "$pictures/$page.png" --page "$page" ${parts:+"$parts"} "$game"
    then
       return
    fi
@@ -31,7 +33,7 @@ show()
       # It stops where a system library reports an error ("po" shows its text), or where the program breaks off.
       lldb --batch --one-line "breakpoint set --name objc_exception_throw" --one-line run \
          --one-line "thread backtrace" --one-line 'po $arg1' --one-line-on-crash "thread backtrace" \
-         -- "$program" --snapshot "$pictures/$page.png" --page "$page" "$game" < /dev/null
+         -- "$program" --snapshot "$pictures/$page.png" --page "$page" ${parts:+"$parts"} "$game" < /dev/null
    fi
 }
 

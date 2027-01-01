@@ -4,6 +4,10 @@ import SwiftUI
 /// end of editing at once, so nothing typed is missing from a save.
 struct TextEntryHost: NSViewRepresentable
 {
+   /// Least width, and the one without an offer.
+   private static let SMALLEST: CGFloat = 48
+   private static let USUAL: CGFloat = 160
+
    let label: String
    let value: String
    let placeholder: String
@@ -37,6 +41,13 @@ struct TextEntryHost: NSViewRepresentable
       {
          box.stringValue = value
       }
+   }
+
+   /// As wide as offered, and one line high: without this it would take all the height there is.
+   func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSTextField, context: Context) -> CGSize?
+   {
+      return CGSize(width: max(proposal.width ?? TextEntryHost.USUAL, TextEntryHost.SMALLEST),
+                    height: nsView.intrinsicContentSize.height)
    }
 
    @MainActor

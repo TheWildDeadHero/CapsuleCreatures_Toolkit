@@ -25,7 +25,8 @@ struct StudioView: View
 
          NodeView(node: model.studio.front.view(), wishes: model.wishes(of: page))
             .id(model.studio.front === page ? page.id : StudioView.START)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
+            .clipped()
 
          if model.studio.build.is_log_shown
          {

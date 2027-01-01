@@ -24,11 +24,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
    /// Seconds the window gets to lay out and draw before its picture is taken.
    private static let SNAPSHOT_DELAY = 3.0
 
+   /// Command line option that also writes a picture of each tab of the page, at the size the window opens at where the
+   /// screen has room for it. Their names follow the first picture's.
+   private static let PARTS_OPTION = "--parts"
+
+   /// Seconds each of them gets, and all together before the program gives up: a question may wait for an answer.
+   private static let PART_DELAY = 0.8
+   private static let PARTS_TIME = 240.0
+
    private static let FAILED: Int32 = 1
 
    private let model = StudioModel()
    private let recent_menu = NSMenu(title: "Open Recent")
-   private var window: NSWindow!
+   private var window: StudioWindow!
 
    /// A file the program was started with, kept until there is a window to show it.
    private var waiting_file: String?
@@ -69,6 +77,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
          DispatchQueue.main.asyncAfter(deadline: .now() + AppDelegate.SNAPSHOT_DELAY)
          {
             self.write_snapshot(to: snapshot)
+
+            if arguments.contains(AppDelegate.PARTS_OPTION)
+            {
+               self.write_parts(after: snapshot)
+            }
+            else
+            {
+               self.end_snapshots()
+            }
          }
       }
    }
@@ -113,12 +130,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
    // -- window -------------------------------------------------------------------------------------------------------
 
-   private func make_window() -> NSWindow
+   private func make_window() -> StudioWindow
    {
-      let made = NSWindow(contentRect: NSRect(origin: .zero, size: AppDelegate.START_SIZE),
-                          styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered,
-                          defer: false)
-      made.contentView = NSHostingView(rootView: StudioView(model: model))
+      let made = StudioWindow(contentRect: NSRect(origin: .zero, size: AppDelegate.START_SIZE),
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered,
+                              defer: false)
+      let content = NSHostingView(rootView: StudioView(model: model))
+
+      // The user gives the window its size, not what is in it.
+      content.sizingOptions = []
+      made.contentView = content
       made.contentMinSize = AppDelegate.SMALLEST_SIZE
       made.isReleasedWhenClosed = false
       made.delegate = self
@@ -161,8 +182,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
          FileHandle.standardError.write(Data("\(error.localizedDescription)\n".utf8))
          exit(AppDelegate.FAILED)
       }
+   }
 
-      exit(model.file == nil ? AppDelegate.FAILED : EXIT_SUCCESS)
+   private func end_snapshots() { exit(model.file == nil ? AppDelegate.FAILED : EXIT_SUCCESS) }
+
+   /// Writes a picture of each part of the page in front.
+   private func write_parts(after path: String)
+   {
+      window.is_free = true
+      window.setContentSize(AppDelegate.START_SIZE)
+      DispatchQueue.main.asyncAfter(deadline: .now() + AppDelegate.PARTS_TIME) { exit(AppDelegate.FAILED) }
+
+      let start = (path as NSString).deletingPathExtension
+      write_next(of: PageTour { [model] in model.studio.page.view() }, to: start)
+   }
+
+   private func write_next(of tour: PageTour, to start: String)
+   {
+      guard let name = tour.next() else
+      {
+         end_snapshots()
+         return
+      }
+
+      DispatchQueue.main.asyncAfter(deadline: .now() + AppDelegate.PART_DELAY)
+      {
+         self.write_snapshot(to: name.isEmpty ? "\(start)-.png" : "\(start)-\(name).png")
+         self.write_next(of: tour, to: start)
+      }
    }
 
    // -- files --------------------------------------------------------------------------------------------------------
@@ -514,4 +561,16 @@ final class EntryMenuItem: NSMenuItem
    }
 
    @objc private func run(_ sender: Any?) { click() }
+}
+
+/// The application's window.
+final class StudioWindow: NSWindow
+{
+   /// Whether it may be larger than the screen.
+   var is_free = false
+
+   override func constrainFrameRect(_ frame: NSRect, to screen: NSScreen?) -> NSRect
+   {
+      return is_free ? frame : super.constrainFrameRect(frame, to: screen)
+   }
 }

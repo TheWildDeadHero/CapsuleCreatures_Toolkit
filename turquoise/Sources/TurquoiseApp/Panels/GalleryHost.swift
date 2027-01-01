@@ -21,6 +21,11 @@ struct GalleryHost: NSViewRepresentable
    {
       (scroller.documentView as? GalleryView)?.show(gallery)
    }
+
+   func sizeThatFits(_ proposal: ProposedViewSize, nsView: GalleryScroller, context: Context) -> CGSize?
+   {
+      return proposal.replacingUnspecifiedDimensions(by: Spacing.LIST)
+   }
 }
 
 /// A scroll view that lays the pictures out again when its width changes.

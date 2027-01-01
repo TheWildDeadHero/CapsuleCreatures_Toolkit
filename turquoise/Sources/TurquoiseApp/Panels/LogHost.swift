@@ -45,6 +45,11 @@ struct LogHost: NSViewRepresentable
 
    func updateNSView(_ scroller: NSScrollView, context: Context) { context.coordinator.show(log, in: scroller) }
 
+   func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize?
+   {
+      return proposal.replacingUnspecifiedDimensions(by: Spacing.LIST)
+   }
+
    @MainActor
    final class Coordinator
    {

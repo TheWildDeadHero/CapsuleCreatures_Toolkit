@@ -25,6 +25,11 @@ struct MapCanvasHost: NSViewRepresentable
    {
       (scroller.documentView as? MapCanvas)?.show(model.session, zoom: model.zoom, grid_shown: model.grid_shown)
    }
+
+   func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize?
+   {
+      return proposal.replacingUnspecifiedDimensions(by: Spacing.LIST)
+   }
 }
 
 /// Puts the palette, with its scroll bar, into the side pane.
@@ -48,6 +53,11 @@ struct PaletteHost: NSViewRepresentable
    func updateNSView(_ scroller: PaletteScroller, context: Context)
    {
       (scroller.documentView as? PaletteView)?.show(model.session)
+   }
+
+   func sizeThatFits(_ proposal: ProposedViewSize, nsView: PaletteScroller, context: Context) -> CGSize?
+   {
+      return proposal.replacingUnspecifiedDimensions(by: Spacing.LIST)
    }
 }
 

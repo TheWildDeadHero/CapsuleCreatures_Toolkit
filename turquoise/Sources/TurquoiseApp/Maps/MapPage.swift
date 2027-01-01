@@ -6,7 +6,7 @@ struct MapPage: View
 {
    private static let LIST_WIDTH: CGFloat = 220
    private static let SIDE_WIDTH: CGFloat = 320
-   private static let SMALLEST_LIST: CGFloat = 160
+   private static let SMALLEST_LIST: CGFloat = 200
    private static let SMALLEST_SIDE: CGFloat = 280
    private static let SMALLEST_MAP: CGFloat = 360
    private static let ZOOM_WIDTH: CGFloat = 90
@@ -28,18 +28,10 @@ struct MapPage: View
 
    var body: some View
    {
-      HSplitView
-      {
-         MapTree(model: model)
-            .frame(minWidth: MapPage.SMALLEST_LIST, idealWidth: MapPage.LIST_WIDTH, maxHeight: .infinity)
-
-         middle
-            .frame(minWidth: MapPage.SMALLEST_MAP, maxWidth: .infinity, maxHeight: .infinity)
-            .layoutPriority(1)
-
-         MapSidePane(model: model)
-            .frame(minWidth: MapPage.SMALLEST_SIDE, idealWidth: MapPage.SIDE_WIDTH, maxHeight: .infinity)
-      }
+      PaneSplit(is_horizontal: true, panes: [
+         SplitPane("maps", wanted: MapPage.LIST_WIDTH, least: MapPage.SMALLEST_LIST, MapTree(model: model)),
+         SplitPane("map", least: MapPage.SMALLEST_MAP, stretches: true, middle),
+         SplitPane("side", wanted: MapPage.SIDE_WIDTH, least: MapPage.SMALLEST_SIDE, MapSidePane(model: model))])
    }
 
    private var middle: some View

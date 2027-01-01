@@ -5,7 +5,7 @@ public final class BattlePage: StudioPage
    /// The keys of the page's controls.
    public enum Key
    {
-      public static let PAGES = "pages"
+      public static let PAGES = PageTour.PAGES
    }
 
    /// The page for effect logic, which other pages open.

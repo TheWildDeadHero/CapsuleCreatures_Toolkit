@@ -41,7 +41,7 @@ final class BuildSettingsPanel: ProjectPanel
       return .column(
          .row(.check(setting.key, row.is_given) { [weak self] in self?.give(row, $0) }
                  .with(width: BuildSettingsPanel.NAME_WIDTH),
-              value.with(enabled: row.is_given, width: BuildSettingsPanel.VALUE_WIDTH),
+              value.with(enabled: row.is_given, width: BuildSettingsPanel.VALUE_WIDTH, label_hidden: true),
               .label("\(setting.text). Default \(setting.show(setting.default_value)).", .muted).with(fills: true)),
          row.error.map { .label($0, .error) }).with(key: setting.key)
    }

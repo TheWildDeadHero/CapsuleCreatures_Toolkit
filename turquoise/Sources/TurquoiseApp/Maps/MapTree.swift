@@ -53,6 +53,7 @@ struct MapTree: View
          {
             ForEach(MapGroups.filtered(nodes, by: wanted), id: \.self) { rows(for: $0, in: [], branch: []) }
          }
+         .lineLimit(1)
          .contextMenu { new_items(in: []) }
          .dropDestination(for: String.self) { names, _ in !is_by_level && move(names, to: []) }
 

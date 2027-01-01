@@ -34,6 +34,11 @@ struct DataTableHost: NSViewRepresentable
 
    func updateNSView(_ scroller: NSScrollView, context: Context) { context.coordinator.show(table) }
 
+   func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize?
+   {
+      return proposal.replacingUnspecifiedDimensions(by: Spacing.LIST)
+   }
+
    @MainActor
    final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate
    {
@@ -297,6 +302,12 @@ struct DataTableHost: NSViewRepresentable
 
       func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView?
       {
+         return control(tableColumn, row).map { TableCell($0.0, shade: $0.1) }
+      }
+
+      /// A cell's control and the color behind it.
+      private func control(_ tableColumn: NSTableColumn?, _ row: Int) -> (NSView, NSColor?)?
+      {
          guard let table, let column = tableColumn.flatMap({ Int($0.identifier.rawValue) }),
                table.rows.indices.contains(row), table.rows[row].indices.contains(column) else
          {
@@ -308,7 +319,7 @@ struct DataTableHost: NSViewRepresentable
          switch cell.input ?? table.columns[column].input
          {
             case .fixed where cell.image != nil:
-               return picture(cell)
+               return (picture(cell), nil)
 
             case .fixed:
                let text = NSTextField(labelWithString: cell.text)
@@ -328,7 +339,7 @@ struct DataTableHost: NSViewRepresentable
                   text.alignment = .center
                }
 
-               return text
+               return (text, cell.shade?.shown)
 
             case .text:
                let box = NSTextField(string: cell.text)
@@ -343,7 +354,7 @@ struct DataTableHost: NSViewRepresentable
                box.action = #selector(enter_text)
                box.cell?.sendsActionOnEndEditing = true
                box.setAccessibilityLabel(table.columns[column].title)
-               return box
+               return (box, cell.shade?.shown)
 
             case .check:
                guard !cell.text.isEmpty else
@@ -356,7 +367,7 @@ struct DataTableHost: NSViewRepresentable
                box.isEnabled = cell.is_enabled
                box.toolTip = cell.tip
                box.setAccessibilityLabel(table.columns[column].title)
-               return box
+               return (box, cell.shade?.shown)
 
             case .choice(let options):
                let box = NSPopUpButton(frame: .zero, pullsDown: false)
@@ -370,7 +381,7 @@ struct DataTableHost: NSViewRepresentable
                box.target = self
                box.action = #selector(pick_choice)
                box.setAccessibilityLabel(table.columns[column].title)
-               return box
+               return (box, cell.shade?.shown)
          }
       }
    }
@@ -381,14 +392,11 @@ extension DataTableHost.Coordinator
 {
    private static let PICTURE_GAP: CGFloat = 6
 
-   /// Puts a cell's color behind its text. The colors are light, so the text on them is black in the
-   /// dark appearance too.
+   /// The colors behind cells are light, so the text on them is black in the dark appearance too.
    fileprivate func put_shade(of cell: DataTable.Cell, on field: NSTextField)
    {
-      if let shade = cell.shade
+      if cell.shade != nil
       {
-         field.drawsBackground = true
-         field.backgroundColor = shade.shown
          field.textColor = .black
       }
    }
@@ -403,9 +411,44 @@ extension DataTableHost.Coordinator
       picture.show(PixelPicture(cell.image ?? PixelImage(w: 1, h: 1)))
       let row = NSStackView(views: [picture, text])
       row.orientation = .horizontal
+
+      // The text gives way, not the picture.
+      picture.setContentCompressionResistancePriority(.required, for: .horizontal)
+      picture.setContentHuggingPriority(.required, for: .horizontal)
+      text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
       row.spacing = DataTableHost.Coordinator.PICTURE_GAP
       row.toolTip = cell.text
       return row
+   }
+}
+
+/// A cell's control, in the middle of its height and as wide as the cell, on the cell's color.
+private final class TableCell: NSView
+{
+   private let shade: NSColor?
+
+   init(_ control: NSView, shade: NSColor?)
+   {
+      self.shade = shade
+      super.init(frame: .zero)
+      control.translatesAutoresizingMaskIntoConstraints = false
+      control.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+      addSubview(control)
+      NSLayoutConstraint.activate([control.leadingAnchor.constraint(equalTo: leadingAnchor),
+                                   control.trailingAnchor.constraint(equalTo: trailingAnchor),
+                                   control.centerYAnchor.constraint(equalTo: centerYAnchor)])
+   }
+
+   @available(*, unavailable)
+   required init?(coder: NSCoder) { fatalError("made in code only") }
+
+   override func draw(_ dirty: NSRect)
+   {
+      if let shade
+      {
+         shade.setFill()
+         bounds.fill()
+      }
    }
 }
 

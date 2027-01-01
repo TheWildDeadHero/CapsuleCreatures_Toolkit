@@ -15,6 +15,9 @@ public struct Node
    /// Whether the control takes input.
    public private(set) var is_enabled = true
 
+   /// Whether its label is for people who can't see the page only: what it is for is written beside it already.
+   public private(set) var is_label_hidden = false
+
    /// Whether it takes the free space in a row, column or split; else only what it needs.
    public private(set) var fills = false
 
@@ -29,7 +32,7 @@ public struct Node
 
    /// The node with other settings; what is left out stays.
    public func with(key: String? = nil, tip: String? = nil, enabled: Bool? = nil, fills: Bool? = nil,
-                    width: Double? = nil, height: Double? = nil) -> Node
+                    width: Double? = nil, height: Double? = nil, label_hidden: Bool? = nil) -> Node
    {
       var made = self
       made.key = key ?? self.key
@@ -38,6 +41,7 @@ public struct Node
       made.fills = fills ?? self.fills
       made.width = width ?? self.width
       made.height = height ?? self.height
+      made.is_label_hidden = label_hidden ?? is_label_hidden
       return made
    }
 

@@ -20,7 +20,12 @@ final class PanelWindow: NSObject, NSWindowDelegate
                         styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
       super.init()
       window.title = title
-      window.contentView = NSHostingView(rootView: PanelView(panel).padding(Spacing.SMALL))
+      let content = NSHostingView(rootView: PanelView(panel).padding(Spacing.SMALL)
+         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading))
+
+      // The user gives the window its size, not what is in it.
+      content.sizingOptions = []
+      window.contentView = content
       window.contentMinSize = PanelWindow.SMALLEST_SIZE
       window.isReleasedWhenClosed = false
       window.delegate = self

@@ -13,7 +13,7 @@ struct CodeEditorHost: NSViewRepresentable
 
    func makeNSView(context: Context) -> NSScrollView
    {
-      let scroller = NSScrollView()
+      let scroller = CodeScroller()
       scroller.borderType = .bezelBorder
 
       let view = CodeTextView.make()
@@ -40,6 +40,35 @@ struct CodeEditorHost: NSViewRepresentable
    }
 
    func updateNSView(_ scroller: NSScrollView, context: Context) { context.coordinator.show(code, wishes) }
+
+   func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize?
+   {
+      return proposal.replacingUnspecifiedDimensions(by: Spacing.LIST)
+   }
+}
+
+/// A scroll view that starts at the left end of the lines. Newer systems let the text begin below the line numbers, so
+/// that place is not zero.
+@MainActor
+final class CodeScroller: NSScrollView
+{
+   private var is_placed = false
+
+   override func layout()
+   {
+      super.layout()
+
+      guard !is_placed, contentView.bounds.width > 0 else
+      {
+         return
+      }
+
+      is_placed = true
+      var shown = contentView.bounds
+      shown.origin.x = -shown.width
+      contentView.scroll(to: contentView.constrainBoundsRect(shown).origin)
+      reflectScrolledClipView(contentView)
+   }
 }
 
 /// Keeps the text view and the panel's code field the same.

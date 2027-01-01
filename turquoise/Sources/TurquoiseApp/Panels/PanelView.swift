@@ -58,17 +58,27 @@ struct PanelView: View
 struct NodeView: View
 {
    private static let SMALLEST_PANE: CGFloat = 120
+   private static let LOWEST_PANE: CGFloat = 80
    private static let SMALLEST_CODE: CGFloat = 200
    private static let CODE_LINE: CGFloat = 26
 
    /// Height of a list or table that has no size of its own.
    private static let LIST_HEIGHT: CGFloat = 160
 
+   /// Least height of one that takes the free space.
+   private static let LOWEST_LIST: CGFloat = 60
+
+   /// The labels of a column's fields are as wide as the widest, but not wider than this.
+   private static let WIDEST_LABEL: CGFloat = 180
+
    /// More tabs than this become a drop-down list: they would not fit beside each other.
    private static let MOST_TABS = 5
 
    let node: Node
    let wishes: DoneWishes
+
+   /// Width of the field's label, where it is below others; nil: what it needs.
+   var label_width: CGFloat?
 
    var body: some View
    {
@@ -83,19 +93,31 @@ struct NodeView: View
       switch node.kind
       {
          case .column(let items):
+            let width = NodeView.label_width(of: items)
+
             VStack(alignment: .leading, spacing: Spacing.SMALL)
             {
                ForEach(Placed.all(items)) { item in
-                  part(item.node)
+                  part(item.node, label_width: width)
                      .frame(maxWidth: .infinity, maxHeight: item.node.fills ? .infinity : nil, alignment: .topLeading)
                }
             }
 
-         case .row(let items):
-            HStack(alignment: .center, spacing: Spacing.SMALL)
+         case .row(let items) where items.allSatisfy(\.is_small):
+            FlowRow(gap: Spacing.SMALL, stretches: items.map(\.stretches))
             {
                ForEach(Placed.all(items)) { item in
-                  part(item.node).frame(maxWidth: item.node.fills ? .infinity : nil, alignment: .leading)
+                  // The first field of a row is below the other fields of its column.
+                  part(item.node, label_width: item.is_first ? label_width : nil)
+                     .frame(maxWidth: item.node.stretches ? .infinity : nil, alignment: .leading)
+               }
+            }
+
+         case .row(let items):
+            HStack(alignment: .top, spacing: Spacing.SMALL)
+            {
+               ForEach(Placed.all(items)) { item in
+                  part(item.node).frame(maxWidth: item.node.fills ? .infinity : nil, alignment: .topLeading)
                }
             }
 
@@ -188,10 +210,12 @@ struct NodeView: View
             }
 
          case .list(let list):
-            EntryListHost(list: list).frame(minHeight: node.fills ? 0 : smallest(NodeView.LIST_HEIGHT))
+            EntryListHost(list: list)
+               .frame(minHeight: node.fills ? NodeView.LOWEST_LIST : smallest(NodeView.LIST_HEIGHT))
 
          case .table(let table):
-            DataTableHost(table: table).frame(minHeight: node.fills ? 0 : smallest(NodeView.LIST_HEIGHT))
+            DataTableHost(table: table)
+               .frame(minHeight: node.fills ? NodeView.LOWEST_LIST : smallest(NodeView.LIST_HEIGHT))
 
          case .log(let log):
             LogHost(log: log).frame(minHeight: node.fills ? 0 : NodeView.LIST_HEIGHT)
@@ -217,55 +241,43 @@ struct NodeView: View
    private func smallest(_ usual: CGFloat) -> CGFloat { node.height.map { min(CGFloat($0), usual) } ?? usual }
 
    /// A node inside this one, at its own size if it has one.
-   private func part(_ item: Node) -> some View
+   private func part(_ item: Node, label_width: CGFloat? = nil) -> some View
    {
-      return NodeView(node: item, wishes: wishes)
-         .frame(width: item.width.map { CGFloat($0) }, height: item.height.map { CGFloat($0) })
+      return NodeView(node: item, wishes: wishes, label_width: label_width)
+         .frame(width: item.width.map { CGFloat($0) }, height: item.height.map { CGFloat($0) }, alignment: .topLeading)
+   }
+
+   /// The width that puts the fields of a column below each other; nil with less than two labels.
+   private static func label_width(of items: [Node]) -> CGFloat?
+   {
+      let look = [NSAttributedString.Key.font: NSFont.systemFont(ofSize: NSFont.systemFontSize)]
+      let widths = items.compactMap(\.leading_label).map { ceil(($0 as NSString).size(withAttributes: look).width) }
+      return widths.count > 1 ? widths.max().map { min($0 + 1, WIDEST_LABEL) } : nil
    }
 
    @ViewBuilder
    private func labelled<Content: View>(_ label: String, @ViewBuilder _ content: () -> Content) -> some View
    {
-      if label.isEmpty
+      if label.isEmpty || node.is_label_hidden
       {
          content()
       }
       else
       {
-         LabeledContent(label, content: content)
+         LabeledContent(content: content)
+         {
+            Text(label).fixedSize(horizontal: false, vertical: true).frame(width: label_width, alignment: .leading)
+         }
       }
    }
 
-   @ViewBuilder
    private func split(_ is_horizontal: Bool, _ panes: [Placed]) -> some View
    {
-      if is_horizontal
-      {
-         HSplitView
-         {
-            ForEach(panes) { pane in
-               NodeView(node: pane.node, wishes: wishes)
-                  .frame(minWidth: min(NodeView.SMALLEST_PANE, pane.node.width.map { CGFloat($0) } ?? .infinity),
-                         idealWidth: pane.node.width.map { CGFloat($0) }, maxWidth: .infinity, maxHeight: .infinity,
-                         alignment: .topLeading)
-                  .layoutPriority(pane.node.fills ? 1 : 0)
-            }
-         }
-      }
-      else
-      {
-         VSplitView
-         {
-            ForEach(panes) { pane in
-               NodeView(node: pane.node, wishes: wishes)
-                  .frame(maxWidth: .infinity,
-                         minHeight: min(NodeView.SMALLEST_PANE, pane.node.height.map { CGFloat($0) } ?? .infinity),
-                         idealHeight: pane.node.height.map { CGFloat($0) }, maxHeight: .infinity,
-                         alignment: .topLeading)
-                  .layoutPriority(pane.node.fills ? 1 : 0)
-            }
-         }
-      }
+      return PaneSplit(is_horizontal: is_horizontal, panes: panes.map { pane in
+         SplitPane(pane.id, wanted: (is_horizontal ? pane.node.width : pane.node.height).map { CGFloat($0) },
+                   least: is_horizontal ? NodeView.SMALLEST_PANE : NodeView.LOWEST_PANE, stretches: pane.node.fills,
+                   NodeView(node: pane.node, wishes: wishes))
+      })
    }
 
    private func tab_view(_ tabs: Tabs) -> some View
@@ -307,6 +319,68 @@ extension Node
 
       return false
    }
+
+   /// Whether it is a control of a line's height, or a picture: a row of such may go on in the next line.
+   fileprivate var is_small: Bool
+   {
+      switch kind
+      {
+         case .label, .button, .menu_button, .text_field, .number_field, .slider, .choice, .check, .picture:
+            return height == nil
+
+         case .row(let items):
+            return height == nil && items.allSatisfy(\.is_small)
+
+         case .code(let code):
+            return code.is_line
+
+         default:
+            return false
+      }
+   }
+
+   /// Whether it takes the free space of its line. Fields for text do so unless they have a width.
+   fileprivate var stretches: Bool
+   {
+      switch kind
+      {
+         case .text_field, .slider, .code:
+            return fills || width == nil
+
+         default:
+            return fills
+      }
+   }
+
+   /// The label a line starts with, where it is a field's; nil for other lines.
+   fileprivate var leading_label: String?
+   {
+      guard !is_label_hidden else
+      {
+         return nil
+      }
+
+      switch kind
+      {
+         case .text_field(let entry) where !entry.label.isEmpty:
+            return entry.label
+
+         case .number_field(let entry) where !entry.label.isEmpty:
+            return entry.label
+
+         case .slider(let entry) where !entry.label.isEmpty:
+            return entry.label
+
+         case .choice(let choice) where !choice.label.isEmpty:
+            return choice.label
+
+         case .row(let items):
+            return items.first?.leading_label
+
+         default:
+            return nil
+      }
+   }
 }
 
 /// A node with what tells it from its siblings: its key, or else its position.
@@ -314,10 +388,14 @@ private struct Placed: Identifiable
 {
    let id: String
    let node: Node
+   let is_first: Bool
 
    static func all(_ nodes: [Node]) -> [Placed]
    {
-      return nodes.enumerated().map { Placed(id: $1.key.map { "key \($0)" } ?? "position \($0)", node: $1) }
+      return nodes.enumerated().map
+      {
+         Placed(id: $1.key.map { "key \($0)" } ?? "position \($0)", node: $1, is_first: $0 == 0)
+      }
    }
 }
 
