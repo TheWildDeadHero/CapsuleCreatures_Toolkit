@@ -212,7 +212,8 @@ enum FieldSections
    /// The hooks of the scripts on maps with how a profile writes them.
    static let SCRIPT_HOOKS = [("start", FieldFormat.Hook.script_start.prefix),
                               ("end", FieldFormat.Hook.script_end.prefix),
-                              ("stop", FieldFormat.HOOK_CONDITION)]
+                              ("stop", FieldFormat.HOOK_CONDITION),
+                              (FieldFormat.RELEASE, FieldFormat.HOOK)]
 
    static func set_script_hook(_ data: JsonObject, _ key: String, _ name: String?) throws
    {
@@ -222,6 +223,17 @@ enum FieldSections
       }
 
       try change(data, FieldFormat.SCRIPTS) { set($0, key, try hook(prefix, name)) }
+   }
+
+   /// Sets the hook that translates the game's ids in a script's map edits.
+   static func set_cell_hook(_ data: JsonObject, _ key: String, _ name: String?) throws
+   {
+      guard let (_, kind) = FieldFormat.CELL_HOOKS.first(where: { $0.0 == key }) else
+      {
+         throw DocumentError("the map edits have no hook \(JsonText.repr(key))")
+      }
+
+      try change(data, FieldFormat.CELLS) { set($0, key, try hook(kind.prefix, name)) }
    }
 
    /// Whether the end of a spotter's script stops its group from spotting.

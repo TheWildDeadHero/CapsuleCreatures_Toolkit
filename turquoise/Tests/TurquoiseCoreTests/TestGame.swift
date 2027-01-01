@@ -23,7 +23,8 @@ final class TestGame
    /// The characters the engine wants at their own codes, " " to "~".
    private static let CHARACTERS = (0x20...0x7E).map { String(UnicodeScalar($0)) }.joined()
 
-   let folder = NSTemporaryDirectory() + "turquoise-" + UUID().uuidString
+   // macOS reaches its temporary folder through a link, and the program shows files by their real places.
+   let folder = Files.real_path(NSTemporaryDirectory() + "turquoise-" + UUID().uuidString)
 
    init() throws
    {

@@ -145,6 +145,8 @@ final class ProjectPageTests: XCTestCase
       try page.view().press("Up")
       try page.view().tick("ledge", true)
       try page.view().enter("Before a script starts (hook)", "lock_menu")
+      try page.view().enter("As a script releases the field (hook)", "close_box")
+      try page.view().enter("A script's metatile (hook)", "own_tile")
       try page.save()
 
       let saved = try game.json("game/reference/field.json")
@@ -155,6 +157,8 @@ final class ProjectPageTests: XCTestCase
       XCTAssertEqual(saved.child("step_events")?["order"], ["event", "trigger", "expiry"])
       XCTAssertEqual(saved.child("step_events")?["no_step_on"], ["ledge"])
       XCTAssertNotNil(saved.child("scripts")?.text("start"))
+      XCTAssertEqual(saved.child("scripts")?["release"], "hook:close_box")
+      XCTAssertEqual(saved.child("field_cells")?["metatile"], "hook_metatile:own_tile")
       XCTAssertEqual(host.asked, [])
    }
 

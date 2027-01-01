@@ -106,6 +106,9 @@ enum FieldCalls
          case "script hook":
             try FieldSections.set_script_hook(data, text ?? "", values[1].text)
 
+         case "cell hook":
+            try FieldSections.set_cell_hook(data, text ?? "", values[1].text)
+
          case "spotters":
             try FieldSections.set_spotters_stop(data, values[0].flag ?? false)
 

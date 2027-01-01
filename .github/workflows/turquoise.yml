@@ -88,10 +88,14 @@ jobs:
               path: engine
          - name: Unit tests
            run: TURQUOISE_TEST_ENGINE="$PWD/engine" swift test --package-path toolkit/turquoise
+         # Also after a failed test: one run then shows all there is to repair.
          - name: Application
+           id: application
+           if: ${{ !cancelled() }}
            run: toolkit/turquoise/packaging/make_app.sh "$PWD/app"
          # The application shows a page, writes a picture of its window and quits. It fails when the game does not open.
          - name: Start every page on the sample games
+           if: ${{ !cancelled() && steps.application.outcome == 'success' }}
            timeout-minutes: 10
            run: |
               mkdir -p report
@@ -102,13 +106,34 @@ jobs:
                     --page "$1" "$PWD/engine/apps/$2/reference/project.json"
               }
 
+              failed=""
+
               for page in world assets scripts battle bestiary project plugins
               do
-                 show "$page" sandbox_map
+                 show "$page" sandbox_map || failed="$failed $page"
               done
 
-              show audio sandbox_audio
+              show audio sandbox_audio || failed="$failed audio"
+              ls -l report
 
+              if [ -n "$failed" ]
+              then
+                 echo "These pages did not open:$failed" >&2
+                 exit 1
+              fi
+
+         # Small copies as text, for whoever can read the log but not fetch the report.
+         - name: Print the pictures
+           if: ${{ !cancelled() && steps.application.outcome == 'success' }}
+           run: |
+              for picture in report/*.png
+              do
+                 name="$(basename "$picture" .png)"
+                 sips --resampleWidth 1000 -s format jpeg -s formatOptions 50 "$picture" --out "$name.jpg" > /dev/null
+                 echo "picture $name"
+                 base64 -i "$name.jpg" | fold -w 1000
+                 echo "end $name"
+              done
          # Zipped here: an artifact alone would lose the permission to run the program.
          - name: Pack it
            run: ditto -c -k --keepParent "app/CapsuleCreatures Studio.app" ProjectTurquoise-macos-universal.zip

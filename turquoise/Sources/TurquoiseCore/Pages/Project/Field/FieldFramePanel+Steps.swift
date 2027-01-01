@@ -13,7 +13,11 @@ extension FieldFramePanel
    private static let SCRIPT_LABELS = [
       "start": "Before a script starts (hook)",
       "end": "Once a script ended (hook)",
-      "stop": "Stops a running script (condition)"]
+      "stop": "Stops a running script (condition)",
+      FieldFormat.RELEASE: "As a script releases the field (hook)"]
+   private static let CELL_LABELS = [
+      "metatile": "A script's metatile (hook)",
+      "movement": "A script's movement type (hook)"]
    private static let HOOK_WIDTH = 260.0
    private static let EARLIER = -1
    private static let LATER = 1
@@ -76,6 +80,16 @@ extension FieldFramePanel
       }
    }
 
+   private func set_cell_hook(_ key: String, _ typed: String)
+   {
+      let name = FieldFramePanel.name(typed)
+
+      if data?.child(FieldFormat.CELLS).flatMap({ FieldFormat.bare($0[key]) }) != name
+      {
+         change("Map edit \(key) hook") { try FieldSections.set_cell_hook($0, key, name) }
+      }
+   }
+
    // -- what it shows ------------------------------------------------------------------------------------------------
 
    private func step_list(_ data: JsonObject) -> Node
@@ -133,13 +147,19 @@ extension FieldFramePanel
          Node.text(FieldFramePanel.SCRIPT_LABELS[key] ?? key, scripts.flatMap { FieldFormat.bare($0[key]) } ?? "",
                    placeholder: "none") { [weak self] in self?.set_script_hook(key, $0) }.with(enabled: is_own)
       }
+      let cells = data.child(FieldFormat.CELLS)
+      let cell_hooks = FieldFormat.CELL_HOOKS.map { key, _ in
+         Node.text(FieldFramePanel.CELL_LABELS[key] ?? key, cells.flatMap { FieldFormat.bare($0[key]) } ?? "",
+                   placeholder: "none: the engine's own ids") { [weak self] in self?.set_cell_hook(key, $0) }
+            .with(enabled: is_own)
+      }
       let stop = Node.check("A spotter's script ended: its group stops spotting until it spawns again",
                             scripts?[FieldFormat.SPOTTERS_STOP].is_truthy == true)
       { [weak self] stops in
          self?.change("Spotters stop") { try FieldSections.set_spotters_stop($0, stops) }
       }.with(enabled: is_own)
 
-      return .column([step_list(data), step_buttons(), .row([.label("No step on:")] + grounds)] + hooks +
+      return .column([step_list(data), step_buttons(), .row([.label("No step on:")] + grounds)] + hooks + cell_hooks +
                      [stop, .label("After the field moved the runner makes these checks in order; the first that " +
                                    "takes the frame wins, and the field's event is handled where \"event\" stands. " +
                                    "While the controls are locked only the event and frame_trigger run.", .muted)])
