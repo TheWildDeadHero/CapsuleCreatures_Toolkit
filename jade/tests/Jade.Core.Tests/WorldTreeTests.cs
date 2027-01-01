@@ -1,3 +1,4 @@
+using Jade.Core.Compilers.Overworld;
 using Jade.Core.Compilers;
 using Jade.Core.Json;
 using Jade.Core.Worlds;
@@ -97,6 +98,14 @@ public sealed class WorldTreeTests : IDisposable
    }
 
    [Fact]
+   public void a_tag_a_map_repeats_counts_once()
+   {
+      World world = with_map_key("cave", "tags", """["dark", "dark"]""");
+      Assert.Null(world.compiled_map("cave").error);
+      Assert.Equal(["quiet", "wet", "dark"], world.resolved_map("cave").array("tags")!);
+   }
+
+   [Fact]
    public void warps_that_name_no_transition_take_the_maps()
    {
       static List<object?> transitions(World world)
@@ -120,7 +129,7 @@ public sealed class WorldTreeTests : IDisposable
       World world = with_map_key("field", key, value);
       Assert.Null(world.compiled_map("field").error);
       Assert.False(world.resolved_map("field").ContainsKey(key));
-      world.file.edit("Drop the tree", () => world.file.data.Remove(WorldTree.TREE_KEY));
+      world.file.edit("Drop the tree", () => world.file.data.Remove(WorldTree.KEY));
       Assert.Equal($"map 'field': {key} needs the world's worlds tree", world.compiled_map("field").error);
    }
 
@@ -177,7 +186,7 @@ public sealed class WorldTreeTests : IDisposable
 
       string grown = TREE_WORLD.Replace("\"maps\": [\"cave\"]", "\"maps\": [\"cave\", \"den\"]");
       JsonObject expected = (JsonObject)json(grown)!;
-      Assert.True(JsonValues.same(expected[WorldTree.TREE_KEY], again.file.data[WorldTree.TREE_KEY]));
+      Assert.True(JsonValues.same(expected[WorldTree.KEY], again.file.data[WorldTree.KEY]));
       Assert.True(JsonValues.same(expected["advanced"], again.file.data["advanced"]));
    }
 }

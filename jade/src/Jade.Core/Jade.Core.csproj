@@ -5,6 +5,14 @@
       <RootNamespace>Jade.Core</RootNamespace>
    </PropertyGroup>
    <ItemGroup>
+      <!-- The command line's comparison probes and the tests read the compilers' inner results. -->
+      <InternalsVisibleTo Include="jade"/>
+      <InternalsVisibleTo Include="Jade.Core.Tests"/>
+      <!-- What a new game starts with. -->
+      <EmbeddedResource Include="Games/Templates/**/*"
+                        LogicalName="templates/$([System.String]::Copy('%(RecursiveDir)').Replace('\', '/'))%(Filename)%(Extension)"/>
+      <!-- Runs a game's plugins, which are Python code. -->
+      <EmbeddedResource Include="Plugins/plugin_host.py" LogicalName="plugins/plugin_host.py"/>
       <PackageReference Include="System.IO.Hashing" Version="10.0.16"/>
    </ItemGroup>
 </Project>
