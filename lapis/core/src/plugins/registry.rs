@@ -18,7 +18,7 @@ use crate::refuse;
 use crate::worlds::{Cell, Diagnostic, Severity};
 
 /// The numbers of the plugin interface that plugins may be written for.
-const INTERFACES: std::ops::RangeInclusive<i64> = 1..=3;
+const INTERFACES: std::ops::RangeInclusive<i64> = 1..=4;
 
 /// The version plugins compare their requirements with.
 const STUDIO_VERSION: &str = "2026.12.28.1297";
