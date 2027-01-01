@@ -2,6 +2,7 @@
 
 #include "cell_delegate.h"
 #include "looks.h"
+#include "role_icons.h"
 
 #include <QContextMenuEvent>
 #include <QDropEvent>
@@ -596,8 +597,76 @@ void RowList::choose(const ElementData& element)
    }
 }
 
+void RowList::set_actions(const ::rust::Vec<MenuData>& wanted)
+{
+   actions = wanted;
+}
+
+QKeySequence RowList::keys_of(ActionRole role)
+{
+   switch (role)
+   {
+   case ActionRole::Add:
+      return Qt::Key_Insert;
+
+   case ActionRole::Duplicate:
+      return Qt::CTRL | Qt::Key_D;
+
+   case ActionRole::Rename:
+      return Qt::Key_F2;
+
+   case ActionRole::Remove:
+      return Qt::Key_Delete;
+
+   case ActionRole::Up:
+      return Qt::ALT | Qt::Key_Up;
+
+   case ActionRole::Down:
+      return Qt::ALT | Qt::Key_Down;
+
+   default:
+      return {};
+   }
+}
+
+const MenuData* RowList::action_of(const QKeyEvent& keys) const
+{
+   if (state() == EditingState)
+   {
+      return nullptr;
+   }
+
+   const QKeySequence pressed(keys.keyCombination());
+   const auto found = std::find_if(actions.begin(), actions.end(), [&pressed](const MenuData& action)
+   {
+      return action.enabled && keys_of(action.role) == pressed;
+   });
+   const bool is_cell_edited = found != actions.end() && found->role == ActionRole::Rename && currentIndex().isValid() &&
+                               currentIndex().flags().testFlag(Qt::ItemIsEditable);
+   return found == actions.end() || is_cell_edited ? nullptr : &*found;
+}
+
+bool RowList::event(QEvent* event)
+{
+   // While the list has the focus its keys go before the menus'.
+   if (event->type() == QEvent::ShortcutOverride && action_of(*static_cast<const QKeyEvent*>(event)) != nullptr)
+   {
+      event->accept();
+      return true;
+   }
+
+   return QTreeWidget::event(event);
+}
+
 void RowList::keyPressEvent(QKeyEvent* event)
 {
+   if (const MenuData* const action = action_of(*event); action != nullptr)
+   {
+      studio.press(QString(action->id));
+      event->accept();
+      return;
+   }
+
    const bool is_enter = event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter;
 
    if (is_enter && state() != EditingState && currentItem() != nullptr)
@@ -637,19 +706,51 @@ void RowList::changeEvent(QEvent* event)
    QTreeWidget::changeEvent(event);
 }
 
+void RowList::add_actions(QMenu& menu, const QString& row)
+{
+   const QList<QAction*> own = menu.actions();
+   bool is_first = true;
+
+   for (const MenuData& action : actions)
+   {
+      // Below the rows there is nothing to change, only to add.
+      const bool has_target = !row.isEmpty() || action.role == ActionRole::Add;
+      const bool is_known = std::any_of(own.begin(), own.end(),
+                                        [&action](const QAction* entry) { return entry->text() == action.label; });
+
+      if (!has_target || is_known)
+      {
+         continue;
+      }
+
+      if (is_first && !own.isEmpty())
+      {
+         menu.addSeparator();
+      }
+
+      is_first = false;
+      QAction* const entry = menu.addAction(lapis::icon_of(action.role), action.label);
+      entry->setShortcut(keys_of(action.role));
+      entry->setEnabled(action.enabled);
+      connect(entry, &QAction::triggered, this, [this, id = action.id] { studio.press(id); }, Qt::QueuedConnection);
+   }
+}
+
 void RowList::contextMenuEvent(QContextMenuEvent* event)
 {
    const QString row = key_of(itemAt(event->pos()));
    const ::rust::Vec<MenuData> entries = studio.row_menu(id, row);
 
-   if (entries.empty())
+   QMenu menu;
+   QString chosen;
+   fill_menu(menu, entries, [&chosen](const QString& entry) { chosen = entry; });
+   add_actions(menu, row);
+
+   if (menu.isEmpty())
    {
       return;
    }
 
-   QMenu menu;
-   QString chosen;
-   fill_menu(menu, entries, [&chosen](const QString& entry) { chosen = entry; });
    menu.exec(event->globalPos());
 
    if (!chosen.isEmpty())

@@ -48,6 +48,12 @@ struct FormView::Node
    /// The label beside the control, if it has one.
    QLabel* label = nullptr;
 
+   /// Whether the label is empty: it only puts the control in line with those that have one.
+   bool is_padded = false;
+
+   /// Whether it stands in one of several columns, which have their own widths.
+   bool is_in_columns = false;
+
    /// The widget that holds the elements inside (the control itself, or what it scrolls).
    QWidget* body = nullptr;
 

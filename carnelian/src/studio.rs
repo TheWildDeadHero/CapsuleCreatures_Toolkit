@@ -9,6 +9,9 @@ use studio_core::studio::{Canvas, Input, Page, Settings, StudioWindow};
 /// Called after a change.
 type Listener = RefCell<Option<Box<dyn Fn()>>>;
 
+/// Tells whether something happened.
+type Check = Box<dyn Fn() -> bool>;
+
 /// The Studio window's state. Controls pass on what the user does; the window shows everything again soon after, once
 /// for all the changes until then. Never at once: a change may come from a control the new form no longer holds.
 pub struct Studio {
@@ -17,6 +20,10 @@ pub struct Studio {
    on_hover: Listener,
    before_command: Listener,
    is_waiting: Cell<bool>,
+   /// The command that ran last, until it was answered.
+   command: RefCell<Option<String>>,
+   /// Tells whether the entry the user wanted to take away is gone.
+   removal: RefCell<Option<Check>>,
 }
 
 /// The state as the controls keep it.
@@ -31,6 +38,8 @@ impl Studio {
          on_hover: RefCell::default(),
          before_command: RefCell::default(),
          is_waiting: Cell::new(false),
+         command: RefCell::default(),
+         removal: RefCell::default(),
       })
    }
 
@@ -73,7 +82,25 @@ impl Studio {
          listener();
       }
 
+      self.command.replace(Some(id.to_string()));
       self.change(|window| window.command(id));
+   }
+
+   /// The command that ran since the last call.
+   pub fn take_command(&self) -> Option<String> {
+      self.command.take()
+   }
+
+   /// The user wants to take something away; `is_gone` tells later whether it is.
+   pub fn expect_removal(&self, is_gone: impl Fn() -> bool + 'static) {
+      self.removal.replace(Some(Box::new(is_gone)));
+   }
+
+   /// What undoing calls the removal the user asked for, once it happened (empty: it did not).
+   pub fn take_removed(&self) -> String {
+      let is_gone = self.removal.take().is_some_and(|is_gone| is_gone());
+      let label = self.read(|window| window.page().and_then(Page::undo_label));
+      label.filter(|_| is_gone).unwrap_or_default()
    }
 
    /// Shows everything again soon.

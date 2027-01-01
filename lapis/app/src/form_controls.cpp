@@ -1,12 +1,15 @@
 /// @file
 /// Makes the controls of a form's elements.
 
+#include "action_list.h"
 #include "canvas_widget.h"
 #include "code_edit.h"
 #include "flow_layout.h"
 #include "form_node.h"
 #include "looks.h"
+#include "role_icons.h"
 #include "row_list.h"
+#include "scroll_column.h"
 #include "section_box.h"
 
 #include <KColorButton>
@@ -26,7 +29,6 @@
 #include <QPushButton>
 #include <QResizeEvent>
 #include <QScrollArea>
-#include <QScrollBar>
 #include <QSlider>
 #include <QSplitter>
 #include <QTabWidget>
@@ -45,6 +47,9 @@ namespace
 
 /// Size of a heading, from 1 (largest) to 5.
 constexpr int HEADING_LEVEL = 4;
+
+/// Room above a group of fields, pixels.
+constexpr int GROUP_SPACING = 12;
 
 /// The whole of a progress bar.
 constexpr int PERCENT = 100;
@@ -76,36 +81,6 @@ bool is_true(const QString& value)
 {
    return value == QLatin1String("true");
 }
-
-/// An area that scrolls up and down only: it is never narrower than what it holds.
-class ScrollColumn : public QScrollArea
-{
-public:
-   using QScrollArea::QScrollArea;
-
-   QSize minimumSizeHint() const override
-   {
-      const int bar = verticalScrollBar()->sizeHint().width();
-      const int inside = widget() != nullptr ? widget()->minimumSizeHint().width() : 0;
-      return {inside + bar, QScrollArea::minimumSizeHint().height()};
-   }
-
-   QSize sizeHint() const override
-   {
-      return QScrollArea::sizeHint().expandedTo(minimumSizeHint());
-   }
-
-protected:
-   bool eventFilter(QObject* watched, QEvent* event) override
-   {
-      if (watched == widget() && event->type() == QEvent::LayoutRequest)
-      {
-         updateGeometry();
-      }
-
-      return QScrollArea::eventFilter(watched, event);
-   }
-};
 
 /// The least height a widget of a form needs at a width. Its rows wrap, so a narrow one needs more.
 int least_height(QWidget& widget, int width)
@@ -190,7 +165,7 @@ bool has_side_label(const ElementData& element)
    return !element.label.isEmpty() &&
           (kind == ElementKind::Choice || kind == ElementKind::Number || kind == ElementKind::Decimal ||
            kind == ElementKind::Slider || kind == ElementKind::Line || kind == ElementKind::Lines || kind == ElementKind::Color ||
-           kind == ElementKind::Code || kind == ElementKind::Rows);
+           kind == ElementKind::Code || kind == ElementKind::Rows || kind == ElementKind::Field);
 }
 
 QString signature_of(const ElementData& element)
@@ -199,13 +174,15 @@ QString signature_of(const ElementData& element)
    return element.id + QLatin1Char('/') + QString::number(static_cast<int>(element.kind)) +
           (has_side_label(element) ? QLatin1Char('l') : QLatin1Char('-')) +
           (suggests ? QLatin1Char('s') : QLatin1Char('-')) +
+          (element.kind == ElementKind::Rows && !element.items.empty() ? QLatin1Char('a') : QLatin1Char('-')) +
           (element.takes_enter ? QLatin1Char('e') : QLatin1Char('-'));
 }
 
 bool is_container(ElementKind kind)
 {
    return kind == ElementKind::Split || kind == ElementKind::Column || kind == ElementKind::Row ||
-          kind == ElementKind::Scroll || kind == ElementKind::Section || kind == ElementKind::Tabs;
+          kind == ElementKind::Scroll || kind == ElementKind::Section || kind == ElementKind::Tabs ||
+          kind == ElementKind::Field || kind == ElementKind::Group;
 }
 
 void FormView::make_container(Node& node, const ElementData& element)
@@ -252,6 +229,25 @@ void FormView::make_container(Node& node, const ElementData& element)
       {
          box->set_title(shown.label);
          box->set_open(is_true(shown.value));
+      };
+      break;
+   }
+
+   case ElementKind::Group:
+   {
+      auto* const group = new QWidget(this);
+      auto* const title = new KTitleWidget(group);
+      title->setLevel(HEADING_LEVEL);
+      node.body = new QWidget(group);
+      auto* const layout = new QVBoxLayout(group);
+      layout->setContentsMargins(0, GROUP_SPACING, 0, 0);
+      layout->addWidget(title);
+      layout->addWidget(node.body);
+      node.widget = group;
+      node.update = [title](const ElementData& shown, bool /*is_typing*/)
+      {
+         title->setText(shown.label.toHtmlEscaped());
+         title->setVisible(!shown.label.isEmpty());
       };
       break;
    }
@@ -352,7 +348,7 @@ void FormView::make_button(Node& node, const ElementData& element)
    {
       auto* const button = new QPushButton(this);
       node.widget = button;
-      node.update = [button](const ElementData& shown, bool /*is_typing*/) { button->setText(shown.label); };
+      node.update = [button](const ElementData& shown, bool /*is_typing*/) { show_role(*button, shown); };
       connect(button, &QPushButton::clicked, this, [this, id = node.id] { studio.press(id); });
    }
    else if (element.kind == ElementKind::Menu)
@@ -382,7 +378,7 @@ void FormView::make_button(Node& node, const ElementData& element)
       node.widget = button;
       node.update = [button](const ElementData& shown, bool /*is_typing*/)
       {
-         button->setText(shown.label);
+         show_role(*button, shown);
          button->setChecked(is_true(shown.value));
       };
       connect(button, &QToolButton::clicked, this, [this, button, id = node.id]
@@ -673,6 +669,16 @@ std::unique_ptr<FormView::Node> FormView::make_node(const ElementData& element)
 
    case ElementKind::Rows:
    {
+      if (!element.items.empty())
+      {
+         auto* const list = new ActionList(studio, element.id, this);
+         list->setSizePolicy(QSizePolicy::Expanding, element.grows ? QSizePolicy::Expanding : QSizePolicy::Fixed);
+         node->widget = list;
+         node->update = [list](const ElementData& shown, bool /*is_typing*/) { list->show_list(shown); };
+         node->read = [list] { return list->rows().value(); };
+         break;
+      }
+
       auto* const rows = new RowList(studio, element.id, this);
       rows->setSizePolicy(QSizePolicy::Expanding, element.grows ? QSizePolicy::Expanding : QSizePolicy::Fixed);
       node->widget = rows;
@@ -694,7 +700,12 @@ std::unique_ptr<FormView::Node> FormView::make_node(const ElementData& element)
       break;
    }
 
-   if (has_side_label(element))
+   // In the desktop's own view what has its name in itself stands in line with the controls that have one beside them.
+   const bool is_named_inside =
+      element.kind == ElementKind::Check || (element.kind == ElementKind::Field && element.label.isEmpty());
+   node->is_padded = is_native && is_named_inside;
+
+   if (has_side_label(element) || node->is_padded)
    {
       node->label = new QLabel(this);
       node->label->setBuddy(node->widget);
