@@ -1,7 +1,7 @@
 """!What this computer has for a target: its toolchain's parts, and an emulator to start a result in.
 
 Manifests name places with {names}: {package} (the package's folder), {home}, {workspace} (the folder the
-repositories are in, when known) and the package's own toolchain.folders. A place with an unknown name is skipped.
+repositories are in, when known) and the package's own toolchain.locations. A place with an unknown name is skipped.
 """
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ import platform
 import re
 import shlex
 import shutil
+import subprocess
 import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -30,8 +31,33 @@ EXE_SUFFIX = ".exe"
 WINE = "wine"
 ## Where Flatpak keeps applications: for everyone, and for one person (below the home folder).
 FLATPAK_FOLDERS = ("/var/lib/flatpak/app", "{home}/.local/share/flatpak/app")
+## A version in a program's answer.
+VERSION = re.compile(r"(\d+)\.(\d+)")
+## Seconds a program has to tell its version.
+VERSION_TIMEOUT = 20
 ## A {name} in a manifest's place.
 NAME = re.compile(r"\{([a-z][a-z0-9_]*)\}")
+
+
+def _numbers(text: str) -> tuple[int, ...]:
+   """!The first MAJOR.MINOR in a text.
+   @param text  the text
+   @return both numbers, or () when there is none (older than every version)
+   """
+   found = VERSION.search(text)
+   return tuple(int(n) for n in found.groups()) if found is not None else ()
+
+
+def _version(program: str) -> tuple[int, ...]:
+   """!A program's version, as its --version says it.
+   @param program  its path
+   @return MAJOR and MINOR, or () when it does not say
+   """
+   try:
+      return _numbers(subprocess.run([program, "--version"], capture_output=True, text=True, errors="replace",
+                                     timeout=VERSION_TIMEOUT, check=False).stdout)
+   except (OSError, subprocess.TimeoutExpired):
+      return ()
 
 
 def host_system() -> str:
@@ -122,27 +148,54 @@ class Host:
    def names(self, package: TargetPackage) -> dict[str, str]:
       """!What a package's {names} stand for here.
       @param package  the package
-      @return paths by name; a toolchain folder that is not found keeps its first usual place, for messages
+      @return paths by name; a location that is not found keeps its first usual place, for messages
       """
       names = dict(self._names, package=str(package.folder))
-      for name, row in package.toolchain.get("folders", {}).items():
+      for name, row in package.toolchain.get("locations", {}).items():
          given = self.environment.get(row.get("env", ""))
-         # Earlier folders may be part of later ones ({devkitpro}/devkitARM).
+         # Earlier locations may be part of later ones ({devkitpro}/devkitARM).
          usual = [p for p in (self._expanded(d, names) for d in self._of_host(row["default"])) if p is not None]
          places = ([Path(given)] if given else []) + usual
          if places:
-            names[name] = str(next((p for p in places if p.is_dir()), places[0]))
+            names[name] = str(next((p for p in places if p.exists()), places[0]))
       return names
 
    def build_path(self, package: TargetPackage) -> str:
-      """!PATH for a package's build: the package's own folders that exist here, then the environment's.
+      """!PATH for a package's build: the folders it adds that exist here, then the environment's.
       @param package  the package
       @return the PATH
       """
       names = self.names(package)
-      places = [self._expanded(p, names) for p in package.toolchain.get("path", {}).get(self.system, [])]
+      extra = package.toolchain.get("path", {}).get(self.system, {"folders": []})
+      if "unless" in extra and self._which(extra["unless"]) is not None:
+         return self.environment.get("PATH", "")
+      places = [self._expanded(p, names) for p in extra["folders"]]
       return os.pathsep.join([str(p) for p in places if p is not None and p.is_dir()]
                              + [self.environment.get("PATH", "")])
+
+   def definitions(self, package: TargetPackage) -> dict[str, str]:
+      """!The CMake variables a package sets, for this computer.
+      @param package  the package
+      @return values by name, paths written with /
+      """
+      names, out = self.names(package), {}
+      for name, value in package.toolchain.get("definitions", {}).items():
+         if all(n in names for n in NAME.findall(value)):
+            out[name] = NAME.sub(lambda m: Path(names[m.group(1)]).as_posix(), value)
+      return out
+
+   def _has_program(self, part: Mapping[str, Any], path: str) -> bool:
+      """!Whether a required program is here, and new enough when the package says so.
+      @param part  the part's object in the manifest
+      @param path  the PATH to search
+      @return True when one of its programs will do
+      """
+      # The person's own choice (CXX, say) may hold arguments after the program.
+      given = self.environment.get(part.get("env", ""), "").split()[:1]
+      found = [p for p in (self._which(n, path) for n in given + part.get("programs", [])) if p is not None]
+      if "min_version" not in part:
+         return bool(found)
+      return any(_version(p) >= _numbers(part["min_version"]) for p in found)
 
    def missing_tools(self, package: TargetPackage) -> list[str]:
       """!The toolchain parts this computer lacks.
@@ -153,10 +206,11 @@ class Host:
       for part in package.toolchain.get("requires", []):
          if self.system not in part.get("hosts", [self.system]):
             continue
-         if any(self._which(p, path) for p in part.get("programs", [])) \
+         if self._has_program(part, path) \
                  or any(self._file(f, names) for f in part.get("files", [])):
             continue
-         missing.append(part["name"] + (f" ({part['hint']})" if "hint" in part else ""))
+         wanted_version = f" {part['min_version']} or newer" if "min_version" in part else ""
+         missing.append(part["name"] + wanted_version + (f" ({part['hint']})" if "hint" in part else ""))
       return missing
 
    def _flatpak(self, app_id: str) -> list[str] | None:
