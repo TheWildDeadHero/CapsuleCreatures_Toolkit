@@ -4,14 +4,21 @@ mod ask;
 mod canvas;
 mod cells;
 mod code_view;
+mod commands;
 mod completion;
 mod fields;
 mod form_view;
 mod menu_button;
 mod narrow;
+mod native;
+mod onboarding;
 mod performance;
+mod preferences;
+mod python_view;
 mod row_list;
+mod shortcuts;
 mod sound;
+mod start_page;
 mod studio;
 mod styles;
 mod suggestions;
@@ -26,6 +33,16 @@ use studio_core::studio::launch::{self, EXIT_USAGE, Wanted};
 
 /// The application's id.
 const APP_ID: &str = "org.capsulecreatures.carnelian";
+
+/// The application's own icons. GTK finds them below a path made of the application's id.
+static ICONS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/carnelian.gresource"));
+
+/// Makes the application's icons known.
+fn add_icons() {
+   if let Ok(icons) = gio::Resource::from_data(&glib::Bytes::from_static(ICONS)) {
+      gio::resources_register(&icons);
+   }
+}
 
 fn main() -> glib::ExitCode {
    let mut words = std::env::args_os().map(|word| word.to_string_lossy().into_owned());
@@ -45,6 +62,7 @@ fn main() -> glib::ExitCode {
          return glib::ExitCode::from(EXIT_USAGE);
       }
    };
+   add_icons();
    let app = adw::Application::builder()
       .application_id(APP_ID)
       .flags(gio::ApplicationFlags::NON_UNIQUE)

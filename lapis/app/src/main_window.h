@@ -13,9 +13,6 @@
 #include <QTimer>
 
 class KHelpMenu;
-class KPageWidget;
-class KPageWidgetItem;
-class QAbstractItemView;
 class QAction;
 class QLabel;
 class QListWidget;
@@ -25,7 +22,8 @@ class QToolBar;
 namespace lapis
 {
 
-class FormView;
+class DesktopActions;
+class PageArea;
 class PerformanceWatch;
 class SoundPlayer;
 
@@ -47,9 +45,23 @@ protected:
    void closeEvent(QCloseEvent* event) override;
    void dragEnterEvent(QDragEnterEvent* event) override;
    void dropEvent(QDropEvent* event) override;
-   bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
+   /// Whether the window looks and works as Plasma's own applications.
+   bool is_native() const;
+
+   /// Shows the choice of a view instead of everything else.
+   void show_welcome();
+
+   /// Shows the window in a view.
+   void use_view(const QString& view);
+
+   /// Opens the settings.
+   void open_settings();
+
+   /// Asks for attention when a build ended while the user works elsewhere.
+   void watch_build();
+
    /// Gives the page in front what the user typed into a field and did not leave yet.
    void commit();
 
@@ -71,11 +83,14 @@ private:
    /// Makes the page list for a newly opened game.
    void build_pages();
 
-   /// Shows the pages' titles, with a star where there are unsaved changes, and keeps their tips.
-   void show_page_labels(const ::rust::Vec<PageData>& labels);
-
    /// Shows the menus' texts and states, and makes the menus where they differ.
    void show_menus();
+
+   /// Makes the menus.
+   void build_menus(const ::rust::Vec<MenuData>& entries);
+
+   /// Makes the Help menu.
+   void build_help_menu();
 
    /// Shows what stands on the build's tool bar, and makes its buttons where they differ.
    void show_build_tools();
@@ -91,11 +106,18 @@ private:
    /// Runs while something moves by itself.
    QTimer clock;
    QElapsedTimer time;
-   KPageWidget* pages = nullptr;
-   QList<KPageWidgetItem*> page_items;
-   QStringList page_tips;
-   QAbstractItemView* page_list = nullptr;
-   QList<FormView*> forms;
+   PageArea* pages = nullptr;
+
+   /// The view's name; empty until the user chose one.
+   QString view;
+
+   /// What the Plasma view has beside the Studio's own menus.
+   DesktopActions* desktop = nullptr;
+
+   /// What the command line names, until a view is chosen.
+   QString launch_program;
+   ::rust::Vec<Line> launch_words;
+   bool is_building = false;
    QToolBar* const tools;
    QToolBar* const build_tools;
    QLabel* const status;

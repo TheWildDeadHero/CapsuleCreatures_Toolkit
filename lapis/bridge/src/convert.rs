@@ -8,9 +8,9 @@ use studio_core::compilers::PixelImage;
 use studio_core::studio as core;
 
 use crate::ffi::{
-   Area, CellFormData, CellKind, CellMarks, ColumnData, DrawData, DrawShape, ElementData, ElementKind, Line,
-   MarkData, MarkKind, MenuData, Named, QString, QuestionData, QuestionKind, RowData, RowSymbol, RowTone,
-   ShadeData, SheetData, TipData, ToneData,
+   ActionRole, Area, CellFormData, CellKind, CellMarks, ColumnData, DrawData, DrawShape, ElementData,
+   ElementKind, LayoutData, Line, MarkData, MarkKind, MenuData, Named, PaneData, PaneDock, PlaceData,
+   QString, QuestionData, QuestionKind, RowData, RowSymbol, RowTone, ShadeData, SheetData, TipData, ToneData,
 };
 
 fn text(value: &str) -> QString {
@@ -53,6 +53,101 @@ fn kind(value: core::Kind) -> ElementKind {
       core::Kind::Canvas => ElementKind::Canvas,
       core::Kind::Decimal => ElementKind::Decimal,
       core::Kind::Menu => ElementKind::Menu,
+      core::Kind::Field => ElementKind::Field,
+      core::Kind::Group => ElementKind::Group,
+   }
+}
+
+fn role(value: core::Role) -> ActionRole {
+   match value {
+      core::Role::None => ActionRole::None,
+      core::Role::Add => ActionRole::Add,
+      core::Role::Duplicate => ActionRole::Duplicate,
+      core::Role::Rename => ActionRole::Rename,
+      core::Role::Remove => ActionRole::Remove,
+      core::Role::Up => ActionRole::Up,
+      core::Role::Down => ActionRole::Down,
+      core::Role::Clear => ActionRole::Clear,
+      core::Role::Browse => ActionRole::Browse,
+      core::Role::Play => ActionRole::Play,
+      core::Role::Stop => ActionRole::Stop,
+      core::Role::First => ActionRole::First,
+      core::Role::Previous => ActionRole::Previous,
+      core::Role::Next => ActionRole::Next,
+      core::Role::Paint => ActionRole::Paint,
+      core::Role::Rectangle => ActionRole::Rectangle,
+      core::Role::Fill => ActionRole::Fill,
+      core::Role::Empty => ActionRole::Empty,
+      core::Role::Erase => ActionRole::Erase,
+      core::Role::Pick => ActionRole::Pick,
+      core::Role::Area => ActionRole::Area,
+      core::Role::Event => ActionRole::Event,
+      core::Role::Object => ActionRole::Object,
+      core::Role::Override => ActionRole::Override,
+   }
+}
+
+/// The navigation list.
+pub fn places(values: &[core::Place]) -> Vec<PlaceData> {
+   let place = |value: &core::Place| PlaceData {
+      id: text(&value.id),
+      page: text(&value.page),
+      title: text(&value.title),
+      group: text(&value.group),
+      tip: text(&value.tip),
+      is_part: value.is_part,
+      is_dirty: value.is_dirty,
+   };
+   values.iter().map(place).collect()
+}
+
+/// A page taken apart; an empty one where there is none.
+pub fn layout(value: Option<core::Layout>, pictures: &Pictures) -> LayoutData {
+   let shown = |own: &core::Element| elements(std::slice::from_ref(own), pictures);
+   let row = |id: &str, own: Vec<core::Element>| {
+      if own.is_empty() {
+         return Vec::new();
+      }
+
+      let mut row = core::Element::new(core::Kind::Row, id, "");
+      row.children = own;
+      shown(&row)
+   };
+   // Rows inside a row would wrap one by one.
+   let tools = |own: Vec<core::Element>| {
+      own.into_iter().flat_map(|tool| match tool.kind {
+         core::Kind::Row => tool.children,
+         _ => vec![tool],
+      })
+   };
+   let pane = |own: &core::Pane| PaneData {
+      id: text(&own.id),
+      title: text(&own.title),
+      tip: text(&own.tip),
+      dock: match own.dock {
+         core::Dock::Start => PaneDock::Start,
+         core::Dock::End => PaneDock::End,
+         core::Dock::Bottom => PaneDock::Bottom,
+      },
+      width: own.width,
+      form: shown(&own.form),
+   };
+
+   match value {
+      Some(value) => LayoutData {
+         help: text(&value.help),
+         tools: row("tools", tools(value.tools).collect()),
+         panes: value.panes.iter().map(pane).collect(),
+         main: shown(&value.main),
+         foot: row("foot", value.foot),
+      },
+      None => LayoutData {
+         help: QString::default(),
+         tools: Vec::new(),
+         panes: Vec::new(),
+         main: Vec::new(),
+         foot: Vec::new(),
+      },
    }
 }
 
@@ -296,6 +391,7 @@ fn add_element(element: &core::Element, pictures: &Pictures, out: &mut Vec<Eleme
       highest: element.highest,
       digits: i32::try_from(element.digits).unwrap_or_default(),
       items: menus(&element.items),
+      role: role(element.role),
       width: element.width,
       choices: named(&element.choices),
       columns: columns.collect(),
@@ -333,6 +429,7 @@ fn add_menu(item: &core::MenuItem, out: &mut Vec<MenuData>) {
       has_check: item.checked.is_some(),
       checked: item.checked == Some(true),
       child_count: count(item.items.len()),
+      role: role(item.role),
    });
    item.items.iter().for_each(|child| add_menu(child, out));
 }

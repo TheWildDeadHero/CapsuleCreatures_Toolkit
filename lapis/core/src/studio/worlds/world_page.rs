@@ -8,6 +8,7 @@ use super::import_form::{ImportDeed, ImportForm};
 use crate::error::Outcome;
 use crate::studio::canvas::Canvas;
 use crate::studio::form::{Element, Input, Kind, MenuItem};
+use crate::studio::native::Part;
 use crate::studio::notebook::Notebook;
 use crate::studio::page::{Answer, Ask, AskKind, Completion, Page, SoundChange};
 use crate::studio::{Game, GameRef, plugins};
@@ -627,6 +628,29 @@ impl Page for WorldPage {
          (Some((_, form)), _) => form.form(),
          (None, Some(_)) => self.tabs.form(),
          (None, None) => Self::empty_page(&self.game),
+      }
+   }
+
+   fn parts(&self) -> Vec<Part> {
+      if self.import.is_none() && self.world.is_some() {
+         self.tabs.parts()
+      } else {
+         Vec::new()
+      }
+   }
+
+   fn front_part(&self) -> Option<String> {
+      self
+         .tabs
+         .front_part()
+         .filter(|_| self.import.is_none() && self.world.is_some())
+   }
+
+   fn front_form(&self) -> Element {
+      if self.import.is_none() && self.world.is_some() {
+         self.tabs.front_form()
+      } else {
+         self.form()
       }
    }
 

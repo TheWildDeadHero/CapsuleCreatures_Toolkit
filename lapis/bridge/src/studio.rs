@@ -8,14 +8,18 @@ use std::time::Duration;
 use cxx_qt::CxxQtType;
 use studio_core::studio::launch::{self, EXIT_USAGE, Wanted};
 use studio_core::studio::{
-   Answer, Button, Canvas, Input, Page, Pointer, Scroll, Settings, Side, SoundChange, StudioWindow,
+   Answer, Button, Canvas, Input, Page, Pointer, Scroll, Settings, Side, SoundChange, StudioWindow, View,
 };
 
 use crate::convert::{self, Pictures};
 use crate::ffi::{
-   Area, CompletionData, DrawData, ElementData, LaunchData, Line, MenuData, Named, PageData, PointerAction,
-   QString, QuestionData, Reply, ScrollData, ScrollKind, SheetData, SoundData, Studio,
+   Area, CompletionData, DrawData, ElementData, LaunchData, LayoutData, Line, MenuData, Named, PageData,
+   PlaceData, PointerAction, QString, QuestionData, Reply, ScrollData, ScrollKind, SheetData, SoundData,
+   Studio,
 };
+
+/// The name the application keeps its choice of a view under.
+const APPLICATION: &str = "lapis";
 
 const MS_PER_SECOND: f64 = 1000.0;
 
@@ -208,6 +212,35 @@ impl Studio {
       form
          .map(|form| convert::elements(&[form], &self.rust().pictures))
          .unwrap_or_default()
+   }
+
+   pub(crate) fn use_chosen_view(&self) -> QString {
+      let chosen = self.rust().window.borrow_mut().use_chosen_view(APPLICATION);
+      QString::from(chosen.map_or("", View::key))
+   }
+
+   pub(crate) fn choose_view(self: Pin<&mut Self>, view: &QString) {
+      if let Some(view) = View::named(&view.to_string()) {
+         self.change(|window| window.choose_view(APPLICATION, view));
+      }
+   }
+
+   pub(crate) fn places(&self) -> Vec<PlaceData> {
+      convert::places(&self.rust().window.borrow().places())
+   }
+
+   pub(crate) fn place(&self) -> QString {
+      QString::from(&self.rust().window.borrow().place())
+   }
+
+   pub(crate) fn go_to(self: Pin<&mut Self>, place: &QString) {
+      self.change(|window| window.go_to(&place.to_string()));
+   }
+
+   pub(crate) fn layout(&self) -> LayoutData {
+      let layout = self.rust().window.borrow().layout();
+      self.rust().pictures.tidy();
+      convert::layout(layout, &self.rust().pictures)
    }
 
    pub(crate) fn hover_elements(&self) -> Vec<ElementData> {

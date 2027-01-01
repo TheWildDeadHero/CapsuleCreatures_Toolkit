@@ -6,7 +6,7 @@ description = "The Studio as a GNOME application"
 license = "MPL-2.0"
 
 [dependencies]
-adw = { package = "libadwaita", version = "0.9", features = ["v1_7"] }
+adw = { package = "libadwaita", version = "0.9", features = ["v1_8"] }
 gstreamer = "0.25"
 gstreamer-app = "0.25"
 gtk = { package = "gtk4", version = "0.11", features = ["v4_14"] }

@@ -45,6 +45,45 @@ pub mod ffi {
       Canvas,
       Decimal,
       Menu,
+      Field,
+      Group,
+   }
+
+   /// What a button, a tool or an action is for; see `studio_core::studio::Role`.
+   #[derive(Clone, Copy, Debug, PartialEq)]
+   enum ActionRole {
+      None,
+      Add,
+      Duplicate,
+      Rename,
+      Remove,
+      Up,
+      Down,
+      Clear,
+      Browse,
+      Play,
+      Stop,
+      First,
+      Previous,
+      Next,
+      Paint,
+      Rectangle,
+      Fill,
+      Empty,
+      Erase,
+      Pick,
+      Area,
+      Event,
+      Object,
+      Override,
+   }
+
+   /// Where a pane stands; see `studio_core::studio::Dock`.
+   #[derive(Clone, Copy, Debug, PartialEq)]
+   enum PaneDock {
+      Start,
+      End,
+      Bottom,
    }
 
    /// What a draw puts on the canvas; see `studio_core::studio::DrawKind`.
@@ -269,8 +308,9 @@ pub mod ffi {
       highest: i64,
       /// Digits after the point: a decimal's limits and step count in the last one.
       digits: i32,
-      /// The entries of a menu button.
+      /// The entries of a menu button, or the actions of a list: each is the press of a button.
       items: Vec<MenuData>,
+      role: ActionRole,
       width: i32,
       choices: Vec<Named>,
       columns: Vec<ColumnData>,
@@ -295,6 +335,42 @@ pub mod ffi {
       has_check: bool,
       checked: bool,
       child_count: i32,
+      role: ActionRole,
+   }
+
+   /// An entry of the navigation list; see `studio_core::studio::Place`.
+   #[derive(Clone, Debug)]
+   struct PlaceData {
+      id: QString,
+      page: QString,
+      title: QString,
+      group: QString,
+      tip: QString,
+      is_part: bool,
+      is_dirty: bool,
+   }
+
+   /// A pane at the side of a page; see `studio_core::studio::Pane`.
+   #[derive(Clone, Debug)]
+   struct PaneData {
+      id: QString,
+      title: QString,
+      tip: QString,
+      dock: PaneDock,
+      width: i32,
+      form: Vec<ElementData>,
+   }
+
+   /// A page taken apart for the desktop's own view; see `studio_core::studio::Layout`.
+   #[derive(Clone, Debug)]
+   struct LayoutData {
+      help: QString,
+      /// One row with every tool; empty where there are none.
+      tools: Vec<ElementData>,
+      panes: Vec<PaneData>,
+      main: Vec<ElementData>,
+      /// One row; empty where there is nothing.
+      foot: Vec<ElementData>,
    }
 
    /// A page's names: the title tells with a star that it has unsaved changes, and the tip what is open in it.
@@ -416,6 +492,25 @@ pub mod ffi {
 
       /// The form of the page in front.
       fn form(self: &Studio) -> Vec<ElementData>;
+
+      /// The name of the view the user chose ("native" or "python"), which is the window's from then on; empty before
+      /// the first choice.
+      fn use_chosen_view(self: &Studio) -> QString;
+
+      /// Remembers the view and shows the window in it.
+      fn choose_view(self: Pin<&mut Studio>, view: &QString);
+
+      /// The pages and their parts.
+      fn places(self: &Studio) -> Vec<PlaceData>;
+
+      /// The id of the place in front.
+      fn place(self: &Studio) -> QString;
+
+      /// Brings a place to the front.
+      fn go_to(self: Pin<&mut Studio>, place: &QString);
+
+      /// The page in front, taken apart for the desktop's own view.
+      fn layout(self: &Studio) -> LayoutData;
 
       /// The elements that follow the mouse.
       fn hover_elements(self: &Studio) -> Vec<ElementData>;

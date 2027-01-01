@@ -8,6 +8,7 @@
 #include <QAbstractItemView>
 #include <QComboBox>
 #include <QFormLayout>
+#include <QGridLayout>
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QLabel>
@@ -30,6 +31,27 @@ namespace
 
 /// Largest width of a number or a choice that stands alone, pixels.
 constexpr int MOST_FIELD_WIDTH = 360;
+
+/// Largest width of a number in the desktop's own view, pixels: it asks for room for the largest one there can be.
+constexpr int MOST_NUMBER_WIDTH = 140;
+
+/// Largest width of a line of text in the desktop's own view, pixels.
+constexpr int MOST_LINE_WIDTH = 560;
+
+/// From this number on, short fields stand in two columns, and from the next one in three.
+constexpr size_t TWO_COLUMNS_FROM = 4;
+constexpr size_t THREE_COLUMNS_FROM = 9;
+constexpr size_t TWO_COLUMNS = 2;
+constexpr size_t THREE_COLUMNS = 3;
+
+/// Room between such columns, pixels.
+constexpr int COLUMN_SPACING = 24;
+
+/// Cells of such a column: the name, the control and the room after it.
+constexpr int GRID_CELLS = 3;
+
+/// Widest name that others are lined up with, pixels.
+constexpr int MOST_LABEL_WIDTH = 260;
 
 /// Whether the control is given a width by its row instead of asking for one.
 bool is_field(ElementKind kind)
@@ -54,6 +76,11 @@ FormView::FormView(Studio& studio, bool is_live, QWidget* parent) : QWidget(pare
 }
 
 FormView::~FormView() = default;
+
+void FormView::use_native_layout()
+{
+   is_native = true;
+}
 
 void FormView::send(const QString& id, const QString& value)
 {
@@ -166,7 +193,7 @@ void FormView::update_node(Node& node, const ElementData& element)
    const bool is_typing = node.value == element.value && node.widget->isAncestorOf(focusWidget());
    node.value = element.value;
 
-   if (node.label != nullptr)
+   if (node.label != nullptr && !node.is_padded)
    {
       node.label->setText(side_text(element.label));
       node.label->setToolTip(element.tip);
@@ -269,7 +296,12 @@ void FormView::arrange_row(Node& node, const Elements& elements, const std::vect
       const Node& child = *node.children[i];
       const ElementData& element = elements[places[i]];
 
-      if (child.label != nullptr)
+      if (is_native)
+      {
+         limit_width(child);
+      }
+
+      if (child.label != nullptr && !child.is_padded)
       {
          layout->addWidget(child.label);
       }
@@ -282,6 +314,20 @@ void FormView::arrange_row(Node& node, const Elements& elements, const std::vect
       }
 
       layout->addWidget(child.widget);
+   }
+}
+
+void FormView::limit_width(const Node& field) const
+{
+   const bool is_number = field.kind == ElementKind::Number || field.kind == ElementKind::Decimal;
+
+   if (is_number || field.kind == ElementKind::Choice)
+   {
+      field.widget->setMaximumWidth(is_native && is_number ? MOST_NUMBER_WIDTH : MOST_FIELD_WIDTH);
+   }
+   else if (is_native && field.kind == ElementKind::Line)
+   {
+      field.widget->setMaximumWidth(MOST_LINE_WIDTH);
    }
 }
 
@@ -311,13 +357,16 @@ void FormView::arrange_column(Node& node, const Elements& elements, const std::v
 
    for (size_t i = 0; i < node.children.size(); i++)
    {
-      const Node& child = *node.children[i];
+      limit_width(*node.children[i]);
 
-      // Numbers and choices as wide as the window are harder to read than short ones.
-      if (child.kind == ElementKind::Number || child.kind == ElementKind::Decimal || child.kind == ElementKind::Choice)
+      if (const size_t taken = is_native ? arrange_short_fields(node, i, *layout) : 0; taken > 0)
       {
-         child.widget->setMaximumWidth(MOST_FIELD_WIDTH);
+         form = nullptr;
+         i += taken - 1;
+         continue;
       }
+
+      const Node& child = *node.children[i];
 
       const bool is_wide = child.kind == ElementKind::Lines || (child.kind == ElementKind::Code && !child.is_single) ||
                            child.kind == ElementKind::Rows;
@@ -357,6 +406,94 @@ void FormView::arrange_column(Node& node, const Elements& elements, const std::v
    layout->addSpacerItem(node.rest);
 }
 
+size_t FormView::arrange_short_fields(Node& node, size_t first, QVBoxLayout& layout) const
+{
+   const auto is_short = [](const std::unique_ptr<Node>& child)
+   {
+      const ElementKind kind = child->kind;
+      return child->label != nullptr &&
+             (kind == ElementKind::Number || kind == ElementKind::Decimal || kind == ElementKind::Choice);
+   };
+   const auto from = node.children.begin() + static_cast<std::ptrdiff_t>(first);
+   const auto count = static_cast<size_t>(std::find_if_not(from, node.children.end(), is_short) - from);
+
+   if (node.kind != ElementKind::Group || count < TWO_COLUMNS_FROM)
+   {
+      return 0;
+   }
+
+   const size_t columns = count < THREE_COLUMNS_FROM ? TWO_COLUMNS : THREE_COLUMNS;
+   const size_t rows = (count + columns - 1) / columns;
+   auto* const grid = new QGridLayout;
+
+   for (size_t at = 0; at < count; at++)
+   {
+      Node& child = *node.children[first + at];
+      child.is_in_columns = true;
+      limit_width(child);
+      const auto row = static_cast<int>(at % rows);
+      const auto column = static_cast<int>(at / rows) * GRID_CELLS;
+      child.label->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+      grid->addWidget(child.label, row, column);
+      grid->addWidget(child.widget, row, column + 1);
+      grid->setColumnMinimumWidth(column + GRID_CELLS - 1, COLUMN_SPACING);
+   }
+
+   grid->setColumnStretch(static_cast<int>(columns) * GRID_CELLS, 1);
+   layout.addLayout(grid);
+   return count;
+}
+
+void FormView::line_up_page(const Node& page) const
+{
+   QList<QLabel*> labels;
+   line_up(page, labels);
+   int widest = 0;
+
+   for (const QLabel* const label : std::as_const(labels))
+   {
+      widest = std::max(widest, label->sizeHint().width());
+   }
+
+   for (QLabel* const label : std::as_const(labels))
+   {
+      label->setMinimumWidth(std::min(widest, MOST_LABEL_WIDTH));
+      label->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+   }
+}
+
+void FormView::line_up(const Node& node, QList<QLabel*>& labels) const
+{
+   for (const std::unique_ptr<Node>& child : node.children)
+   {
+      const ElementKind kind = child->kind;
+
+      if (child->label != nullptr && !child->is_in_columns && node.kind != ElementKind::Row &&
+          node.kind != ElementKind::Field && kind != ElementKind::Rows && kind != ElementKind::Lines)
+      {
+         labels.append(child->label);
+      }
+
+      if (!is_container(kind) || kind == ElementKind::Field || kind == ElementKind::Row)
+      {
+         continue;
+      }
+
+      // Panes and tabs are pages of their own.
+      if (kind == ElementKind::Group || kind == ElementKind::Column || kind == ElementKind::Scroll)
+      {
+         line_up(*child, labels);
+      }
+      else
+      {
+         for (const std::unique_ptr<Node>& page : child->children)
+         {
+            line_up_page(*page);
+         }
+      }
+   }
+}
+
 void FormView::arrange(Node& node, const Elements& elements, const std::vector<size_t>& places)
 {
    std::vector<std::unique_ptr<Node>> old = std::exchange(node.children, {});
@@ -393,6 +530,7 @@ void FormView::arrange(Node& node, const Elements& elements, const std::vector<s
    for (const std::unique_ptr<Node>& child : node.children)
    {
       nodes.insert(child->id, child.get());
+      child->is_in_columns = false;
 
       // Panes and the pages of tabs have room around what is in them.
       child->has_margins = child->has_margins || lays_out_itself;
@@ -415,6 +553,7 @@ void FormView::arrange(Node& node, const Elements& elements, const std::vector<s
       break;
 
    case ElementKind::Row:
+   case ElementKind::Field:
       arrange_row(node, elements, places);
       break;
 
@@ -550,6 +689,11 @@ void FormView::show_form(const ::rust::Vec<ElementData>& elements)
    }
 
    show_element(*root, elements, 0);
+
+   if (is_native)
+   {
+      line_up_page(*root);
+   }
 }
 
 void FormView::update_values(const ::rust::Vec<ElementData>& elements)

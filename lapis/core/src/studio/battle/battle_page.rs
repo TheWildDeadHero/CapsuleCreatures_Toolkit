@@ -12,6 +12,7 @@ use crate::error::Outcome;
 use crate::studio::GameRef;
 use crate::studio::canvas::Canvas;
 use crate::studio::form::{Element, Input, Kind, MenuItem, Row};
+use crate::studio::native::Part;
 use crate::studio::page::{Answer, Ask, AskKind, Completion, Page};
 
 mod files;
@@ -212,6 +213,13 @@ impl OpenBattle {
       }
 
       let chosen = self.panel().map(Panel::id).unwrap_or_default();
+      let mut shown = vec![Element::rows(NAVIGATOR, chosen, rows).growing()];
+      shown.extend(self.remarks());
+      column("battle.side", shown).wide(NAVIGATOR_WIDTH)
+   }
+
+   /// The file the panel in front edits, and whether the battle data compiles.
+   fn remarks(&self) -> Vec<Element> {
       let document = self.panel().and_then(|panel| panel.document());
       let editing = document.map(|document| format!("Editing {}", file_text(&document)));
       let (verdict, tip) = match self.session.verdict() {
@@ -222,15 +230,10 @@ impl OpenBattle {
             (shortened(&text), text)
          }
       };
-      column(
-         "battle.side",
-         vec![
-            Element::rows(NAVIGATOR, chosen, rows).growing(),
-            Element::note("battle.file", editing.unwrap_or_default()),
-            Element::note("battle.compiled", verdict).with_tip(tip),
-         ],
-      )
-      .wide(NAVIGATOR_WIDTH)
+      vec![
+         Element::note("battle.file", editing.unwrap_or_default()),
+         Element::note("battle.compiled", verdict).with_tip(tip),
+      ]
    }
 
    fn form(&self) -> Element {
@@ -243,6 +246,18 @@ impl OpenBattle {
          vec![self.navigator(), front.growing()],
       )
       .growing()
+   }
+
+   /// The panel in front without the navigator; what the navigator tells stands below it.
+   fn front_form(&self) -> Element {
+      let prefix = self.prefix();
+      let mut shown: Vec<Element> = self
+         .panel()
+         .map(|panel| panel.form().prefixed(&prefix))
+         .into_iter()
+         .collect();
+      shown.extend(self.remarks());
+      Element::group(Kind::Column, "battle.panel", shown).growing()
    }
 
    /// Compiles a while after the last change, beside the window. Tells whether there is a new result.
@@ -507,6 +522,35 @@ impl Page for BattlePage {
          (Some(form), _) => form.form(),
          (None, Some(open)) => open.form(),
          (None, None) => self.start_page(),
+      }
+   }
+
+   fn parts(&self) -> Vec<Part> {
+      let open = self.open.as_ref().filter(|_| self.form.is_none());
+      let groups = open.into_iter().flat_map(|open| &open.groups);
+      let part = |group: &Group, panel: &dyn Panel| Part {
+         id: panel.id().to_string(),
+         title: panel.title().to_string(),
+         group: group.title.to_string(),
+         tip: panel
+            .document()
+            .map(|document| format!("Edits {}", file_text(&document)))
+            .unwrap_or_default(),
+      };
+      groups
+         .flat_map(|group| group.panels.iter().map(move |panel| part(group, panel.as_ref())))
+         .collect()
+   }
+
+   fn front_part(&self) -> Option<String> {
+      let open = self.open.as_ref().filter(|_| self.form.is_none())?;
+      Some(open.panel()?.id().to_string())
+   }
+
+   fn front_form(&self) -> Element {
+      match self.open.as_ref().filter(|_| self.form.is_none()) {
+         Some(open) => open.front_form(),
+         None => self.form(),
       }
    }
 

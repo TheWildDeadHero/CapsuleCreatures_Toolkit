@@ -4,6 +4,7 @@
 use std::rc::Rc;
 
 use super::canvas::Paint;
+use super::native::Role;
 use crate::compilers::PixelImage;
 
 /// What an [`Element`] is.
@@ -63,6 +64,10 @@ pub enum Kind {
    Decimal,
    /// A button that opens [`Element::items`]; the chosen one's id comes as its value.
    Menu,
+   /// A line of a form in a desktop's own view: the label names the controls inside.
+   Field,
+   /// Lines of a form that belong together, under the label; only in a desktop's own view.
+   Group,
 }
 
 /// One of the options of a [`Kind::Choice`].
@@ -243,8 +248,11 @@ pub struct Element {
    pub step: i64,
    /// Digits after the point of a [`Kind::Decimal`].
    pub digits: u32,
-   /// The entries of a [`Kind::Menu`].
+   /// The entries of a [`Kind::Menu`]; in a desktop's own view the actions of a [`Kind::Rows`], each the press of a
+   /// button.
    pub items: Vec<MenuItem>,
+   /// What a button or a tool is for; only in a desktop's own view.
+   pub role: Role,
    /// Width it starts with in a [`Kind::Split`], in pixels (0: what is left).
    pub width: i32,
    /// The options.
@@ -294,6 +302,7 @@ impl Element {
          step: 0,
          digits: 0,
          items: Vec::new(),
+         role: Role::None,
          width: 0,
          choices: Vec::new(),
          columns: Vec::new(),
@@ -545,7 +554,7 @@ impl Element {
    pub fn fills_height(&self) -> bool {
       match self.kind {
          Kind::Split | Kind::Tabs | Kind::Scroll => true,
-         Kind::Column | Kind::Row => self.children.iter().any(Self::fills_height),
+         Kind::Column | Kind::Row | Kind::Group | Kind::Field => self.children.iter().any(Self::fills_height),
          Kind::Section => self.value == true.to_string() && self.children.iter().any(Self::fills_height),
          Kind::Rows | Kind::Canvas | Kind::Code | Kind::Lines => self.grows,
          _ => false,
@@ -777,6 +786,8 @@ pub struct MenuItem {
    pub checked: Option<bool>,
    /// The entries of its submenu.
    pub items: Vec<MenuItem>,
+   /// What it is for, where it is the action of a list.
+   pub role: Role,
 }
 
 impl MenuItem {

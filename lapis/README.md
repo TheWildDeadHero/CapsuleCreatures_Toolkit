@@ -26,6 +26,17 @@ build/lapis/bin/projectlapis [PROJECT.json]
 It needs Rust 1.93, CMake, Extra CMake Modules, Qt 6 (Widgets, Multimedia) and the KDE Frameworks named in
 `app/CMakeLists.txt`. Opening a game needs the engine beside it, or its folder in `CAPSULE_ENGINE`.
 
+## Views
+
+The first start asks how the Studio should look and work; *Settings > Configure CapsuleCreatures Studio...*
+(`Ctrl+Shift+,`) changes it at any time, and what is open stays open with its unsaved changes.
+
+- **KDE Plasma** (the usual one) looks and works like KDE's own applications: every page and part in a sidebar with a
+  filter (`Ctrl+K`, `F9` hides it), the page with its tools above it, panels that can be moved, closed and brought back
+  (*View > Panels*), menus and tool bars that can be hidden, a list's actions above it, in its context menu and on keys,
+  a search for every action (`Ctrl+Alt+I`), and shortcuts that can be changed.
+- **Python editor** is the layout of the Python editor: the pages at the left, their parts in tabs.
+
 ## Where things are
 
 | Folder | What it holds |
@@ -41,6 +52,10 @@ It needs Rust 1.93, CMake, Extra CMake Modules, Qt 6 (Widgets, Multimedia) and t
 | `core/src/studio` | the window as data: `form.rs` (controls), `canvas.rs` (pictures), `page.rs` (a page), `window.rs`, and a folder per page |
 | `cli/src` | `studio-native`: the same commands as `capsule-studio` |
 | `bridge/src`, `app/src` | the window object for Qt, and the KDE controls that show it |
+| `core/src/studio/native` | how the native views arrange a page: tools, panels, the main part |
+| `app/src/native` | the KDE Plasma view: the sidebar, a page with its panels, menus and tool bars |
+| `app/src/python_view.*` | the Python editor's layout |
+| `app/src/view_chooser.*`, `settings_dialog.*` | the choice of the view at the first start and later |
 | `tests/parity` | the comparisons with the Python editor and the engine |
 
 To add or change an editor, change its page in `core/src/studio`: both applications show it. Only a new kind of
