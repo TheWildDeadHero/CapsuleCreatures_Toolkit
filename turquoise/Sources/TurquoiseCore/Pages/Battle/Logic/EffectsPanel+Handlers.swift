@@ -111,7 +111,7 @@ extension EffectsPanel
 
       return .group("Hook / point", .column(
          choice.with(tip: "The hook, move phase or ruleset point the handler runs on"),
-         .scroll(.label(picked?.help ?? "", .muted)).with(height: EffectsPanel.HELP_HEIGHT),
+         picked.map { Node.scroll(.label($0.help, .muted)).with(height: EffectsPanel.HELP_HEIGHT) },
          .check(Key.PER_FOE, is_per_foe) { [weak self] in self?.set_per_foe($0) }
             .with(tip: EffectsPanel.PER_FOE_TIP, enabled: is_editable && picked?.per_foe == true),
          .row(.button("Add handler") { [weak self] in self?.add_handler(picked) }

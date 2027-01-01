@@ -11,7 +11,7 @@ final class TextTablesPanel: AssetPanel
    }
 
    private static let LIST_WIDTH = 260.0
-   private static let PREVIEW_WIDTH = 500.0
+   private static let PREVIEW_WIDTH = PreviewPane.width(zoom: ZOOM)
    private static let NUMBER_WIDTH = 60.0
    private static let KEY_WIDTH = 220.0
    private static let ZOOM = 2

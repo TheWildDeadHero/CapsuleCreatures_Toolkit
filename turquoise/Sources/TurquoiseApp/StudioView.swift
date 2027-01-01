@@ -27,6 +27,8 @@ struct StudioView: View
             .id(model.studio.front === page ? page.id : StudioView.START)
             .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
             .clipped()
+            .padding(.horizontal, Spacing.SMALL)
+            .padding(.top, Spacing.SMALL)
 
          if model.studio.build.is_log_shown
          {
@@ -38,7 +40,8 @@ struct StudioView: View
 
          Divider()
 
-         Text(model.status)
+         // A line without text would have no height.
+         Text(model.status.isEmpty ? " " : model.status)
             .lineLimit(1)
             .truncationMode(.middle)
             .help(model.status)

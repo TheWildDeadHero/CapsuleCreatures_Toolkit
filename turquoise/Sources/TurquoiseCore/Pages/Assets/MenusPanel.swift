@@ -10,7 +10,7 @@ final class MenusPanel: StylePanel
       static let PREVIEW = "menu preview"
    }
 
-   private static let PREVIEW_WIDTH = 520.0
+   private static let PREVIEW_WIDTH = PreviewPane.width(zoom: ZOOM)
    private static let OPTIONS_HEIGHT = 110.0
    private static let ZOOM = 2
    private static let MOST = 255

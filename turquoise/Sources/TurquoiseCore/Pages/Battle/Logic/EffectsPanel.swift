@@ -22,8 +22,8 @@ final class EffectsPanel: BattlePanel
    }
 
    private static let OWNERS_WIDTH = 220.0
-   private static let HANDLERS_WIDTH = 260.0
-   private static let TEXT_WIDTH = 460.0
+   private static let HANDLERS_WIDTH = 240.0
+   private static let TEXT_WIDTH = 400.0
    private static let PLACE_SEPARATOR: Character = "\t"
 
    // What is picked and how the owners are shown.

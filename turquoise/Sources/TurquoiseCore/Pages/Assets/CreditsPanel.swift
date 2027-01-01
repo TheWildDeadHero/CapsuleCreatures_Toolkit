@@ -190,7 +190,7 @@ final class CreditsPanel: AssetPanel
          let picture = PixelPicture(screen.image, zoom: CreditsPanel.ZOOM)
          return .split(is_horizontal: true, fields.with(fills: true),
                        Node.scroll(Node(.picture(picture)).with(key: Key.PREVIEW))
-                          .with(width: Double(ScreenText.WIDTH * CreditsPanel.ZOOM)))
+                          .with(width: PreviewPane.width(zoom: CreditsPanel.ZOOM)))
       }
       catch
       {

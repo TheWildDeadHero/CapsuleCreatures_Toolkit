@@ -164,7 +164,7 @@ final class TextsPanel: AssetPanel
           : problems).map { .label($0, $0.hasPrefix(TextChecks.ERROR) ? .error : .normal) })
 
       return .split(is_horizontal: true, left.with(width: TextsPanel.LIST_WIDTH), middle.with(fills: true),
-                    preview(text).with(width: Double(ScreenText.WIDTH * TextsPanel.ZOOM)))
+                    preview(text).with(width: PreviewPane.width(zoom: TextsPanel.ZOOM)))
    }
 
    private func preview(_ text: String) -> Node

@@ -71,6 +71,9 @@ struct NodeView: View
    /// The labels of a column's fields are as wide as the widest, but not wider than this.
    private static let WIDEST_LABEL: CGFloat = 180
 
+   /// The first field of a row with more controls than this isn't put below the fields of other rows.
+   fileprivate static let ALIGNED_ROW = 6
+
    /// More tabs than this become a drop-down list: they would not fit beside each other.
    private static let MOST_TABS = 5
 
@@ -98,7 +101,7 @@ struct NodeView: View
             VStack(alignment: .leading, spacing: Spacing.SMALL)
             {
                ForEach(Placed.all(items)) { item in
-                  part(item.node, label_width: width)
+                  part(item.node, label_width: item.node.leading_label == nil ? nil : width)
                      .frame(maxWidth: .infinity, maxHeight: item.node.fills ? .infinity : nil, alignment: .topLeading)
                }
             }
@@ -117,7 +120,8 @@ struct NodeView: View
             HStack(alignment: .top, spacing: Spacing.SMALL)
             {
                ForEach(Placed.all(items)) { item in
-                  part(item.node).frame(maxWidth: item.node.fills ? .infinity : nil, alignment: .topLeading)
+                  part(item.node, label_width: item.is_first ? label_width : nil)
+                     .frame(maxWidth: item.node.fills ? .infinity : nil, alignment: .topLeading)
                }
             }
 
@@ -146,6 +150,7 @@ struct NodeView: View
                .foregroundColor(Color(nsColor: style.color))
                .textSelection(.enabled)
                .fixedSize(horizontal: false, vertical: true)
+               .frame(width: label_width, alignment: .leading)
 
          default:
             field
@@ -240,11 +245,14 @@ struct NodeView: View
    /// The least height of a control, unless the node gives a smaller one.
    private func smallest(_ usual: CGFloat) -> CGFloat { node.height.map { min(CGFloat($0), usual) } ?? usual }
 
-   /// A node inside this one, at its own size if it has one.
+   /// A node inside this one, at its own size if it has one. A field for a number has no less than it needs.
    private func part(_ item: Node, label_width: CGFloat? = nil) -> some View
    {
+      let (width, height) = (item.width.map { CGFloat($0) }, item.height.map { CGFloat($0) })
+
       return NodeView(node: item, wishes: wishes, label_width: label_width)
-         .frame(width: item.width.map { CGFloat($0) }, height: item.height.map { CGFloat($0) }, alignment: .topLeading)
+         .frame(minWidth: item.is_number ? width : nil, alignment: .topLeading)
+         .frame(width: item.is_number ? nil : width, height: height, alignment: .topLeading)
    }
 
    /// The width that puts the fields of a column below each other; nil with less than two labels.
@@ -310,6 +318,16 @@ struct NodeView: View
 
 extension Node
 {
+   fileprivate var is_number: Bool
+   {
+      if case .number_field = kind
+      {
+         return true
+      }
+
+      return false
+   }
+
    fileprivate var is_picture: Bool
    {
       if case .picture = kind
@@ -375,12 +393,24 @@ extension Node
             return choice.label
 
          case .row(let items):
-            return items.first?.leading_label
+            // A long row goes on in the next lines, where nothing would be below its first field.
+            return items.count > NodeView.ALIGNED_ROW ? nil : items.first?.leading_label ?? list_label(items)
 
          default:
             return nil
       }
    }
+}
+
+/// The label of a row that is a label and a list beside it.
+private func list_label(_ items: [Node]) -> String?
+{
+   if items.count == 2, case .label(let text, _) = items[0].kind, case .list = items[1].kind
+   {
+      return text
+   }
+
+   return nil
 }
 
 /// A node with what tells it from its siblings: its key, or else its position.
@@ -439,6 +469,9 @@ private struct ChoiceView: View
 {
    private static let NONE = -1
 
+   /// Width of a list without entries, or with short ones.
+   private static let LEAST_WIDTH: CGFloat = 80
+
    let choice: Choice
 
    var body: some View
@@ -453,6 +486,7 @@ private struct ChoiceView: View
          ForEach(Array(choice.options.enumerated()), id: \.offset) { Text($1).tag($0) }
       }
       .labelsHidden()
+      .frame(minWidth: ChoiceView.LEAST_WIDTH, alignment: .leading)
    }
 
    private func choose(_ index: Int)

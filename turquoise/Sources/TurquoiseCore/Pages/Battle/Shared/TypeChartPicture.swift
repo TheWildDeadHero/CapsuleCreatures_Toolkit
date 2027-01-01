@@ -5,11 +5,9 @@ struct TypeChartPicture
    /// Points per pixel.
    static let ZOOM = 2
 
-   private static let CELL_WIDTH = 30
+   private static let LEAST_WIDTH = 30
    private static let CELL_HEIGHT = 14
    private static let MARGIN = 3
-   private static let HEADER_LETTERS = 5
-   private static let CELL_LETTERS = 4
 
    private static let BACKGROUND = DrawColor(0xFF, 0xFF, 0xFF)
    private static let LINE = DrawColor(0xD0, 0xD0, 0xD0)
@@ -27,7 +25,8 @@ struct TypeChartPicture
    let grid: [[Json]]
    let image: PixelImage
 
-   private let left: Int
+   /// Where each type's column starts, and where the last one ends.
+   private let starts: [Int]
 
    init(_ project: BattleProject)
    {
@@ -35,8 +34,20 @@ struct TypeChartPicture
       grid = ChartEdits.grid(project)
 
       let longest = types.map(PixelDrawing.width).max() ?? 0
-      left = longest + TypeChartPicture.MARGIN + TypeChartPicture.MARGIN
-      image = TypeChartPicture.draw(types, grid, left, project)
+      let left = longest + TypeChartPicture.MARGIN + TypeChartPicture.MARGIN
+      starts = TypeChartPicture.columns(types, grid, left, default_tier: ChartEdits.default_tier(project))
+      image = TypeChartPicture.draw(types, grid, starts, project)
+   }
+
+   /// Where the columns start when each is as wide as its type's name and its tiers.
+   private static func columns(_ types: [String], _ grid: [[Json]], _ left: Int, default_tier: String?) -> [Int]
+   {
+      return types.enumerated().reduce(into: [left]) { starts, type in
+         let tiers = grid.compactMap { $0.indices.contains(type.offset) ? $0[type.offset] : nil }
+         let texts = [type.element] + tiers.map { text(of: $0, default_tier: default_tier) }
+         let widest = texts.map(PixelDrawing.width).max() ?? 0
+         starts.append((starts.last ?? left) + max(widest + MARGIN + MARGIN, LEAST_WIDTH))
+      }
    }
 
    /// The color of a tier's cells: its own, else one from its kind and factor; nil for x1 and for no tier.
@@ -62,30 +73,32 @@ struct TypeChartPicture
       return shades[min(steps, shades.count) - 1]
    }
 
-   /// A cell's text: the first letters of its tier, or nothing for the default.
+   /// A cell's text: its tier, or nothing for the default.
    static func text(of tier: Json, default_tier: String?) -> String
    {
-      return tier == .optional(default_tier) ? "" : String(tier.words.prefix(CELL_LETTERS))
+      return tier == .optional(default_tier) ? "" : tier.words
    }
 
-   private static func draw(_ types: [String], _ grid: [[Json]], _ left: Int, _ project: BattleProject) -> PixelImage
+   private static func draw(_ types: [String], _ grid: [[Json]], _ starts: [Int],
+                            _ project: BattleProject) -> PixelImage
    {
-      let (width, height) = (left + types.count * CELL_WIDTH + 1, (types.count + 1) * CELL_HEIGHT + 1)
+      let (width, height) = ((starts.last ?? 0) + 1, (types.count + 1) * CELL_HEIGHT + 1)
       var drawing = PixelDrawing(w: width, h: height, BACKGROUND)
       let default_tier = ChartEdits.default_tier(project)
       let tiers = Dictionary(ChartEdits.tier_rows(project).map { ($0.name ?? "", $0) }) { first, _ in first }
 
       for (index, name) in types.enumerated()
       {
-         drawing.write(left + index * CELL_WIDTH + 1, MARGIN, String(name.prefix(HEADER_LETTERS)), TEXT)
+         drawing.write(starts[index] + MARGIN, MARGIN, name, TEXT)
          drawing.write(MARGIN, (index + 1) * CELL_HEIGHT + MARGIN, name, TEXT)
       }
 
       for (row, tiers_of_row) in grid.enumerated()
       {
-         for (column, tier) in tiers_of_row.enumerated()
+         for (column, tier) in tiers_of_row.enumerated() where column + 1 < starts.count
          {
-            let area = CellArea(left + column * CELL_WIDTH, (row + 1) * CELL_HEIGHT, CELL_WIDTH + 1, CELL_HEIGHT + 1)
+            let width = starts[column + 1] - starts[column]
+            let area = CellArea(starts[column], (row + 1) * CELL_HEIGHT, width + 1, CELL_HEIGHT + 1)
 
             if let shade = shade(of: tiers[tier.words]), let color = Color8(manifest: .string(shade))
             {
@@ -103,16 +116,22 @@ struct TypeChartPicture
    /// The pair at a place of the picture, or nil outside of the cells.
    func pair(x: Int, y: Int) -> (attacker: String, defender: String)?
    {
-      let (column, row) = ((x - left) / TypeChartPicture.CELL_WIDTH, y / TypeChartPicture.CELL_HEIGHT - 1)
-      let is_inside = x >= left && types.indices.contains(column) && types.indices.contains(row)
-      return is_inside ? (types[row], types[column]) : nil
+      let row = y / TypeChartPicture.CELL_HEIGHT - 1
+
+      guard let column = starts.lastIndex(where: { $0 <= x }), types.indices.contains(column),
+            types.indices.contains(row) else
+      {
+         return nil
+      }
+
+      return (types[row], types[column])
    }
 
    /// The middle of a pair's cell.
    func place(attacker: Int, defender: Int) -> (x: Int, y: Int)
    {
       let half = 2
-      return (left + defender * TypeChartPicture.CELL_WIDTH + TypeChartPicture.CELL_WIDTH / half,
+      return ((starts[defender] + starts[defender + 1]) / half,
               (attacker + 1) * TypeChartPicture.CELL_HEIGHT + TypeChartPicture.CELL_HEIGHT / half)
    }
 }

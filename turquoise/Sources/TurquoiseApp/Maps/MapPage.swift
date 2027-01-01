@@ -60,19 +60,16 @@ struct MapPage: View
 
    private var tools: some View
    {
-      ScrollView(.horizontal, showsIndicators: false)
+      FlowRow(gap: Spacing.SMALL, stretches: [])
       {
-         HStack(spacing: Spacing.SMALL)
-         {
-            ForEach(MapPage.TOOLS, id: \.tool) { entry in
-               Toggle(entry.label, isOn: Binding { model.session?.extra == nil && model.session?.tool == entry.tool }
-                                             set: { _ in model.session?.select_tool(entry.tool) })
-                  .toggleStyle(.button)
-                  .help(entry.tip)
-            }
-
-            ForEach(model.session?.extras.map(\.id) ?? [], id: \.self) { extra_button($0) }
+         ForEach(MapPage.TOOLS, id: \.tool) { entry in
+            Toggle(entry.label, isOn: Binding { model.session?.extra == nil && model.session?.tool == entry.tool }
+                                          set: { _ in model.session?.select_tool(entry.tool) })
+               .toggleStyle(.button)
+               .help(entry.tip)
          }
+
+         ForEach(model.session?.extras.map(\.id) ?? [], id: \.self) { extra_button($0) }
       }
    }
 
@@ -105,7 +102,7 @@ struct MapPage: View
 
    private var view_options: some View
    {
-      HStack(spacing: Spacing.LARGE)
+      FlowRow(gap: Spacing.LARGE, stretches: [])
       {
          Toggle("Grid", isOn: $model.grid_shown)
          Toggle("Fade layers in front", isOn: Binding { model.session?.front_faded == true }

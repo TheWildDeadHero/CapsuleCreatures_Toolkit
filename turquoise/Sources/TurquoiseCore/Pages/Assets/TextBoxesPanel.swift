@@ -13,7 +13,7 @@ final class TextBoxesPanel: StylePanel
       static let PREVIEW = "text box preview"
    }
 
-   private static let PREVIEW_WIDTH = 500.0
+   private static let PREVIEW_WIDTH = PreviewPane.width(zoom: ZOOM)
    private static let ZOOM = 2
    private static let ARROW_ZOOM = 4
    private static let NO_FONT = "(none)"

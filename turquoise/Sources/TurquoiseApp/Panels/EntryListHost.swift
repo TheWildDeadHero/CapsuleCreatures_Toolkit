@@ -35,7 +35,8 @@ struct EntryListHost: NSViewRepresentable
       outline.on_enter = { [weak coordinator = context.coordinator] in coordinator?.activate_selected() }
       context.coordinator.outline = outline
 
-      let scroller = NSScrollView()
+      let scroller = ResizingScroller()
+      scroller.on_resize = { [weak coordinator = context.coordinator] in coordinator?.show_chosen() }
       scroller.documentView = outline
       scroller.hasVerticalScroller = true
       scroller.borderType = .bezelBorder
@@ -65,6 +66,9 @@ struct EntryListHost: NSViewRepresentable
 
       /// Whether the view is being filled: what it tells then is not the user's doing.
       private var is_filling = false
+
+      /// The chosen row, where it still has to be scrolled to: before the list has a size that would go wrong.
+      private var unseen_row: Int?
 
       func show(_ next: EntryList)
       {
@@ -119,7 +123,19 @@ struct EntryListHost: NSViewRepresentable
          if outline.selectedRow != row
          {
             outline.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+            unseen_row = row
+            show_chosen()
+         }
+      }
+
+      /// Scrolls to the chosen row once the list is high enough for it.
+      func show_chosen()
+      {
+         if let row = unseen_row, let outline, let scroller = outline.enclosingScrollView,
+            row < outline.numberOfRows, scroller.contentSize.height >= outline.rowHeight
+         {
             outline.scrollRowToVisible(row)
+            unseen_row = nil
          }
       }
 
@@ -284,7 +300,7 @@ struct EntryListHost: NSViewRepresentable
             row.insertArrangedSubview(box, at: 0)
          }
 
-         return row
+         return TableCell(row)
       }
    }
 }

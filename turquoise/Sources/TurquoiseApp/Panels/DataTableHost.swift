@@ -24,7 +24,8 @@ struct DataTableHost: NSViewRepresentable
       view.on_right_click = { [weak coordinator = context.coordinator] in coordinator?.click($0, $1, .right) }
       context.coordinator.view = view
 
-      let scroller = NSScrollView()
+      let scroller = ResizingScroller()
+      scroller.on_resize = { [weak coordinator = context.coordinator] in coordinator?.fit_columns() }
       scroller.documentView = view
       scroller.hasVerticalScroller = true
       scroller.hasHorizontalScroller = true
@@ -42,7 +43,15 @@ struct DataTableHost: NSViewRepresentable
    @MainActor
    final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate
    {
-      private static let SMALLEST_COLUMN: CGFloat = 40
+      private static let SMALLEST_COLUMN: CGFloat = 24
+
+      /// What a cell has beside its text, and what a drop-down list and a check box have.
+      private static let CELL_SPACE: CGFloat = 14
+      private static let CHOICE_SPACE: CGFloat = 40
+      private static let BOX_SPACE: CGFloat = 30
+
+      /// The cells of a column that are measured: those with the most letters.
+      private static let MEASURED = 4
 
       /// What a dragged row carries: its number.
       static let ROW_TYPE = NSPasteboard.PasteboardType("turquoise.table-row")
@@ -56,6 +65,10 @@ struct DataTableHost: NSViewRepresentable
 
       /// Whether the view is being filled: what it tells then is not the user's doing.
       private var is_filling = false
+
+      /// What the columns need, and whether their widths are still the program's: the user's are kept.
+      private var columns: [ColumnWidths.Column] = []
+      private var fits_columns = true
 
       func show(_ next: DataTable)
       {
@@ -85,6 +98,8 @@ struct DataTableHost: NSViewRepresentable
          if !is_same
          {
             view.reloadData()
+            columns = next.columns.indices.map { Coordinator.measured(next, $0) }
+            fit_columns()
          }
 
          view.allowsMultipleSelection = next.pick != nil
@@ -113,14 +128,94 @@ struct DataTableHost: NSViewRepresentable
       private func make_columns(_ columns: [DataTable.Column], in view: NSTableView)
       {
          view.tableColumns.forEach(view.removeTableColumn)
+         fits_columns = true
+
+         // The cells of a table that is clicked are boxes of one size: none of them takes the free space.
+         view.columnAutoresizingStyle = table?.click == nil ? .lastColumnOnlyAutoresizingStyle : .noColumnAutoresizing
 
          for (index, column) in columns.enumerated()
          {
             let made = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(String(index)))
             made.title = column.title
             made.minWidth = Coordinator.SMALLEST_COLUMN
-            made.width = column.width.map { CGFloat($0) } ?? made.width
             view.addTableColumn(made)
+         }
+      }
+
+      /// What a column's title and its longest cells need.
+      private static func measured(_ table: DataTable, _ index: Int) -> ColumnWidths.Column
+      {
+         let column = table.columns[index]
+         let cells = table.rows.compactMap { $0.indices.contains(index) ? $0[index] : nil }
+         let look = [NSAttributedString.Key.font: NSFont.systemFont(ofSize: NSFont.systemFontSize)]
+         let width = { (text: String) in ceil((text as NSString).size(withAttributes: look).width) }
+         let longest = cells.sorted { $0.text.count > $1.text.count }.prefix(MEASURED)
+         var needed = width(column.title) + CELL_SPACE
+
+         for cell in longest
+         {
+            let swatch = cell.swatch == nil ? 0 : width(SWATCH)
+
+            switch cell.input ?? column.input
+            {
+               case .fixed, .text:
+                  needed = max(needed, width(cell.text) + swatch + CELL_SPACE)
+
+               case .check:
+                  needed = max(needed, BOX_SPACE)
+
+               case .choice(let options):
+                  let widest = (options.sorted { $0.count > $1.count }.prefix(MEASURED) + [cell.text]).map(width).max()
+                  needed = max(needed, (widest ?? 0) + CHOICE_SPACE)
+            }
+         }
+
+         if let picture = cells.compactMap(\.image?.w).max()
+         {
+            needed = max(needed, needed + CGFloat(picture) + PICTURE_GAP)
+         }
+
+         return ColumnWidths.Column(needed: Double(needed), wanted: column.width)
+      }
+
+      /// Gives the columns their widths in the space there is now.
+      func fit_columns()
+      {
+         guard let view, let scroller = view.enclosingScrollView, fits_columns,
+               let last = view.tableColumns.indices.last, columns.count == view.tableColumns.count, scroller.contentSize.width > 0 else
+         {
+            return
+         }
+
+         let was_filling = is_filling
+         is_filling = true
+
+         // What the table adds to its columns: the gaps between them and its own margins.
+         let added = view.rect(ofColumn: last).maxX + view.rect(ofColumn: 0).minX -
+                     view.tableColumns.map(\.width).reduce(0, +)
+         let space = Double(scroller.contentSize.width - added)
+         var widths = ColumnWidths.widths(of: columns, in: space)
+         let free = space - widths.reduce(0, +)
+
+         if free > 0, table?.click == nil
+         {
+            widths[last] += free
+         }
+
+         for (column, width) in zip(view.tableColumns, widths) where abs(column.width - CGFloat(width)) >= 1
+         {
+            column.width = CGFloat(width)
+         }
+
+         is_filling = was_filling
+      }
+
+      func tableViewColumnDidResize(_ notification: Notification)
+      {
+         // The table also resizes its last column itself, with the window.
+         if !is_filling, view?.headerView?.resizedColumn ?? -1 >= 0
+         {
+            fits_columns = false
          }
       }
 
@@ -423,19 +518,26 @@ extension DataTableHost.Coordinator
 }
 
 /// A cell's control, in the middle of its height and as wide as the cell, on the cell's color.
-private final class TableCell: NSView
+final class TableCell: NSView
 {
    private let shade: NSColor?
 
-   init(_ control: NSView, shade: NSColor?)
+   init(_ control: NSView, shade: NSColor? = nil)
    {
       self.shade = shade
       super.init(frame: .zero)
       control.translatesAutoresizingMaskIntoConstraints = false
       control.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+      // A drop-down list keeps its arrows beside its text.
+      let end = control is NSPopUpButton ? control.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor)
+                                         : control.trailingAnchor.constraint(equalTo: trailingAnchor)
+
+      // It gives way while the cell has no width yet.
+      end.priority = .defaultHigh
       addSubview(control)
       NSLayoutConstraint.activate([control.leadingAnchor.constraint(equalTo: leadingAnchor),
-                                   control.trailingAnchor.constraint(equalTo: trailingAnchor),
+                                   end,
                                    control.centerYAnchor.constraint(equalTo: centerYAnchor)])
    }
 
@@ -448,6 +550,25 @@ private final class TableCell: NSView
       {
          shade.setFill()
          bounds.fill()
+      }
+   }
+}
+
+/// A scroll view that tells when its size changes.
+final class ResizingScroller: NSScrollView
+{
+   var on_resize: () -> Void = {}
+
+   private var shown = NSSize.zero
+
+   override func layout()
+   {
+      super.layout()
+
+      if contentSize != shown
+      {
+         shown = contentSize
+         on_resize()
       }
    }
 }

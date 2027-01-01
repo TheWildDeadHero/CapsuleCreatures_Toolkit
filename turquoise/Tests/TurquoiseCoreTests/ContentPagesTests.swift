@@ -131,7 +131,7 @@ final class ContentPagesTests: XCTestCase
       })
       XCTAssertEqual(shades, ["normal": "", "double": "#bfe8bf", "most": "#60c060", "half": "#f0d0c0",
                               "odd": "#112233", "zero": "#c0c0c0"])
-      XCTAssertEqual(TypeChartPicture.text(of: "double", default_tier: "normal"), "doub")
+      XCTAssertEqual(TypeChartPicture.text(of: "double", default_tier: "normal"), "double")
       XCTAssertEqual(TypeChartPicture.text(of: "normal", default_tier: "normal"), "")
    }
 

@@ -18,7 +18,7 @@ extension FieldFramePanel
    private static let CELL_LABELS = [
       "metatile": "A script's metatile (hook)",
       "movement": "A script's movement type (hook)"]
-   private static let HOOK_WIDTH = 260.0
+   private static let HOOK_WIDTH = 320.0
    private static let EARLIER = -1
    private static let LATER = 1
 

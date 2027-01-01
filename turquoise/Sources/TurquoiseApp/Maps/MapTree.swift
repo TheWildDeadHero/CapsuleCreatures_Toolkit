@@ -2,8 +2,8 @@ import SwiftUI
 import TurquoiseCore
 
 /// The world's maps in their groups, with a filter. A right click offers new maps and groups, renaming, removing and
-/// moving a map to another group; a map can also be dragged onto a group. A world with a worlds tree lists its maps by it
-/// instead, and a map moves to the subregion it is dropped on.
+/// moving a map to another group; a map can also be dragged onto a group. A world with a worlds tree lists its maps
+/// by it instead, and a map moves to the subregion it is dropped on.
 struct MapTree: View
 {
    /// A row that can be chosen.
@@ -95,7 +95,7 @@ struct MapTree: View
       }
       label:
       {
-         Label(node.name, systemImage: "folder")
+         branch_label(node.name)
             .tag(Row.group(path))
             .contextMenu { new_items(in: path); Divider(); group_items(path) }
             .dropDestination(for: String.self) { names, _ in move(names, to: path) }
@@ -106,7 +106,7 @@ struct MapTree: View
    @ViewBuilder
    private func level_rows(_ node: MapNode, _ kind: TreeLevel.Kind, _ branch: Branch) -> some View
    {
-      let label = Label("\(node.name) (\(kind.rawValue))", systemImage: "folder").tag(Row.level(kind, node.name))
+      let label = branch_label("\(node.name) (\(kind.rawValue))").tag(Row.level(kind, node.name))
 
       DisclosureGroup(isExpanded: expansion(of: branch))
       {
@@ -125,6 +125,12 @@ struct MapTree: View
             label
          }
       }
+   }
+
+   /// The name of a branch, in one line: the list would offer it less than the width there is.
+   private func branch_label(_ name: String) -> some View
+   {
+      return Label(name, systemImage: "folder").fixedSize()
    }
 
    private func expansion(of path: Branch) -> Binding<Bool>

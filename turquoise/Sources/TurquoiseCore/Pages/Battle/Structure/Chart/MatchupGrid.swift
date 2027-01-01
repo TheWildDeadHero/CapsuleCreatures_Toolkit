@@ -9,10 +9,6 @@ final class MatchupGrid
       static let BRUSH = "brush"
    }
 
-   /// How much of a tier's name a cell shows, and how much of a type's name a column's head.
-   private static let CELL_LETTERS = 4
-   private static let HEAD_LETTERS = 5
-
    private static let CELL_WIDTH = 52.0
    private static let NAME_WIDTH = 110.0
 
@@ -43,16 +39,15 @@ final class MatchupGrid
    {
       let types = ChartEdits.type_names(project)
       let default_tier = ChartEdits.default_tier(project)
-      let heads = types.map { DataTable.Column(String($0.prefix(MatchupGrid.HEAD_LETTERS)),
-                                               width: MatchupGrid.CELL_WIDTH) }
+      let heads = types.map { DataTable.Column($0, width: MatchupGrid.CELL_WIDTH) }
 
       let rows = zip(types, ChartEdits.grid(project)).map { attacker, line in
          [DataTable.Cell(attacker)] + zip(types, line).map { defender, value in
             let name = value.words
             let tier = tiers.first { $0.name == value.text }
             let unknown = tier == nil ? " (no such tier)" : ""
-            let text = value.text != nil && value.text == default_tier ? "" : name.prefix(MatchupGrid.CELL_LETTERS)
-            return DataTable.Cell(String(text), enabled: true, shade: TierShade.color(tier),
+            let text = value.text != nil && value.text == default_tier ? "" : name
+            return DataTable.Cell(text, enabled: true, shade: TierShade.color(tier),
                                   tip: "\(attacker) attacking \(defender): \(name)\(unknown)")
          }
       }

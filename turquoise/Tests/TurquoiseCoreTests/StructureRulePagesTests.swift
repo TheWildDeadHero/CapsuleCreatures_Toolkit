@@ -217,7 +217,7 @@ final class StructureRulePagesTests: XCTestCase
       try use.view.pick(MatchupGrid.Key.BRUSH, "strong")
       try use.expect("Type chart") { try grid().click?(0, 2, .left) }
       XCTAssertEqual(ChartEdits.matchup(use.project, "Plain", "Spark"), "strong")
-      XCTAssertEqual(try grid().rows[0][2].text, "stro")
+      XCTAssertEqual(try grid().rows[0][2].text, "strong")
       XCTAssertEqual(try grid().rows[0][2].tip, "Plain attacking Spark: strong")
       try use.expect_nothing { try grid().click?(0, 2, .left) }
 
