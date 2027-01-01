@@ -22,6 +22,7 @@ install/            sets up a machine to build and run projects for GBA and desk
   install.ps1       Windows 10/11
   SUPPORT.md        what each OS gets, how far it's tested, and what isn't supported
 packaging/          the prebuilt studio downloads (one-folder bundles; see packaging/README.md)
+peridot/            ProjectPeridot, build targets as packages (Python; see peridot/README.md)
 docs/               the user guide, the code map and the tileset builder notes
 editor/             the CapsuleCreatures editor (Python; see editor/README.md)
   capsule_studio/   core (no UI), cli (capsule-studio command), ui (PySide6 panels),
