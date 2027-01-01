@@ -5,6 +5,7 @@ pub mod connectors;
 pub mod data;
 pub mod manifest;
 mod on_world;
+pub mod panels;
 pub mod project;
 mod purity;
 pub mod python;
