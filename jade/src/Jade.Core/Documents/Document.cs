@@ -1,3 +1,4 @@
+using Jade.Core.Compilers;
 using Jade.Core.Json;
 
 namespace Jade.Core.Documents;
@@ -41,7 +42,34 @@ public sealed class Document
    public JsonObject data { get; private set; }
 
    /// <summary>The full path of the file.</summary>
-   public string path { get; }
+   public string path { get; private set; }
+
+   /// <summary>The folder the file is in; image paths are relative to it.</summary>
+   public string folder => Path.GetDirectoryName(path)!;
+
+   /// <summary>Imported images not yet written, by manifest path. Saving writes those the manifest still
+   /// names.</summary>
+   public OrderedDictionary<string, PixelImage> pending { get; } = [];
+
+   /// <summary>
+   /// Imported files other than images not yet written, by manifest path. Saving writes those the manifest still names.
+   /// </summary>
+   public OrderedDictionary<string, byte[]> pending_files { get; } = [];
+
+   /// <summary>The layout the file is written in, or null for the compact one.</summary>
+   public JsonLayout? layout { get; init; }
+
+   /// <summary>Whether the file is plain text (<see cref="of_text"/>).</summary>
+   public bool is_text { get; private init; }
+
+   /// <summary>
+   /// Files of one set of data (a battle's content and structure): an edit of this document may change them too, as
+   /// one step. Only a document that changed gets a step.
+   /// </summary>
+   public List<Document> partners { get; } = [];
+
+   /// <summary>Whether an edit opens a group, so edits of other documents made inside it join its step.</summary>
+   public bool groups_edits { get; set; }
 
    /// <summary>The schema of the manifest.</summary>
    public string schema { get; }
@@ -61,13 +89,63 @@ public sealed class Document
    /// <summary>Loads a manifest file.</summary>
    public static Document open(string path, string schema) => new(JsonText.load(path), path, schema);
 
+   /// <summary>Loads a manifest file and keeps the layout a tool wrote it in, when it is one of Python's own.</summary>
+   public static Document open_keeping_layout(string path, string schema)
+   {
+      string text = File.ReadAllText(path);
+      JsonObject data = JsonText.load(path);
+      return new Document(data, path, schema) { layout = JsonLayout.detect(text, data) };
+   }
+
+   /// <summary>
+   /// Makes a document of a file that is plain text, not JSON: its data's "text" is the file's whole content.
+   /// </summary>
+   /// <param name="path">The file.</param>
+   /// <param name="schema">Its kind.</param>
+   /// <param name="text">Its content.</param>
+   public static Document of_text(string path, string schema, string text)
+   {
+      return new Document(new JsonObject { ["schema"] = schema, ["text"] = text }, path, schema) { is_text = true };
+   }
+
+   /// <summary>Starts a document for a file that does not exist yet, with a schema's empty content.</summary>
+   public static Document create(string path, string schema)
+   {
+      Document made = new(EmptyDocuments.of(schema), path, schema);
+      made.mark_unsaved();
+      return made;
+   }
+
    /// <summary>Marks a document that no file holds yet as unsaved.</summary>
    public void mark_unsaved() => dirty = true;
 
-   /// <summary>Writes the manifest.</summary>
-   public void save()
+   /// <summary>Writes the manifest, and the imported images it names.</summary>
+   /// <param name="new_path">Another file to write and go on with, or null.</param>
+   public void save(string? new_path = null)
    {
-      JsonText.save(path, data);
+      path = new_path is null ? path : Path.GetFullPath(new_path);
+      List<string> used = DocumentImages.paths(this);
+
+      foreach ((string relative, PixelImage image) in pending.Where(entry => used.Contains(entry.Key)))
+      {
+         string file = Path.Combine(folder, relative);
+         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+         PngFile.write(file, image);
+      }
+
+      pending.Clear();
+      write_pending_files();
+
+      if (is_text)
+      {
+         Directory.CreateDirectory(folder);
+         File.WriteAllText(path, data.text("text"));
+      }
+      else
+      {
+         JsonText.save(path, data, layout);
+      }
+
       dirty = false;
       notify();
    }
@@ -77,6 +155,78 @@ public sealed class Document
    /// <see cref="EditGroup.run"/> the step joins the group. Changes that leave the manifest the same make no step.
    /// </summary>
    public void edit(string label, Action changes)
+   {
+      if (groups_edits && EditGroup.current is null)
+      {
+         EditGroup.run(label, () => edit_all(label, changes));
+      }
+      else
+      {
+         edit_all(label, changes);
+      }
+   }
+
+   /// <summary>
+   /// The documents to save with one, so no step across several files is saved in part: it, then every unsaved
+   /// document it shares a step with, and theirs in turn.
+   /// </summary>
+   public static List<Document> unsaved_with(Document document)
+   {
+      List<Document> found = [document];
+
+      for (int i = 0; i < found.Count; i++)
+      {
+         foreach (Document member in groups_of(found[i].undo_steps.Concat(found[i].redo_steps))
+                                     .SelectMany(group => group.members).Where(m => m.dirty).ToList())
+         {
+            if (!found.Contains(member))
+            {
+               found.Add(member);
+            }
+         }
+      }
+
+      return found;
+   }
+
+   private void write_pending_files()
+   {
+      foreach ((string relative, byte[] bytes) in pending_files.Where(entry => names_text(data, entry.Key)))
+      {
+         string file = Path.Combine(folder, relative);
+         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+         File.WriteAllBytes(file, bytes);
+      }
+
+      pending_files.Clear();
+   }
+
+   private static bool names_text(object? value, string text)
+   {
+      return value switch
+      {
+         string own => own == text,
+         JsonArray list => list.Any(entry => names_text(entry, text)),
+         JsonObject entries => entries.Values.Any(entry => names_text(entry, text)),
+         _ => false,
+      };
+   }
+
+   /// <summary>Edits this document and, nested in it, each partner.</summary>
+   private void edit_all(string label, Action changes)
+   {
+      Action nested = changes;
+
+      foreach (Document partner in Enumerable.Reverse(partners))
+      {
+         Action inner = nested;
+         nested = () => partner.edit_alone(label, inner);
+      }
+
+      edit_alone(label, nested);
+   }
+
+   private void edit_alone(string label, Action changes)
    {
       JsonObject before = JsonValues.copy_object(data);
       depth++;

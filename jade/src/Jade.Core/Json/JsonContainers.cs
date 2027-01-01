@@ -6,6 +6,16 @@ namespace Jade.Core.Json;
 /// </summary>
 public sealed class JsonObject : OrderedDictionary<string, object?>
 {
+   /// <summary>Makes an empty object.</summary>
+   public JsonObject()
+   {
+   }
+
+   /// <summary>Makes an object of some keys and their values.</summary>
+   public JsonObject(IEnumerable<KeyValuePair<string, object?>> entries) : base(entries)
+   {
+   }
+
    /// <summary>The value of a key, or null when it is missing (or null).</summary>
    public object? get(string key) => TryGetValue(key, out object? value) ? value : null;
 

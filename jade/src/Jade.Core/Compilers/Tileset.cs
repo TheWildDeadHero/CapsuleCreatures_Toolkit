@@ -111,6 +111,19 @@ public sealed class Tileset(string name)
    /// <summary>Tile animations.</summary>
    public List<TileAnimation> animations { get; } = [];
 
+   /// <summary>Bytes of ROM that animations with several targets save against one animation each.</summary>
+   public long saved_bytes
+   {
+      get
+      {
+         const int TILE_BYTES = 32;
+         const int ANIMATION_BYTES = 12;
+         const int TARGET_BYTES = 4;
+         return animations.Sum(a => (a.targets.Count - 1L) *
+                                    (a.frames.Count * a.count * TILE_BYTES + ANIMATION_BYTES - TARGET_BYTES));
+      }
+   }
+
    /// <summary>Where a fixed tileset loads, or null for a tileset packed per map.</summary>
    public FixedPlace? place { get; set; }
 
