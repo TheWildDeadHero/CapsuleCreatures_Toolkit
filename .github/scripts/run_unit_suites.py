@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """!Runs the editor's unit suites one test file per process, as `unittest discover` would run them together.
 
-One process for every suite keeps growing: the Qt smoke tests open hundreds of windows, and the whole run reached
-more than 4.5 GB in one process (D-40 RC), beyond a 7 GB macOS runner once the system's share is counted. A fresh
-process per file returns that memory after each file. Each file runs exactly as discover finds it
+A fresh process per file keeps a file that crashes, or leaves something behind, from taking the others with it, and
+returns its memory. (One process for the whole suite works too: the Qt tests delete the windows they open,
+tests/qt_test_case.py.) Each file runs exactly as discover finds it
 (`-m unittest discover -s tests -p <file>`), so imports and skips are unchanged.
 
 Usage: run_unit_suites.py [--python PYTHON] [--tests DIR] [PATTERN]

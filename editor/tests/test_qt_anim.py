@@ -23,6 +23,7 @@ except ImportError:   # the headless toolkit (core only)
    QtWidgets = None
 
 from capsule_studio.core import engine  # noqa: E402
+from qt_test_case import QtTestCase  # noqa: E402
 from test_anim_formats import FAKE_VIEWER  # noqa: E402
 
 try:
@@ -37,7 +38,7 @@ SETTLE_ROUNDS = 4
 
 @unittest.skipIf(QtWidgets is None, "PySide6 is not installed (run in the toolkit environment)")
 @unittest.skipUnless(HAVE_ENGINE, "no engine checkout (set CAPSULE_ENGINE)")
-class AnimPanelTests(unittest.TestCase):
+class AnimPanelTests(QtTestCase):
    """!The four panels in one asset editor window."""
 
    @classmethod

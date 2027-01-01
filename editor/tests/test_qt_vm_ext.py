@@ -14,6 +14,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 try:
@@ -22,6 +23,7 @@ except ImportError:   # the headless toolkit (core only)
    QtWidgets = None
 
 from capsule_studio.core import engine  # noqa: E402
+from qt_test_case import QtTestCase  # noqa: E402
 
 try:
    engine.root()
@@ -47,7 +49,7 @@ IMPLEMENTED_COLUMN, MILESTONE_COLUMN = 9, 10
 
 @unittest.skipIf(QtWidgets is None, "PySide6 is not installed (run in the toolkit environment)")
 @unittest.skipUnless(HAVE_ENGINE, "no engine checkout (set CAPSULE_ENGINE)")
-class VmExtPanelTests(unittest.TestCase):
+class VmExtPanelTests(QtTestCase):
    """!The panel in one asset editor window."""
 
    @classmethod

@@ -810,6 +810,16 @@ class StartPage(QtWidgets.QWidget):
       self.setFixedWidth(START_PAGE_WIDTH)
       self.refresh()
 
+   def delete_with(self, window: QtWidgets.QWidget) -> None:
+      """!Deletes this page when its editor window is deleted. The page is a window of its own, not the editor's
+      child, so Qt would keep it, and with it the editor's Python object and open documents (its buttons call the
+      editor): the Studio deletes a page's editor when the game it opens has no such file.
+      @param window  the editor window the page opens files in
+      @return None
+      """
+      page = self   # through another name: Doxygen 1.9.8 takes self.deleteLater here for an undocumented member
+      window.destroyed.connect(page.deleteLater)
+
    def refresh(self) -> None:
       """!Re-reads the recent list.
       @return None

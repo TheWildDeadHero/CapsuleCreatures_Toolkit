@@ -493,15 +493,32 @@ class PluginHostTests(unittest.TestCase):
       self.assertIn("studio.encounters/area", [t.id for t in reg.map_tools()])
       self.assertIn("studio.encounters/slots", [o.id for o in reg.map_overlays()])
 
+   def test_copies_have_their_own_tools(self) -> None:
+      """!Each copy of a registry (each window) has its own map tool instances: a choice made in one copy's tool
+      (the brush's slot) changes neither another copy nor the registry copied from.
+      @return None
+      """
+      base = loader.builtin_registry()
+      first, second = base.copy(), base.copy()
+      area = "studio.encounters/area"
+      brushes = [next(t for t in r.map_tools() if t.id == area) for r in (base, first, second)]
+      self.assertEqual(len({id(b) for b in brushes}), len(brushes))
+      before = brushes[0].slot
+      brushes[1].slot = before + 1
+      self.assertEqual((brushes[0].slot, brushes[2].slot), (before, before))
+      self.assertEqual([t.id for t in first.map_tools()], [t.id for t in base.map_tools()])
+      self.assertIs(first.map_overlays()[0], base.map_overlays()[0])   # stateless contributions stay shared
+
 
 class ExtensionTests(EncounterWorld):
    """!The encounter extension: brush, overlay, hover text, validator, commands."""
 
    def ext(self) -> registry.Registry:
-      """!The registry with the studio's extensions.
+      """!The registry with the studio's extensions, as a window has it (its own tools: the slot the tests set stays
+      out of later windows).
       @return Registry
       """
-      return loader.builtin_registry()
+      return loader.builtin_registry().copy()
 
    def test_brush_overlay_hover(self) -> None:
       """!The brush paints slots as one undo step; the overlay colours by slot and marks slots without tables.

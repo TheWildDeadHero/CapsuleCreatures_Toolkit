@@ -27,6 +27,10 @@ editor/             the CapsuleCreatures editor (Python; see editor/README.md)
   capsule_studio/   core (no UI), cli (capsule-studio command), ui (PySide6 panels),
                     plugins (extension host), extensions (the studio's own extensions)
 jade/               ProjectJade, the Studio as a native Windows application (C#, WinUI 3; in progress, see jade/README.md)
+turquoise/          ProjectTurquoise, the Studio for macOS, Intel and Apple processors (Apple's languages; not started)
+lapis/              ProjectLapis, the Studio for Linux with KDE (Rust and C++; not started)
+carnelian/          ProjectCarnelian, the Studio for Linux with GNOME (Rust and C++; not started)
+jasper/             ProjectJasper, the Studio for Haiku (C++; not started)
 toolkit/            the toolkit's Python environment
   env.py            creates and updates .venv, runs the tools in it (standard library only)
   requirements/     pinned packages per group: core (headless tools), ui (editors), audio (playing sound in them)
@@ -190,9 +194,9 @@ The toolkit environment (`.venv/`) is created in this folder, so a checkout's
 
 ## Tests
 
-`editor/README.md` ("Tests") says how to run the editor's test suite. In one
-process it needs several GB of memory; `.github/scripts/run_unit_suites.py`
-runs one test file per process, as CI does.
+`editor/README.md` ("Tests") says how to run the editor's test suite, in one
+process or, as CI does, one test file per process
+(`.github/scripts/run_unit_suites.py`).
 
 ## Licence and credits
 

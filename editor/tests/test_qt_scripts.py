@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 try:
@@ -23,13 +24,14 @@ except ImportError:   # the headless toolkit (core only)
    QtWidgets = None
 
 from capsule_studio.core import engine  # noqa: E402
+from qt_test_case import QtTestCase  # noqa: E402
 
 if TYPE_CHECKING:
    from capsule_studio.ui.script_shell import ScriptWindow
 
 
 @unittest.skipIf(QtWidgets is None, "PySide6 is not installed (run in the toolkit environment)")
-class QtScriptTests(unittest.TestCase):
+class QtScriptTests(QtTestCase):
    """!Builds the window on a copy of the test app's scripts."""
 
    @classmethod

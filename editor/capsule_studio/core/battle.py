@@ -456,6 +456,9 @@ class SourceDocument(Document):
       @param path  its file, or None
       """
       super().__init__({"schema": EFFECT_SOURCE_SCHEMA, "text": text}, path, EFFECT_SOURCE_SCHEMA)
+      ## core.logic's latest parse of the text, or None. It names this Document, so it is kept here and not in a
+      ## table of its module, which would keep every source ever opened.
+      self.parse_cache: logic.ParseCache | None = None
 
    @classmethod
    def open(cls, path: str | Path, schema: str = EFFECT_SOURCE_SCHEMA) -> SourceDocument:
@@ -600,6 +603,8 @@ class BattleProject:
       self.followers: dict[Path, Document] = {}
       ## Last compile per platform: {platform or None: (revisions, compiled or None, error or None)}.
       self._cache = {}
+      ## core.logic's latest compile of the effect sources, or None (kept here for SourceDocument.parse_cache's reason).
+      self.check_cache: logic.CheckCache | None = None
       ## The open game's shared documents (open(workspace=)), or None.
       self.workspace = None
       ## Holds this project's documents in the workspace while it lives (core.workspace.Holder), or None.
