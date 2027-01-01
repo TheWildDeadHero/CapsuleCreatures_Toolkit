@@ -1,7 +1,8 @@
 """!`capsule-studio exclude ...`: a game's build usage and its exclusion manifest (D-36 package 3 step 3C;
 core.exclusion; the engine's docs/USAGE.md "Exclusion manifest").
 
-    exclude PROJECT [--build DIR] [--write]
+    exclude PROJECT [--build DIR] [--write] [--find TEXT] [--kind op|read|hook]
+                    [--state used|unused|excluded|suggested]
 
 PROJECT is the game's reference/project.json. DIR is the build folder that built it (default: the first configured
 build folder by the game, GBA ones first, as the project settings window finds them). Prints which excludable engine
@@ -9,6 +10,10 @@ modules the game uses, excludes or could exclude (with the bytes each links on t
 program's symbol listing), the script ops, the excludable effect VM items (engine D-52: ops, reads and hooks of the
 battle logic), and the last build's check. --write saves the build's suggestion as the
 game's manifest: the file the project names, or reference/exclude.json, which the project then names.
+
+Engine D-53 makes every effect op, read and hook excludable (some 200 items): --find (a part of the name), --kind and
+--state list only the effect items that match, as the Build usage panel's filter does (the counts per kind are
+always printed).
 """
 from __future__ import annotations
 
@@ -30,6 +35,11 @@ def register(sub: argparse._SubParsersAction) -> None:
    p.add_argument("manifest", metavar="PROJECT", help="the game's reference/project.json")
    p.add_argument("--build", metavar="DIR", help="the build folder (default: the first one found by the game)")
    p.add_argument("--write", action="store_true", help="save the build's suggestion as the game's manifest")
+   p.add_argument("--find", default="", metavar="TEXT", help="list the effect items whose name contains TEXT")
+   p.add_argument("--kind", default="", choices=list(exclusion.EFFECT_LIST_TITLES.values()),
+                  help="list the effect items of one kind")
+   p.add_argument("--state", default="", choices=list(exclusion.EFFECT_STATES),
+                  help="list the effect items in one state (suggested: offered, not excluded yet)")
    p.set_defaults(run=cmd_exclude)
 
 
@@ -70,7 +80,7 @@ def cmd_exclude(args: argparse.Namespace) -> int:
          if added:
             doc.save()
          print(f"wrote {path}" + (f" (the project now names it: {exclusion.DEFAULT_MANIFEST})" if added else ""))
-      sys.stdout.write(exclusion.summary(usage, manifest))
+      sys.stdout.write(exclusion.summary(usage, manifest, args.find, args.kind, args.state))
    except (exclusion.ExclusionError, DocumentError, OSError) as e:
       raise CommandError(str(e)) from None
    return 0

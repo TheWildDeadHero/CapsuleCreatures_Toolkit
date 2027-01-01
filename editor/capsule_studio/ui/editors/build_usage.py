@@ -9,7 +9,10 @@ manifest and, for a GBA build, the program's symbol listing. The panel shows:
   bytes each links on the GBA, and an Excluded box on the excludable ones (offered where the build suggests it);
 - the script VM's ops: how often the game's scripts emit each, and an Excluded box on those they do not emit;
 - (engine D-52) the excludable effect VM items: the ops, reads and hooks the battle module can compile out, how often
-  the game's battle logic uses each, and an Excluded box on those it does not use;
+  the game's battle logic uses each, and an Excluded box on those it does not use; engine D-53: every one of the
+  effect VM's some 200 items, so the table has a filter (a part of the name, the kind, the state: core.exclusion
+  filter_effect_rows(), as `capsule-studio exclude --find/--kind/--state`), sorts by any column and marks the core
+  ops (nearly every effect program needs them);
 - the last build's check, above the tables.
 
 Save writes the game's manifest (the file the project names, or reference/exclude.json, which the project then
@@ -39,12 +42,18 @@ ERRORS = (exclusion.ExclusionError, DocumentError, OSError, engine.EngineNotFoun
 MODULE_COLUMNS = ("Module", "Used by", "Game code", "GBA bytes", "Excluded")
 ## The script ops table's columns.
 OP_COLUMNS = ("Script op", "Emitted", "Excluded")
-## The effect items table's columns (engine D-52).
-EFFECT_COLUMNS = ("Effect item", "Kind", "Uses", "Excluded")
+## The effect items table's columns (engine D-52; D-53: Core).
+EFFECT_COLUMNS = ("Effect item", "Kind", "Uses", "Core", "Excluded")
 ## Column of each table's Excluded box.
 MODULE_EXCLUDED, OP_EXCLUDED, EFFECT_EXCLUDED = len(MODULE_COLUMNS) - 1, len(OP_COLUMNS) - 1, len(EFFECT_COLUMNS) - 1
-## The effect items table's columns of the kind and the uses.
-EFFECT_KIND, EFFECT_USES = 1, 2
+## The effect items table's columns of the kind, the uses and the core mark.
+EFFECT_KIND, EFFECT_USES, EFFECT_CORE = 1, 2, 3
+## The effect filter's "any" choice of the kind and the state (engine D-53).
+ANY_KIND, ANY_STATE = "All kinds", "Any state"
+## The effect filter's states as shown (core.exclusion.EFFECT_STATES).
+STATE_TITLES = {"used": "Used", "unused": "Not used", "excluded": "Excluded", "suggested": "Can be excluded"}
+## The effect item a name cell holds: (its manifest list, its name).
+ITEM_ROLE = QtCore.Qt.ItemDataRole.UserRole
 ## Colours of the findings by level.
 LEVEL_COLORS = {"error": "#c03030", "warning": "#b07000", "note": "#606060"}
 
@@ -97,13 +106,46 @@ class BuildUsagePanel(EditorPanel):
       self.modules = self._table(MODULE_COLUMNS)
       ## The script ops.
       self.ops = self._table(OP_COLUMNS)
-      ## The effect VM items (engine D-52).
+      ## The effect VM items (engine D-52); D-53: sorted by any column (the rows keep their item in ITEM_ROLE).
       self.effects = self._table(EFFECT_COLUMNS)
+      self.effects.setSortingEnabled(True)
+      ## Engine D-53: the effect items filter: a part of the name.
+      self.effect_find = QtWidgets.QLineEdit()
+      self.effect_find.setPlaceholderText("Filter by name")
+      self.effect_find.setClearButtonEnabled(True)
+      self.effect_find.setToolTip("Show the effect items whose name contains this")
+      self.effect_find.textChanged.connect(lambda _text: self.filter_effects())
+      ## ... the kind.
+      self.effect_kind = QtWidgets.QComboBox()
+      self.effect_kind.addItems([ANY_KIND, *exclusion.EFFECT_LIST_TITLES.values()])
+      self.effect_kind.setToolTip("Show one kind of effect item: ops, reads or hooks")
+      self.effect_kind.currentIndexChanged.connect(lambda _i: self.filter_effects())
+      ## ... the state.
+      self.effect_state = QtWidgets.QComboBox()
+      self.effect_state.addItem(ANY_STATE, "")
+      for state in exclusion.EFFECT_STATES:
+         self.effect_state.addItem(STATE_TITLES[state], state)
+      self.effect_state.setToolTip("Show the items the logic uses, does not use, the manifest excludes, or the build "
+                                   "offers to exclude")
+      self.effect_state.currentIndexChanged.connect(lambda _i: self.filter_effects())
+      ## How many effect items the filter shows.
+      self.effect_count = QtWidgets.QLabel()
+      choices = QtWidgets.QHBoxLayout()   # under the name filter: the pane stays narrow
+      choices.addWidget(self.effect_kind)
+      choices.addWidget(self.effect_state)
+      choices.addStretch(1)
+      choices.addWidget(self.effect_count)
+      effect_filter = QtWidgets.QVBoxLayout()
+      effect_filter.addWidget(self.effect_find)
+      effect_filter.addLayout(choices)
       boxes = []
-      for title, table in (("Engine modules", self.modules), ("Script ops", self.ops),
-                           ("Effect items", self.effects)):
+      for title, table, above in (("Engine modules", self.modules, None), ("Script ops", self.ops, None),
+                                  ("Effect items", self.effects, effect_filter)):
          box = QtWidgets.QGroupBox(title)
-         QtWidgets.QVBoxLayout(box).addWidget(table)
+         box_lay = QtWidgets.QVBoxLayout(box)
+         if above is not None:
+            box_lay.addLayout(above)
+         box_lay.addWidget(table)
          boxes.append(box)
       tables = splitter(QtCore.Qt.Orientation.Horizontal, boxes)   # the studio's pane rules (panes.py)
 
@@ -321,17 +363,43 @@ class BuildUsagePanel(EditorPanel):
          t.setItem(r, OP_EXCLUDED, self._box(row.excluded, row.excluded or row.emitted == 0, tip))
 
    def _fill_effects(self) -> None:
-      """!The effect items table (engine D-52).
+      """!The effect items table (engine D-52), in the engine's order unless a column is sorted; then the filter.
       @return None
       """
       t = self.effects
+      t.setSortingEnabled(False)   # Qt sorts each row as it is filled otherwise
       t.setRowCount(len(self.effect_rows))
       for r, row in enumerate(self.effect_rows):
-         t.setItem(r, 0, QtWidgets.QTableWidgetItem(row.name))
-         t.setItem(r, EFFECT_KIND, QtWidgets.QTableWidgetItem(exclusion.EFFECT_LIST_TITLES.get(row.key, row.key)))
-         t.setItem(r, EFFECT_USES, QtWidgets.QTableWidgetItem(str(row.uses) if row.uses else ""))
+         name = QtWidgets.QTableWidgetItem(row.name)
+         name.setData(ITEM_ROLE, (row.key, row.name))
+         t.setItem(r, 0, name)
+         t.setItem(r, EFFECT_KIND, QtWidgets.QTableWidgetItem(exclusion.effect_kind(row)))
+         uses = QtWidgets.QTableWidgetItem()
+         uses.setData(QtCore.Qt.ItemDataRole.DisplayRole, row.uses)   # D-53: a number, so it sorts as one
+         t.setItem(r, EFFECT_USES, uses)
+         core = QtWidgets.QTableWidgetItem("core" if row.core else "")
+         if row.core:
+            core.setToolTip("nearly every effect program needs it: only a game without effect logic leaves it out")
+         t.setItem(r, EFFECT_CORE, core)
          tip = "the game's battle logic uses it" if row.uses else "no effect program uses it"
          t.setItem(r, EFFECT_EXCLUDED, self._box(row.excluded, row.excluded or row.uses == 0, tip))
+      t.setSortingEnabled(True)
+      self.filter_effects()
+
+   def filter_effects(self) -> int:
+      """!Shows the effect items the filter keeps (engine D-53; core.exclusion.filter_effect_rows()).
+      @return how many it shows
+      """
+      kind = self.effect_kind.currentText()
+      kept = exclusion.filter_effect_rows(self.effect_rows, self.effect_find.text(),
+                                          "" if kind == ANY_KIND else kind, self.effect_state.currentData() or "")
+      shown = {(row.key, row.name) for row in kept}
+      t = self.effects
+      for r in range(t.rowCount()):
+         item = t.item(r, 0)
+         t.setRowHidden(r, item is None or tuple(item.data(ITEM_ROLE)) not in shown)
+      self.effect_count.setText(f"{len(shown)} of {len(self.effect_rows)}")
+      return len(shown)
 
    # -- choosing and saving ---------------------------------------------------------------------------------------
 
@@ -361,16 +429,18 @@ class BuildUsagePanel(EditorPanel):
       @return list key -> names
       """
       out: dict[str, list[str]] = {key: [] for key in {row.key for row in self.effect_rows}}
-      for r in self._ticked(self.effects, EFFECT_EXCLUDED):
-         row = self.effect_rows[r]
-         out[row.key].append(row.name)
+      ticked = {tuple(self.effects.item(r, 0).data(ITEM_ROLE)) for r in self._ticked(self.effects, EFFECT_EXCLUDED)}
+      for row in self.effect_rows:   # D-53: in the engine's order, whatever the table's sorting
+         if (row.key, row.name) in ticked:
+            out[row.key].append(row.name)
       return out
 
-   def _tick(self, modules: set[str], ops: set[str], effect: set[str] | None = None) -> None:
-      """!Ticks exactly the named modules, ops and effect items (where their box can change).
+   def _tick(self, modules: set[str], ops: set[str], effect: set[tuple[str, str]] | None = None) -> None:
+      """!Ticks exactly the named modules, ops and effect items (where their box can change; hidden rows too).
       @param modules  modules to tick
       @param ops      ops to tick
-      @param effect   effect items to tick (their names), or None: none
+      @param effect   effect items to tick ((manifest list, name): D-53, a read and a hook may share a name), or
+                      None: none
       @return None
       """
       for table, column, names in ((self.modules, MODULE_EXCLUDED, modules), (self.ops, OP_EXCLUDED, ops),
@@ -379,7 +449,9 @@ class BuildUsagePanel(EditorPanel):
             box = table.item(r, column)
             if box is None or not box.flags() & QtCore.Qt.ItemFlag.ItemIsUserCheckable:
                continue
-            on = table.item(r, 0).text() in names
+            name = table.item(r, 0)
+            key = tuple(name.data(ITEM_ROLE)) if table is self.effects else name.text()
+            on = key in names
             box.setCheckState(QtCore.Qt.CheckState.Checked if on else QtCore.Qt.CheckState.Unchecked)
 
    def take_suggestion(self) -> bool:
@@ -392,7 +464,7 @@ class BuildUsagePanel(EditorPanel):
       suggestion = self.usage.suggestion
       self._tick(set(exclusion.names(suggestion, exclusion.MODULES)),
                  set(exclusion.names(suggestion, exclusion.SCRIPT_OPS)),
-                 {n for key in exclusion.effect_lists() for n in exclusion.names(suggestion, key)})
+                 {(key, n) for key in exclusion.effect_lists() for n in exclusion.names(suggestion, key)})
       return True
 
    def clear_choices(self) -> None:

@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import io
+import json
 import os
 import shutil
 import subprocess
@@ -38,7 +39,7 @@ except ImportError:   # the headless toolkit (core only)
    QtWidgets = None
 
 from capsule_studio.cli.main import main as cli  # noqa: E402
-from capsule_studio.core import engine, manifest_io, samples, starter_scene, templates  # noqa: E402
+from capsule_studio.core import engine, exclusion, manifest_io, samples, starter_scene, templates  # noqa: E402
 from capsule_studio.core.document import DocumentError  # noqa: E402
 from qt_test_case import QtTestCase  # noqa: E402
 
@@ -220,6 +221,22 @@ class SampleCopyTests(unittest.TestCase):
       data = manifest_io.load(samples.copy(samples.find(BATTLE_SAMPLE), self.root / "2 fights"))
       self.assertEqual(data["name"], "game_2_fights")
       self.assertEqual(data["libraries"], ["test_kit", "battle_kit"])
+
+   def test_copy_keeps_the_effect_vm_whole(self) -> None:
+      """!Engine D-53: the Starter's manifest leaves out the effect items its logic does not use; a copy's keeps the
+      modules and script ops but no effect item, so the copy's own logic may use any.
+      @return None
+      """
+      sample = samples.find(BATTLE_SAMPLE)
+      original = json.loads((sample.folder / "reference" / "exclude.json").read_text(encoding="utf-8"))
+      game = samples.copy(sample, self.root / "open").parent.parent
+      copied = json.loads((game / "reference" / "exclude.json").read_text(encoding="utf-8"))
+      for key in exclusion.EFFECT_LIST_TITLES:
+         self.assertEqual(copied.get(key, []), [], key)
+      self.assertEqual(copied["modules"], original["modules"])
+      self.assertEqual(copied["script_ops"], original["script_ops"])
+      if not any(original.get(key) for key in exclusion.EFFECT_LIST_TITLES):
+         self.skipTest("the engine's Starter excludes no effect item (before D-53)")
 
    def test_refusals(self) -> None:
       """!A folder with files, the engine and the Studio's own folder are refused, and nothing is written there.
