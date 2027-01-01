@@ -10,6 +10,9 @@ loads; ctx is an ExtensionContext. Registration points:
     (e.g. "encounter-editor") and "studio" (STUDIO, the combined Studio
     window). The Studio's world page shows the panels of both STUDIO_HOSTS,
     so a panel registered for the map editor also shows there.
+  - native panels (plugin API 4): a panel without Qt, described as data
+    (plugins/native.py NativePanel), which each editor draws with its own
+    system's controls. It shows on the same hosts as the panels above.
   - map tools: a MapTool, a button in the map panel's toolbar after the
     built-in tools; its stroke is applied as one document command.
   - map overlays: a MapOverlay drawn over painted cells, picked in the map
@@ -53,7 +56,7 @@ declares typed data blocks at attach points; the Studio builds the Plugin
 data inspector from those declarations and runs the connector's checks
 live (core.plugin_data). Plugin API 2 adds battle templates to API 1; API 3
 adds connectors, designer systems, formats, previews and the Bestiary
-page's points. A plugin written for an older API loads unchanged (loader:
+page's points; API 4 adds native panels. A plugin written for an older API loads unchanged (loader:
 MIN_API to API).
 
 Map tools and overlays receive a view.MapView: the project, the map and
@@ -84,13 +87,16 @@ if TYPE_CHECKING:
    from ..core.world import Project
    from ..ui.panel import EditorPanel
    from .manifest import PluginInfo
+   from .native import NativeHost, NativePanel
    from .view import MapView
 
 ## Plugin API number this studio implements (plugin.json "api"; 2: battle templates; 3: connectors, designer
-## systems, formats, previews and the Bestiary page's tabs, importers and validators).
-API = 3
+## systems, formats, previews and the Bestiary page's tabs, importers and validators; 4: native panels).
+API = 4
 ## Oldest plugin API with connectors (plugin.json "connector").
 CONNECTOR_API = 3
+## Oldest plugin API with native panels (ExtensionContext.add_native_panel()).
+NATIVE_API = 4
 ## Oldest plugin API number this studio still loads (each API adds registration points; none was removed).
 MIN_API = 1
 ## Host id of the map editor (the default host of a panel).
@@ -352,6 +358,8 @@ class PanelSpec:
    ## The file suffixes it opens (needs "file"; lower case, with their dot): the launcher hands it such a file
    ## (EditorPanel.open_file()).
    suffixes: tuple[str, ...] = ()
+   ## callable(native.NativeHost) -> native.NativePanel for a native panel (factory then draws it with Qt), or None.
+   native: Callable[[NativeHost], NativePanel] | None = None
 
 
 @dataclass
@@ -624,7 +632,8 @@ class ExtensionContext:
 
    def add_panel(self, panel_id: str, title: str, factory: Callable[[Any], EditorPanel],
                  hosts: Iterable[str] = (MAP_EDITOR,), shown_if: Callable[[Registry], bool] | None = None,
-                 needs: str | None = None, suffixes: Iterable[str] = ()) -> None:
+                 needs: str | None = None, suffixes: Iterable[str] = (),
+                 native: Callable[[NativeHost], NativePanel] | None = None) -> None:
       """!Registers a panel.
       @param panel_id  id (unique; used by --panel)
       @param title     tab title
@@ -638,6 +647,7 @@ class ExtensionContext:
                        panel on its own with only that (no Studio, no world when it needs none)
       @param suffixes  the file suffixes it opens, with their dot (".pk3"): only with needs "file"; the launcher
                        hands it a file of one (plugin-panel PANEL_ID FILE calls EditorPanel.open_file())
+      @param native    for add_native_panel() only
       @return None
       """
       hosts = tuple(hosts)
@@ -655,8 +665,38 @@ class ExtensionContext:
                                  f"(\".pk3\"), not {bad[0]!r}")
       if any(p.panel_id == panel_id for p in self._r._of("panel")):
          raise RegistrationError(f"plugin {self.plugin.id}: panel id {panel_id!r} is taken")
-      spec = PanelSpec(self.plugin.id, panel_id, title, factory, hosts, shown_if, needs, suffixes)
+      spec = PanelSpec(self.plugin.id, panel_id, title, factory, hosts, shown_if, needs, suffixes, native)
       self._r.add("panel", self.plugin.id, spec)
+
+   def add_native_panel(self, panel_id: str, title: str, factory: Callable[[NativeHost], NativePanel],
+                        hosts: Iterable[str] = (MAP_EDITOR,), shown_if: Callable[[Registry], bool] | None = None,
+                        needs: str | None = None) -> None:
+      """!Registers a native panel (plugin API 4): one described as data, which each editor draws with its own
+      controls. The Python editor shows it wherever it shows add_panel()'s.
+      @param panel_id  id (unique; used by --panel)
+      @param title     tab title
+      @param factory   callable(native.NativeHost) -> native.NativePanel, such as the panel's class
+      @param hosts     as in add_panel()
+      @param shown_if  as in add_panel()
+      @param needs     as in add_panel(), but not "file": a native panel opens no file of its own yet
+      @return None
+      """
+      if self.plugin.api < NATIVE_API:
+         raise RegistrationError(f"plugin {self.plugin.id}: native panels need plugin API {NATIVE_API} (plugin.json "
+                                 f"\"api\" is {self.plugin.api})")
+      if needs == "file":
+         raise RegistrationError(f"plugin {self.plugin.id}: panel {panel_id!r}: a native panel opens no file of its "
+                                 "own")
+
+      def drawn(host: Any) -> EditorPanel:
+         """!The panel as this editor's own.
+         @param host  ui.panel.PanelHost
+         @return ui.native_panel.NativeEditorPanel
+         """
+         from ..ui.native_panel import NativeEditorPanel   # here: only hosts that show panels have Qt
+         return NativeEditorPanel(host, factory)
+
+      self.add_panel(panel_id, title, drawn, hosts, shown_if, needs, native=factory)
 
    def add_map_tool(self, tool: MapTool) -> None:
       """!Registers a map tool.

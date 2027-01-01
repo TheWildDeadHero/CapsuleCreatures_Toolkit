@@ -30,7 +30,7 @@ const std::vector<std::string> kKeys = {"schema", "id", "version", "api", "requi
 /// @name The numbers of the plugin interface this program knows, and the first one with connectors
 ///@{
 constexpr int64_t kOldestApi = 1;
-constexpr int64_t kApi = 3;
+constexpr int64_t kApi = 4;
 constexpr int64_t kConnectorApi = 3;
 ///@}
 

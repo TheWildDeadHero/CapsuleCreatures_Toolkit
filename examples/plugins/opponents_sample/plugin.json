@@ -1,0 +1,12 @@
+{
+  "schema": "capsule.plugin/1",
+  "id": "example.opponents_sample",
+  "title": "Opponents sample",
+  "version": "2027.01.01.1140",
+  "api": 4,
+  "requires": {"capsule_studio": ">=2026.10.17.0000"},
+  "extension": {"module": "opponents_sample.extension"},
+  "editor": {
+    "notes": "A sample of a native panel (plugin API 4): the Battle page's Opponents panel lists every party with its highest level and reward, changes rewards and escapes, and raises every reward by a percentage; its commands do the same. List it in a game's reference/project.json \"plugins\" (a copy inside the game folder, e.g. plugins/opponents_sample) to try it."
+  }
+}
