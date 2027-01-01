@@ -30,7 +30,7 @@ jade/               ProjectJade, the Studio as a native Windows application (C#,
 turquoise/          ProjectTurquoise, the Studio for macOS, Intel and Apple processors (Apple's languages; not started)
 lapis/              ProjectLapis, the Studio for Linux with KDE (Rust and C++; not started)
 carnelian/          ProjectCarnelian, the Studio for Linux with GNOME (Rust and C++; not started)
-jasper/             ProjectJasper, the Studio for Haiku (C++; not started)
+jasper/             ProjectJasper, the Studio as a native Haiku application (C++, Interface Kit; see jasper/README.md)
 toolkit/            the toolkit's Python environment
   env.py            creates and updates .venv, runs the tools in it (standard library only)
   requirements/     pinned packages per group: core (headless tools), ui (editors), audio (playing sound in them)
