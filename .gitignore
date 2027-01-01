@@ -16,6 +16,10 @@ assets-imported/
 # Other build folders, local state and databases (D-37: never committed)
 /build-*/
 /build_*/
+/lapis/target/
+/carnelian/target/
+# Source of the Build page, not a build folder
+!/lapis/core/src/studio/build/
 *.pyc
 .local/
 *.sqlite

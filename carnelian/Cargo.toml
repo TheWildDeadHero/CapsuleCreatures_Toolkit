@@ -1,0 +1,21 @@
+[package]
+name = "projectcarnelian"
+version = "0.1.0"
+edition = "2024"
+description = "The Studio as a GNOME application"
+license = "MPL-2.0"
+
+[dependencies]
+adw = { package = "libadwaita", version = "0.9", features = ["v1_7"] }
+gstreamer = "0.25"
+gstreamer-app = "0.25"
+gtk = { package = "gtk4", version = "0.11", features = ["v4_14"] }
+sourceview = { package = "sourceview5", version = "0.11" }
+studio-core = { path = "../lapis/core" }
+
+[lints.rust]
+missing_docs = "warn"
+unsafe_code = "warn"
+
+[profile.release]
+lto = "thin"
