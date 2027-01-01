@@ -12,7 +12,35 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
   plugin's own windows still open in the Python editor. What differs, how to
   build it and how it is compared with the Python editor is in
   `turquoise/README.md`.
-
+- **Target packages** ([format](peridot/README.md)): the structure in which a
+  build target becomes a folder with a `target.json`: its toolchain, limits,
+  outputs and, for everything but a PC, its emulators, which a package may
+  carry. `python3 peridot/peridot.py` lists, checks and shows packages. The
+  editors don't use it yet: their built-in targets stay until each has moved
+  into a package.
+- **Native panels** (plugin API 4): a plugin can describe a panel as data
+  (`ctx.add_native_panel()`, `capsule_studio.plugins.native`) instead of
+  building it with PySide6. Each editor can then draw it with its own
+  system's controls; the Python editor does so now, on every page that shows
+  plugin panels. The native editors still open plugin panels in a Python
+  editor window. Plugins for API 1 to 3 load as before.
+  `examples/plugins/opponents_sample` shows one.
+- **ProjectLapis and ProjectCarnelian** (`lapis/`, `carnelian/`): the Studio
+  as native Linux applications for KDE and GNOME, with every page and
+  command of the Python editor on the same files. They share one core in
+  Rust; `studio-native` is its command line. In the source only: there are no
+  downloads yet.
+- **Native views in ProjectLapis and ProjectCarnelian**: both applications now
+  look and work like the other applications of their desktop: a sidebar with
+  every page and a search, tools above the page, panels (KDE) or panes
+  (GNOME) at its sides, and a list's actions in its context menu and on keys.
+  The Python editor's layout stays as the other view. The first start asks
+  which one to use, with the desktop's own chosen, and the settings change it
+  at any time.
+- **Flatpaks of ProjectLapis and ProjectCarnelian** ([how](packaging/flatpak/README.md)):
+  `packaging/build_flatpak.py` packs both for x86_64 and ARM64 computers, with
+  the engine, Python and the tools that build a game for the computer inside.
+  Needs an engine with `tools/flatpak_game.py`, which packs games the same way.
 - The Field frame's Steps page names the hook run as a script releases the
   field, and the hooks that translate a game's own metatile and movement type
   numbers for a script's map edits. Needs an engine with D-36 §3.2 F4c.
@@ -60,12 +88,19 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
   map kind follows into maps' own fade rules. Command line: `regions
   label`, `regions advanced [--duplicate-display-names on|off]`, `regions
   map-set|map-clear`.
-- **ProjectJade reads worlds trees**: maps compile with the rules their
-  subregion, region and world give them, a map may have its own
-  `flight_menu`, `transition`, `fade_rules` and `rule_modules`, and a tree
-  or a value that breaks a rule is refused in the engine's words. A new
-  map goes into the start map's subregion. There is no Regions editor in
-  Jade yet; saving keeps the tree and the advanced configuration. A map
+- **ProjectAgate** (`agate/`): a version of the Studio for older Windows
+  (tested on XP, 7 and 10) and ReactOS, in C# with plain Win32 controls,
+  as one small program that needs no .NET. It is built on ProjectJade's
+  core and has the same pages (World, Assets, Scripts, Battle, Project and
+  Audio), so it saves the same files; `agate/README.md` lists what
+  differs. In the source only.
+- **ProjectJade has every page of the Studio** (`jade/`): World (Regions
+  included), Assets, Scripts, Battle, Project and Audio, with new games,
+  builds, samples, upgrades and plugins, as a native Windows program.
+  The engine's compilers it needs are ported too. Data forms of plugins
+  show in Jade; a plugin's own panels, map tools and overlays open in the
+  Python editor. The `capsule-studio` command line stays with the Python
+  editor. `jade/tests/parity/run_all.py` compares both editors. A map
   border made smaller no longer keeps a phase of 0, 0 in the file.
 
 - **Contacts and calls**: a new page, Structure > Contacts, edits the

@@ -1,0 +1,58 @@
+{
+   "schema": "capsule.target/1",
+   "id": "my-handheld",
+   "name": "My Handheld",
+   "version": "2027.01.01.0000",
+   "api": 1,
+   "kind": "game",
+   "docs": "README.md",
+   "platform": "my-handheld",
+   "hosts": ["linux", "macos", "windows"],
+   "presets": {"debug": "my-handheld-debug", "release": "my-handheld-release"},
+   "toolchain": {
+      "folders": {
+         "sdk": {"env": "MY_HANDHELD_SDK", "default": {"any": ["/opt/my-handheld"], "windows": ["C:/my-handheld"]}}
+      },
+      "requires": [
+         {"name": "CMake", "programs": ["cmake"]},
+         {"name": "the My Handheld SDK", "files": ["{sdk}/bin/my-handheld-g++"], "hint": "set MY_HANDHELD_SDK"}
+      ]
+   },
+   "outputs": [
+      {"kind": "program", "suffix": ".elf"},
+      {"kind": "rom", "suffix": ".rom", "run": true}
+   ],
+   "run": {
+      "kind": "emulator",
+      "env": "CAPSULE_MY_HANDHELD_EMULATOR",
+      "emulators": [
+         {
+            "id": "my-emulator",
+            "name": "My Emulator",
+            "homepage": "https://example.org/my-emulator",
+            "programs": ["my-emulator"],
+            "flatpak": "org.example.MyEmulator",
+            "places": {
+               "macos": ["/Applications/MyEmulator.app/Contents/MacOS/MyEmulator"],
+               "windows": ["C:/Program Files/MyEmulator/my-emulator.exe"]
+            },
+            "bundled": {
+               "linux-x86_64": {"program": "emulators/linux-x86_64/my-emulator"}
+            },
+            "arguments": ["--fullscreen", "{file}"],
+            "firmware": [
+               {"name": "My Handheld BIOS", "env": "MY_HANDHELD_BIOS", "required": false, "note": "your own copy"}
+            ],
+            "license": "MPL-2.0",
+            "source": "https://example.org/my-emulator/source"
+         }
+      ]
+   },
+   "limits": {
+      "max_party_size": 6,
+      "buttons": ["a", "b", "start", "select", "dpad"]
+   },
+   "licenses": [
+      {"name": "My Handheld SDK", "license": "MIT", "url": "https://example.org/sdk"}
+   ]
+}

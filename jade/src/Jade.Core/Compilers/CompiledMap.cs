@@ -101,6 +101,19 @@ public sealed class CompiledMap
    /// <summary>The override sets.</summary>
    public required IReadOnlyList<OverrideSet> override_sets { get; init; }
 
+   /// <summary>The cells of the map's chunks.</summary>
+   public CellArea area => new(grid.x * MapFormat.CHUNK, grid.y * MapFormat.CHUNK, grid.w * MapFormat.CHUNK,
+                               grid.h * MapFormat.CHUNK);
+
+   /// <summary>A cell's attributes, or <see cref="UNPAINTED"/>.</summary>
+   public uint cell_at(Cell cell)
+   {
+      index ??= chunks.ToDictionary(chunk => chunk.at);
+      return index.TryGetValue(MapCells.chunk_of(cell), out CompiledChunk? chunk)
+         ? chunk.cells[(cell.y & MapFormat.CHUNK_MASK) * MapFormat.CHUNK + (cell.x & MapFormat.CHUNK_MASK)]
+         : UNPAINTED;
+   }
+
    /// <summary>The metatile id a layer shows at a cell, the border included.</summary>
    public int metatile_at(int layer, Cell cell)
    {

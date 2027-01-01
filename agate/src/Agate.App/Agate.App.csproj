@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+   <!-- The application for older Windows and ReactOS: plain Win32 controls, compiled to one native 32-bit program that
+        needs no .NET installation. Runs from Windows XP on. -->
+   <PropertyGroup>
+      <OutputType>WinExe</OutputType>
+      <TargetFramework>net10.0-windows</TargetFramework>
+      <TargetPlatformMinVersion>5.1</TargetPlatformMinVersion>
+      <RootNamespace>Agate.App</RootNamespace>
+      <AssemblyName>ProjectAgate</AssemblyName>
+      <RuntimeIdentifier>win-x86</RuntimeIdentifier>
+      <PublishAot>true</PublishAot>
+      <InvariantGlobalization>true</InvariantGlobalization>
+      <!-- .NET cleans memory up in one go, not on a thread of its own beside the program: Microsoft never tried that
+           on systems this old, and ReactOS never does it, so trying the program there says nothing about it. -->
+      <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+      <!-- Text a crash log can be read by. -->
+      <StackTraceSupport>true</StackTraceSupport>
+      <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+      <ApplicationManifest>app.manifest</ApplicationManifest>
+      <!-- Lets other systems compile the code (not link or run it). -->
+      <EnableWindowsTargeting>true</EnableWindowsTargeting>
+   </PropertyGroup>
+   <ItemGroup>
+      <!-- .NET 10 itself needs Windows 10. These two supply the system functions and the C runtime that older systems
+           lack; neither is from Microsoft. -->
+      <PackageReference Include="YY-Thunks" Version="1.2.3"/>
+      <PackageReference Include="VC-LTL" Version="5.3.1"/>
+      <!-- .NET asks this library for the user's folders with a function only newer systems have. Linked in, the call
+           goes to YY-Thunks' version of it. -->
+      <DirectPInvoke Include="shell32"/>
+      <ProjectReference Include="../Agate.Painting/Agate.Painting.csproj"/>
+   </ItemGroup>
+</Project>

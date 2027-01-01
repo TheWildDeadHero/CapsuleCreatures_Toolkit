@@ -1,0 +1,88 @@
+{
+   "id": "org.capsulecreatures.lapis",
+   "runtime": "org.kde.Sdk",
+   "runtime-version": "6.12",
+   "sdk": "org.kde.Sdk",
+   "sdk-extensions": [
+      "org.freedesktop.Sdk.Extension.rust-stable"
+   ],
+   "command": "projectlapis",
+   "finish-args": [
+      "--socket=wayland",
+      "--socket=fallback-x11",
+      "--share=ipc",
+      "--socket=pulseaudio",
+      "--device=dri",
+      "--filesystem=host"
+   ],
+   "build-options": {
+      "append-path": "/usr/lib/sdk/rust-stable/bin",
+      "env": {
+         "CARGO_NET_OFFLINE": "true"
+      }
+   },
+   "modules": [
+      {
+         "name": "studio-data",
+         "buildsystem": "simple",
+         "build-commands": [
+            "mkdir -p /app/share/capsulecreatures-studio",
+            "cp -r engine toolkit /app/share/capsulecreatures-studio/",
+            "ln -s share/capsulecreatures-studio/toolkit /app/toolkit",
+            "for preset in desktop-debug desktop-release; do mkdir -p /app/share/capsulecreatures-studio/engine/build/$preset/_deps; done",
+            "cp -r sdl2 /app/share/capsulecreatures-studio/engine/build/desktop-release/_deps/sdl2-src",
+            "ln -s ../../desktop-release/_deps/sdl2-src /app/share/capsulecreatures-studio/engine/build/desktop-debug/_deps/sdl2-src"
+         ],
+         "sources": [
+            {
+               "type": "dir",
+               "path": "stage/engine",
+               "dest": "engine"
+            },
+            {
+               "type": "dir",
+               "path": "stage/toolkit",
+               "dest": "toolkit"
+            },
+            "sdl2-source.json"
+         ]
+      },
+      {
+         "name": "projectlapis",
+         "buildsystem": "cmake-ninja",
+         "subdir": "lapis/app",
+         "config-opts": [
+            "-DCMAKE_BUILD_TYPE=Release",
+            "-DFETCHCONTENT_SOURCE_DIR_CXXQT=/run/build/projectlapis/cxx-qt-cmake",
+            "-DFETCHCONTENT_SOURCE_DIR_CORROSION=/run/build/projectlapis/corrosion"
+         ],
+         "post-install": [
+            "install -Dm644 ../../packaging/icon.png /app/share/icons/hicolor/256x256/apps/org.capsulecreatures.lapis.png",
+            "desktop-file-edit --set-icon=org.capsulecreatures.lapis /app/share/applications/org.capsulecreatures.lapis.desktop",
+            "install -Dm644 -t /app/share/metainfo ../../packaging/org.capsulecreatures.lapis.metainfo.xml",
+            "install -Dm644 -t /app/share/licenses/org.capsulecreatures.lapis ../../LICENSE ../../THIRD_PARTY_NOTICES.md"
+         ],
+         "sources": [
+            {
+               "type": "dir",
+               "path": "stage/source"
+            },
+            "cargo-sources.json",
+            {
+               "type": "git",
+               "url": "https://github.com/KDAB/cxx-qt-cmake.git",
+               "tag": "0.9.1",
+               "commit": "06a121ef560a0b368008ca3de35fb185fe91de21",
+               "dest": "cxx-qt-cmake"
+            },
+            {
+               "type": "git",
+               "url": "https://github.com/corrosion-rs/corrosion.git",
+               "tag": "v0.5.2",
+               "commit": "a1a1aaa057a5da656c06c3d8505b767a4e941709",
+               "dest": "corrosion"
+            }
+         ]
+      }
+   ]
+}

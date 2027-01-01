@@ -862,10 +862,10 @@ class PluginTests(BestiaryGame):
       return reg
 
    def test_api(self) -> None:
-      """!The plugin API is 3 (and still loads 1).
+      """!The plugin API is 4 (and still loads 1).
       @return None
       """
-      self.assertEqual((registry.MIN_API, registry.API), (1, 3))
+      self.assertEqual((registry.MIN_API, registry.API), (1, 4))
 
    def test_sample_registers(self) -> None:
       """!The sample's importer, validator, tab and command.

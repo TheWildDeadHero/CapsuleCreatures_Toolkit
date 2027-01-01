@@ -13,6 +13,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Windows.Foundation;
 using Windows.System;
+using Windows.UI;
 
 namespace Jade.App.Maps;
 
@@ -213,14 +214,16 @@ internal sealed partial class MapCanvas : UserControl
 
       e.Handled = true;
 
-      if (left && session.tool is MapTool.Fill or MapTool.Pick)
+      StrokeShape shape = session.stroke_shape(e.KeyModifiers.HasFlag(VirtualKeyModifiers.Shift));
+
+      if (left && shape == StrokeShape.Click)
       {
          session.apply(new[] { cell });
          return;
       }
 
       is_picking = !left;
-      stroke = new MapStroke(cell, is_picking || session.tool == MapTool.Rectangle);
+      stroke = new MapStroke(cell, is_picking || shape == StrokeShape.Rectangle);
       canvas.CapturePointer(e.Pointer);
       canvas.Invalidate();
    }
@@ -309,7 +312,7 @@ internal sealed partial class MapCanvas : UserControl
    /// <summary>The cells a click would touch: Paint puts the whole stamp down.</summary>
    private CellArea hover_area(Cell cell)
    {
-      return session is { tool: MapTool.Paint, active_stamp: Stamp stamp }
+      return session is { tool: MapTool.Paint, added_tool: null, active_stamp: Stamp stamp }
          ? new CellArea(cell.x, cell.y, stamp.w, stamp.h)
          : single(cell);
    }
@@ -381,11 +384,17 @@ internal sealed partial class MapCanvas : UserControl
          }
       }
 
+      Func<Cell, long, CellMark?>? mark = shown.overlay?.prepare(shown);
+
       foreach ((Cell cell, _, long? attributes) in cells)
       {
          if (attributes is not long value)
          {
             drawing.FillRectangle(rect_of(single(cell)), ViewColors.BORDER_SHADE);
+         }
+         else if (mark is not null)
+         {
+            draw_mark(drawing, rect_of(single(cell)), mark(cell, value));
          }
          else if (shown.attributes_shown)
          {
@@ -418,7 +427,23 @@ internal sealed partial class MapCanvas : UserControl
          drawing.FillRectangle(target, ViewColors.BEHAVIORS[(value - 1) % ViewColors.BEHAVIORS.Length]);
       }
 
-      if (shown.attribute_text(cell) is string text)
+      draw_text(drawing, target, shown.attribute_text(cell));
+   }
+
+   /// <summary>Draws what an overlay shows on a cell.</summary>
+   private void draw_mark(CanvasDrawingSession drawing, Rect target, CellMark? mark)
+   {
+      if (mark?.color is { } color)
+      {
+         drawing.FillRectangle(target, Color.FromArgb(color.a, color.r, color.g, color.b));
+      }
+
+      draw_text(drawing, target, mark?.text);
+   }
+
+   private void draw_text(CanvasDrawingSession drawing, Rect target, string? text)
+   {
+      if (text is not null)
       {
          Vector2 at = new((float)target.X + TEXT_INSET, (float)target.Y);
          drawing.DrawText(text, at + Vector2.One, ViewColors.TEXT_SHADE, text_format);

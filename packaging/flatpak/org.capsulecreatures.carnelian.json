@@ -1,0 +1,112 @@
+{
+   "id": "org.capsulecreatures.carnelian",
+   "runtime": "org.gnome.Sdk",
+   "runtime-version": "51",
+   "sdk": "org.gnome.Sdk",
+   "sdk-extensions": [
+      "org.freedesktop.Sdk.Extension.rust-stable"
+   ],
+   "command": "projectcarnelian",
+   "finish-args": [
+      "--socket=wayland",
+      "--socket=fallback-x11",
+      "--share=ipc",
+      "--socket=pulseaudio",
+      "--device=dri",
+      "--filesystem=host"
+   ],
+   "build-options": {
+      "append-path": "/usr/lib/sdk/rust-stable/bin",
+      "env": {
+         "CARGO_NET_OFFLINE": "true"
+      }
+   },
+   "modules": [
+      {
+         "name": "python-packages",
+         "buildsystem": "simple",
+         "build-commands": [
+            "pip3 install --no-index --no-deps --no-compile --prefix=/app *.whl"
+         ],
+         "sources": [
+            {
+               "type": "file",
+               "only-arches": [
+                  "x86_64"
+               ],
+               "url": "https://files.pythonhosted.org/packages/0e/1a/84a84bbc75835ee88abdcb66eb875b8e1a21834af9b833bc1893f2c1bfaf/pyside6_essentials-6.11.2-cp310-abi3-manylinux_2_34_x86_64.whl",
+               "sha256": "aaf9f25f0f324874085fa5b26a610318db8a8e243cf85bb3e5400595191c7778"
+            },
+            {
+               "type": "file",
+               "only-arches": [
+                  "aarch64"
+               ],
+               "url": "https://files.pythonhosted.org/packages/60/4c/d92b08a2151d095b9a3725fa0e71b215ec686d40bbd5d8b702d21a9b5eaa/pyside6_essentials-6.11.2-cp310-abi3-manylinux_2_39_aarch64.whl",
+               "sha256": "d3ec6e1885c46e57f16364f38ea8040ffc5dc0b18341058f608fede3ba930567"
+            },
+            {
+               "type": "file",
+               "only-arches": [
+                  "x86_64"
+               ],
+               "url": "https://files.pythonhosted.org/packages/a5/9a/f41bea4316d0c1bec4800842dcb4bd8fd3e29d6a79c496bc32e1aec42583/shiboken6-6.11.2-cp310-abi3-manylinux_2_34_x86_64.whl",
+               "sha256": "7a7a0a72a9ed26c9bf77d42246b1c736486befb8f31aa2fb29957ea4cdd1c1c2"
+            },
+            {
+               "type": "file",
+               "only-arches": [
+                  "aarch64"
+               ],
+               "url": "https://files.pythonhosted.org/packages/56/05/79ed0697515d4fc7435459e4ed4c4a3b5621a55b7c91d0f3f2cc3d617aa0/shiboken6-6.11.2-cp310-abi3-manylinux_2_39_aarch64.whl",
+               "sha256": "4bbbd6fa4d7cff5ec5e12bc4c10e1d845fa30c89457ecb13cc64f7bddb77f6f9"
+            }
+         ]
+      },
+      {
+         "name": "studio-data",
+         "buildsystem": "simple",
+         "build-commands": [
+            "mkdir -p /app/share/capsulecreatures-studio",
+            "cp -r engine toolkit /app/share/capsulecreatures-studio/",
+            "ln -s share/capsulecreatures-studio/toolkit /app/toolkit",
+            "for preset in desktop-debug desktop-release; do mkdir -p /app/share/capsulecreatures-studio/engine/build/$preset/_deps; done",
+            "cp -r sdl2 /app/share/capsulecreatures-studio/engine/build/desktop-release/_deps/sdl2-src",
+            "ln -s ../../desktop-release/_deps/sdl2-src /app/share/capsulecreatures-studio/engine/build/desktop-debug/_deps/sdl2-src"
+         ],
+         "sources": [
+            {
+               "type": "dir",
+               "path": "stage/engine",
+               "dest": "engine"
+            },
+            {
+               "type": "dir",
+               "path": "stage/toolkit",
+               "dest": "toolkit"
+            },
+            "sdl2-source.json"
+         ]
+      },
+      {
+         "name": "projectcarnelian",
+         "buildsystem": "simple",
+         "build-commands": [
+            "cargo build --release --locked --manifest-path carnelian/Cargo.toml",
+            "install -Dm755 -t /app/bin carnelian/target/release/projectcarnelian",
+            "install -Dm644 -t /app/share/applications carnelian/org.capsulecreatures.carnelian.desktop",
+            "install -Dm644 packaging/icon.png /app/share/icons/hicolor/256x256/apps/org.capsulecreatures.carnelian.png",
+            "desktop-file-edit --set-icon=org.capsulecreatures.carnelian /app/share/applications/org.capsulecreatures.carnelian.desktop",
+            "install -Dm644 -t /app/share/metainfo packaging/org.capsulecreatures.carnelian.metainfo.xml",
+            "install -Dm644 -t /app/share/licenses/org.capsulecreatures.carnelian LICENSE THIRD_PARTY_NOTICES.md"
+         ],
+         "sources": [
+            {
+               "type": "dir",
+               "path": "stage/source"
+            },
+            "cargo-sources.json"
+         ]
+      }
+   ]
+}

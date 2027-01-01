@@ -1,0 +1,11 @@
+[workspace]
+resolver = "2"
+members = ["core", "cli", "bridge"]
+default-members = ["core", "cli"]
+
+[workspace.lints.rust]
+missing_docs = "warn"
+unsafe_op_in_unsafe_fn = "warn"
+
+[profile.release]
+lto = "thin"

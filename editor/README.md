@@ -1834,9 +1834,14 @@ package whose `register(ctx)` adds any of
   validators (`ctx.add_bestiary_validator(fn)`, `fn(bestiary)` returns
   Diagnostics: under the page and in `bestiary GAME check`).
   `examples/plugins/bestiary_sample` uses all three (a CSV importer of entry
-  values, a validator, a Summary tab and its command).
+  values, a validator, a Summary tab and its command),
+- native panels (plugin API 4: `ctx.add_native_panel(panel_id, title,
+  factory, hosts, shown_if, needs)`): a panel without Qt, described as data;
+  see "Native panels" below.
 
-This studio has plugin API 3 and still loads plugins written for API 1 and 2.
+This studio has plugin API 4 and still loads plugins written for API 1 to 3.
+A plugin with a connector keeps `"api": 3` until the engine it is built with
+accepts connectors of API 4 (`CONNECTOR_APIS` in its `tools/connectors.py`).
 
 ```json
 {
@@ -1958,6 +1963,57 @@ the game through `host.project_path()` and `host.workspace` rather than a
 world, handle `host.project` being `None` unless it needs a world, list the
 files it opens in `extra_documents()`, and make every change through
 `host.run_edit()` so undo and the unsaved mark work in every host.
+
+### Native panels
+
+A native panel (plugin API 4) describes what it shows as data, and the editor
+showing it draws that with its own system's controls. It imports no Qt, so an
+editor that is no Qt program can show it on its own pages. This editor draws
+it with its usual controls, wherever it shows `add_panel()`'s panels, the
+`plugin-panel` window included.
+
+```python
+from capsule_studio.plugins import native as n
+
+class Greeting(n.NativePanel):
+   def form(self):
+      doc = self.host.document(self.host.project_path(), "capsule.project/1")
+      return n.column("page", [n.heading("title", "The game"),
+                               n.line("name", "Name", doc.data["name"])])
+
+   def handle(self, event):
+      doc = self.host.document(self.host.project_path(), "capsule.project/1")
+      if event.id == "name":
+         self.host.edit("Rename the game", doc, lambda: doc.data.update(name=event.value))
+
+def register(ctx):
+   ctx.add_native_panel("greeting", "Greeting", Greeting, hosts=("project-settings",))
+```
+
+- `form()` returns the whole panel each time: after every action and every
+  change of the game's data. The editor changes only what differs, so lists
+  keep their place and text being typed stays. It only reads.
+- `handle(event)` gets what the user did: `event.id` names the control,
+  `event.do` is `press`, `value`, `activate` (a double-clicked row) or `edit`
+  (a table cell: `event.row`, `event.column`), `event.value` the new value.
+- `self.host` (`native.NativeHost`) opens the game's files as the other pages
+  have them (`game_file(key)`, `document(path, schema)`), changes them as
+  undo steps (`edit(label, document, change)`), reads and changes connector
+  blocks (`data()`, `set_data(plugin_id, changes, label)`) and writes to the
+  status bar (`say(text)`). Save and the unsaved mark cover every file the
+  panel opened. An edit that raises is undone and its message shown.
+- The controls (`capsule_studio/plugins/native.py` describes each):
+  `column`, `row`, `panes`, `scroll`, `group`, `section` and `tabs` hold
+  others; `heading`, `text`, `button`, `menu`, `check`, `choice`, `number`,
+  `slider`, `line`, `lines`, `color`, `progress`, and `table`, which is also
+  a list (one column) or a tree (rows with a depth) and whose cells can be
+  typed in, checked or picked from options. There is no canvas: a panel that
+  draws its own pictures is still an `add_panel()` panel.
+- Every control has an id of its own. A form that cannot be drawn (an id
+  used twice, a wrong value) shows a message naming the control instead.
+
+`examples/plugins/opponents_sample` has a native panel on the Battle page,
+and commands that do the same.
 
 ### Connectors and plugin data
 

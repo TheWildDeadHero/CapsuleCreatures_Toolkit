@@ -39,7 +39,7 @@ public static class PngFile
    /// <summary>Bytes of the header chunk's body.</summary>
    private const int HEADER_BYTES = 13;
 
-   private static readonly byte[] signature = [0x89, (byte)'P', (byte)'N', (byte)'G', (byte)'\r', (byte)'\n', 0x1A,
+   internal static readonly byte[] signature = [0x89, (byte)'P', (byte)'N', (byte)'G', (byte)'\r', (byte)'\n', 0x1A,
                                               (byte)'\n'];
 
    /// <summary>Channels per color type.</summary>
@@ -340,28 +340,57 @@ public static class PngFile
    /// <summary>Writes an RGBA image as a PNG file. The same pixels always give the same bytes.</summary>
    public static void write(string path, PixelImage image)
    {
+      write(path, image.w, image.h, RGBA, image.rgba, []);
+   }
+
+   /// <summary>Writes palette indices as an 8-bit PNG file.</summary>
+   /// <param name="path">The file.</param>
+   /// <param name="image">The indices.</param>
+   /// <param name="colors">The palette, three bytes a color.</param>
+   /// <param name="alphas">The entries' alpha, or null when all are opaque.</param>
+   public static void write(string path, IndexedImage image, byte[] colors, byte[]? alphas = null)
+   {
+      List<(string, byte[])> tables = [("PLTE", colors)];
+
+      if (alphas is not null)
+      {
+         tables.Add(("tRNS", alphas));
+      }
+
+      write(path, image.w, image.h, PALETTE, image.indices, tables);
+   }
+
+   private static void write(string path, int w, int h, byte color, byte[] pixels,
+                             IReadOnlyList<(string type, byte[] body)> tables)
+   {
       byte[] header = new byte[HEADER_BYTES];
-      BinaryPrimitives.WriteInt32BigEndian(header, image.w);
-      BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(WORD), image.h);
+      BinaryPrimitives.WriteInt32BigEndian(header, w);
+      BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(WORD), h);
       header[CHUNK_HEADER] = BITS_PER_BYTE;
-      header[CHUNK_HEADER + 1] = RGBA;
+      header[CHUNK_HEADER + 1] = color;
 
       using MemoryStream packed = new();
 
       using (ZLibStream data = new(packed, CompressionLevel.SmallestSize, true))
       {
-         int row_bytes = image.w * PixelImage.RGBA_BYTES;
+         int row_bytes = w * channels_of[color];
 
-         for (int y = 0; y < image.h; y++)
+         for (int y = 0; y < h; y++)
          {
             data.WriteByte(FILTER_NONE);
-            data.Write(image.rgba, y * row_bytes, row_bytes);
+            data.Write(pixels, y * row_bytes, row_bytes);
          }
       }
 
       using FileStream file = File.Create(path);
       file.Write(signature);
       write_chunk(file, "IHDR", header);
+
+      foreach ((string type, byte[] body) in tables)
+      {
+         write_chunk(file, type, body);
+      }
+
       write_chunk(file, "IDAT", packed.ToArray());
       write_chunk(file, "IEND", []);
    }

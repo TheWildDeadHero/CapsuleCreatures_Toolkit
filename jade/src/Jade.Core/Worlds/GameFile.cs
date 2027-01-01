@@ -12,6 +12,9 @@ public static class GameFile
    /// <summary>Key of the project manifest that names the world, relative to the game folder.</summary>
    private const string WORLD_KEY = "maps";
 
+   /// <summary>Whether a file is a world.</summary>
+   public static bool is_world(string path) => JsonText.load(path).text("schema") == MapFormat.WORLD_SCHEMA;
+
    /// <summary>The world file to open for a file the user picked: a world itself, or the one a game names.</summary>
    /// <param name="path">A world.json, or a game's reference/project.json.</param>
    public static string world_path(string path)

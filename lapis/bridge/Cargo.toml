@@ -1,0 +1,22 @@
+[package]
+name = "studio_bridge"
+version = "0.1.0"
+edition = "2024"
+description = "The Studio's window as a QObject, for ProjectLapis"
+license = "MPL-2.0"
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+cxx = "1"
+cxx-qt = "0.10"
+cxx-qt-lib = "0.10"
+studio-core = { path = "../core" }
+
+[build-dependencies]
+cxx-qt-build = "0.10"
+
+# The bridge macro generates items without comments, so the workspace's lint for them is left out here.
+[lints.rust]
+unsafe_op_in_unsafe_fn = "warn"

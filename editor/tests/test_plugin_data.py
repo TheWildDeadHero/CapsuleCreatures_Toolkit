@@ -248,7 +248,7 @@ class PluginHostTests(PluginDataWorld):
       @return its folder
       """
       folder = self.root / pid
-      data = {"schema": "capsule.plugin/1", "id": pid, "version": "2026.11.12.1080", "api": registry.API,
+      data = {"schema": "capsule.plugin/1", "id": pid, "version": "2026.11.12.1080", "api": registry.CONNECTOR_API,
               "extension": {"module": "ext.extension"}}
       data.update(keys)
       folder.mkdir(parents=True)

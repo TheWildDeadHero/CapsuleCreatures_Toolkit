@@ -39,6 +39,13 @@ public readonly record struct Color5(int r, int g, int b) : IComparable<Color5>
       return new Color5(red >> DROPPED_BITS, green >> DROPPED_BITS, blue >> DROPPED_BITS);
    }
 
+   /// <summary>A color from its BGR555 number.</summary>
+   public static Color5 from_bgr555(int number)
+   {
+      return new Color5(number & CHANNEL_MASK, number >> GREEN_SHIFT & CHANNEL_MASK,
+                        number >> BLUE_SHIFT & CHANNEL_MASK);
+   }
+
    /// <summary>A manifest color ("#rrggbb"), or null when the value is something else.</summary>
    public static (byte r, byte g, byte b)? parse_rgb(object? value)
    {

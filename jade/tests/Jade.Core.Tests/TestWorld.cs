@@ -40,7 +40,7 @@ internal sealed class TestWorld : IDisposable
       File.WriteAllText(path("field.json"), FIELD);
    }
 
-   public string path(string file) => Path.Combine(folder, file);
+   public string path(string file) => Path.GetFullPath(Path.Combine(folder, file));
 
    public World open() => World.open(path("world.json"));
 
