@@ -26,7 +26,7 @@ final class InstrumentsPanel: AudioPanel
    private static let HELD = 1...600
    private static let OFFSETS = 0...Int(UInt16.max)
    private static let FIELDS_IN_A_ROW = 3
-   private static let WINDOW_WIDTH = 330.0
+   private static let WINDOW_WIDTH = 430.0
    private static let VOICE_COLUMN_WIDTH = 200.0
    private static let OVERLAPS_HEIGHT = 140.0
 

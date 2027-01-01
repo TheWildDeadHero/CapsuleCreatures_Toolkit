@@ -18,7 +18,7 @@ final class ScanlinePanel: AssetPanel
       let range: ClosedRange<Int>
    }
 
-   private static let FORM_WIDTH = 300.0
+   private static let FORM_WIDTH = 380.0
    private static let TABLE_WIDTH = 280.0
    private static let ZOOM = 2
    private static let MAX_FRAMES = 1000

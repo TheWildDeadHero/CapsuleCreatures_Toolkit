@@ -4,9 +4,9 @@ import TurquoiseCore
 /// The map editor: the maps on the left, the map and its tools in the middle, the layers and the palette on the right.
 struct MapPage: View
 {
-   private static let LIST_WIDTH: CGFloat = 220
+   private static let LIST_WIDTH: CGFloat = 264
    private static let SIDE_WIDTH: CGFloat = 320
-   private static let SMALLEST_LIST: CGFloat = 200
+   private static let SMALLEST_LIST: CGFloat = 220
    private static let SMALLEST_SIDE: CGFloat = 280
    private static let SMALLEST_MAP: CGFloat = 360
    private static let ZOOM_WIDTH: CGFloat = 90

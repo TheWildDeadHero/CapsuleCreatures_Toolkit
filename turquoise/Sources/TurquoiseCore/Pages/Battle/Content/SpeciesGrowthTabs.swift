@@ -132,9 +132,10 @@ final class SpeciesGrowthTabs
          .label("What defeating this species gives each stat of everyone sharing its experience (Structure > Growth " +
                 "& training: the gain formula, the caps, the yield fields).", .muted),
          .row(fields.isEmpty ? [.label("no yields (Structure > Growth & training)", .muted)] : fields),
-         .row(.number("Defeated by a creature of level", training_level, 1...most) { [weak self] level in
+         .row(.label("Defeated by a creature of level"),
+              .number("Defeated by a creature of level", training_level, 1...most) { [weak self] level in
                  self?.keep { self?.training_level = level }
-              }.with(key: Key.TRAINING_LEVEL),
+              }.with(key: Key.TRAINING_LEVEL, label_hidden: true),
               .label(training_text(species))))
    }
 

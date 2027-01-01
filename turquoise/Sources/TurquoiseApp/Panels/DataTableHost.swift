@@ -194,15 +194,17 @@ struct DataTableHost: NSViewRepresentable
          let added = view.rect(ofColumn: last).maxX + view.rect(ofColumn: 0).minX -
                      view.tableColumns.map(\.width).reduce(0, +)
          let space = Double(scroller.contentSize.width - added)
-         var widths = ColumnWidths.widths(of: columns, in: space)
-         let free = space - widths.reduce(0, +)
+
+         // Whole points: a part of one too many would bring a scroll bar.
+         var widths = ColumnWidths.widths(of: columns, in: space).map { $0.rounded(.down) }
+         let free = (space - widths.reduce(0, +)).rounded(.down)
 
          if free > 0, table?.click == nil
          {
             widths[last] += free
          }
 
-         for (column, width) in zip(view.tableColumns, widths) where abs(column.width - CGFloat(width)) >= 1
+         for (column, width) in zip(view.tableColumns, widths) where column.width != CGFloat(width)
          {
             column.width = CGFloat(width)
          }
@@ -520,6 +522,9 @@ extension DataTableHost.Coordinator
 /// A cell's control, in the middle of its height and as wide as the cell, on the cell's color.
 final class TableCell: NSView
 {
+   /// A drop-down list that is smaller than this leaves out a short name.
+   private static let LEAST_CHOICE: CGFloat = 48
+
    private let shade: NSColor?
 
    init(_ control: NSView, shade: NSColor? = nil)
@@ -536,6 +541,14 @@ final class TableCell: NSView
       // It gives way while the cell has no width yet.
       end.priority = .defaultHigh
       addSubview(control)
+
+      if control is NSPopUpButton
+      {
+         let least = control.widthAnchor.constraint(greaterThanOrEqualToConstant: TableCell.LEAST_CHOICE)
+         least.priority = .defaultHigh
+         least.isActive = true
+      }
+
       NSLayoutConstraint.activate([control.leadingAnchor.constraint(equalTo: leadingAnchor),
                                    end,
                                    control.centerYAnchor.constraint(equalTo: centerYAnchor)])

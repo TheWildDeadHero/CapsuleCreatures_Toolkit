@@ -19,7 +19,7 @@ final class SongsPanel: AudioPanel
       Tabs.Tab(View.STATE, "Player state"), Tabs.Tab(View.OUTPUT, "Output")]
    private static let TEXT_ENDING = "cseq"
    private static let MUTE_COLUMN = 4
-   private static let SONG_HEIGHT = 380.0
+   private static let SONG_HEIGHT = 300.0
    private static let LANES_HEIGHT = 220.0
    private static let WIDE_COLUMN = 110.0
    private static let NOTHING_HEARD = "Render to see the output"

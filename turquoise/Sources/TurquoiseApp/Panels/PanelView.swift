@@ -245,10 +245,17 @@ struct NodeView: View
    /// The least height of a control, unless the node gives a smaller one.
    private func smallest(_ usual: CGFloat) -> CGFloat { node.height.map { min(CGFloat($0), usual) } ?? usual }
 
-   /// A node inside this one, at its own size if it has one. A field for a number has no less than it needs.
+   /// A node inside this one, at its own size if it has one. A field for a number has no less than it needs, and a
+   /// drop-down list has room for a name behind its label.
    private func part(_ item: Node, label_width: CGFloat? = nil) -> some View
    {
-      let (width, height) = (item.width.map { CGFloat($0) }, item.height.map { CGFloat($0) })
+      let height = item.height.map { CGFloat($0) }
+      var width = item.width.map { CGFloat($0) }
+
+      if let wanted = width, case .choice(let choice) = item.kind, !choice.label.isEmpty, !item.is_label_hidden
+      {
+         width = max(wanted, (label_width ?? NodeView.width(of: choice.label)) + ChoiceView.NAME_WIDTH)
+      }
 
       return NodeView(node: item, wishes: wishes, label_width: label_width)
          .frame(minWidth: item.is_number ? width : nil, alignment: .topLeading)
@@ -258,9 +265,14 @@ struct NodeView: View
    /// The width that puts the fields of a column below each other; nil with less than two labels.
    private static func label_width(of items: [Node]) -> CGFloat?
    {
-      let look = [NSAttributedString.Key.font: NSFont.systemFont(ofSize: NSFont.systemFontSize)]
-      let widths = items.compactMap(\.leading_label).map { ceil(($0 as NSString).size(withAttributes: look).width) }
+      let widths = items.compactMap(\.leading_label).map(width)
       return widths.count > 1 ? widths.max().map { min($0 + 1, WIDEST_LABEL) } : nil
+   }
+
+   private static func width(of text: String) -> CGFloat
+   {
+      let look = [NSAttributedString.Key.font: NSFont.systemFont(ofSize: NSFont.systemFontSize)]
+      return ceil((text as NSString).size(withAttributes: look).width)
    }
 
    @ViewBuilder
@@ -471,6 +483,9 @@ private struct ChoiceView: View
 
    /// Width of a list without entries, or with short ones.
    private static let LEAST_WIDTH: CGFloat = 80
+
+   /// What one with a width of its own has behind its label, with the gap between them.
+   static let NAME_WIDTH: CGFloat = 150
 
    let choice: Choice
 
