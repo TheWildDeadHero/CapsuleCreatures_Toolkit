@@ -61,14 +61,14 @@ package that wrote it.
 | Key | Meaning |
 |---|---|
 | `cmake`, `hooks` | the toolchain file, and the package's CMake hooks |
-| `folders` | named folders: an environment variable (`env`), else the first usual place (`default`, by system or `any`) that exists |
-| `path` | by system, folders put in front of `PATH` for the build |
+| `locations` | named folders or files: an environment variable (`env`), else the first usual place (`default`, by system or `any`) that exists |
+| `path` | by system, `folders` put in front of `PATH` for the build, `unless` a program is on `PATH` already |
 | `definitions` | CMake variables to set |
-| `requires` | parts that have to be there: any of `programs` or any of `files`; `hint` says what to do; `hosts` limits it to some systems |
+| `requires` | parts that have to be there: any of `programs` (the one a variable `env` names first; `min_version` when it has to be new enough) or any of `files`; `hint` says what to do; `hosts` limits it to some systems |
 | `setup` | by system, the script that installs it |
 
 Places may hold `{package}`, `{home}`, `{workspace}` (the folder the
-repositories are in) and the names in `folders`. A place whose name isn't known
+repositories are in) and the names in `locations`. A place whose name isn't known
 on a computer is skipped. On Windows, `.exe` is tried too.
 
 ### run, and emulators
@@ -85,7 +85,8 @@ as `CAPSULE_GBA_EMULATOR`. Each emulator, the preferred one first:
 
 | Key | Meaning |
 |---|---|
-| `id`, `name`, `homepage` | needed |
+| `id`, `name` | needed |
+| `homepage` | where to get it |
 | `env` | a variable with the program's path |
 | `bundled` | copies carried in the package, by system and processor (`linux-x86_64`, `windows-x86_64`, `macos-arm64`, ...) |
 | `programs` | names looked for on `PATH` |

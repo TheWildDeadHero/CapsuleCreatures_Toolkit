@@ -2106,8 +2106,8 @@ How to use it: find the file here, run `python3 toolkit/code_map.py find NAME` f
    - constant: `CHECKED, ROOT`
 - **`test_target_packages.py`**: Tests of target packages (peridot/): the format, `extends`, a game's combined limits, and finding a toolchain and an emulator.
    - class: `TargetPackageTests`
-   - method: `TargetPackageTests.gba, TargetPackageTests.program, TargetPackageTests.refused, TargetPackageTests.setUp, TargetPackageTests.tearDown, TargetPackageTests.test_a_target_needs_a_way_to_run, TargetPackageTests.test_broken_extends, TargetPackageTests.test_bundled_emulator, TargetPackageTests.test_bundled_emulators_keep_their_licence, TargetPackageTests.test_command_line, TargetPackageTests.test_defaults_are_todays_gba_limits, TargetPackageTests.test_emulator_search_matches_the_editor, TargetPackageTests.test_every_problem_is_named, TargetPackageTests.test_extends, TargetPackageTests.test_firmware, TargetPackageTests.test_packages_of_a_game, TargetPackageTests.test_profile, TargetPackageTests.test_shipped_files, TargetPackageTests.test_toolchain, TargetPackageTests.test_wrong_limits, TargetPackageTests.write`
-   - constant: `COMMON, DESKTOP, EXE, GBA, LINUX, ROOT`
+   - method: `TargetPackageTests.gba, TargetPackageTests.program, TargetPackageTests.refused, TargetPackageTests.setUp, TargetPackageTests.tearDown, TargetPackageTests.test_a_target_needs_a_way_to_run, TargetPackageTests.test_broken_extends, TargetPackageTests.test_bundled_emulator, TargetPackageTests.test_bundled_emulators_keep_their_licence, TargetPackageTests.test_command_line, TargetPackageTests.test_defaults_are_todays_gba_limits, TargetPackageTests.test_dreamcast, TargetPackageTests.test_emulator_search_matches_the_editor, TargetPackageTests.test_every_problem_is_named, TargetPackageTests.test_extends, TargetPackageTests.test_firmware, TargetPackageTests.test_new_games, TargetPackageTests.test_packages_of_a_game, TargetPackageTests.test_profile, TargetPackageTests.test_program_version, TargetPackageTests.test_same_limits_and_presets_as_the_engine, TargetPackageTests.test_same_targets_as_the_editor, TargetPackageTests.test_shipped_files, TargetPackageTests.test_toolchain, TargetPackageTests.test_windows_path, TargetPackageTests.test_wrong_limits, TargetPackageTests.write`
+   - constant: `COMMON, DESKTOP, EXE, GBA, LINUX, ROOT, TOOLS_OF_GBA`
 - **`test_templates.py`**: Battle data templates (S10, D-23 section 3.5): discovery (built in, engine samples, reference repo, plugins), reading template.json, applying with relative paths and editor.template, new games, the CLI, and each template applied to a temporary game and compiled by the engine.
    - class: `ApplyTests, CompileTests, DiscoveryTests, StarterBenchTests, TemplateTestCase`
    - function: `run_cli, write_template`
@@ -10612,9 +10612,9 @@ How to use it: find the file here, run `python3 toolkit/code_map.py find NAME` f
 - **`__init__.py`**: Target packages (ProjectPeridot, D-1): one folder per build target, described by a target.json.
 - **`hosts.py`**: What this computer has for a target: its toolchain's parts, and an emulator to start a result in.
    - class: `Found, Host`
-   - function: `host_system, wanted`
-   - method: `Found.argv, Host.__init__, Host._command, Host._expanded, Host._file, Host._flatpak, Host._has_file, Host._of_host, Host._which, Host.build_path, Host.emulators, Host.missing_tools, Host.names`
-   - constant: `EXE_SUFFIX, FLATPAK_FOLDERS, MACHINES, NAME, PLATFORM_HOSTS, WINDOWS, WINE`
+   - function: `_numbers, _version, host_system, wanted`
+   - method: `Found.argv, Host.__init__, Host._command, Host._expanded, Host._file, Host._flatpak, Host._has_file, Host._has_program, Host._of_host, Host._which, Host.build_path, Host.definitions, Host.emulators, Host.missing_tools, Host.names`
+   - constant: `EXE_SUFFIX, FLATPAK_FOLDERS, MACHINES, NAME, PLATFORM_HOSTS, VERSION, VERSION_TIMEOUT, WINDOWS, WINE`
 - **`library.py`**: Finding target packages: the built-in ones, and those a game brings along.
    - class: `Library`
    - function: `game_packages`
@@ -10629,7 +10629,7 @@ How to use it: find the file here, run `python3 toolkit/code_map.py find NAME` f
    - class: `PackageError, TargetPackage`
    - function: `_emulator_problems, _listed, _merged, check_whole, read`
    - method: `TargetPackage.builds_on, TargetPackage.emulators, TargetPackage.extended, TargetPackage.kind, TargetPackage.limits, TargetPackage.name, TargetPackage.run_kind, TargetPackage.target_id, TargetPackage.toolchain`
-   - constant: `ADDRESS, ANY_HOST, API, ARCHITECTURES, BUNDLED, EMULATOR, FILE_WORD, FIRMWARE, FOLDER, HOST, HOSTS, ID, KIND_BASE, KIND_CHECK, KIND_GAME, KIND_SUPPORT, MANIFEST_NAME, OWN_KEYS, REQUIREMENT, RUN_DEVICE, RUN_EMULATOR, RUN_NATIVE, SCHEMA, TARGET, VARIABLE`
+   - constant: `ADDRESS, ANY_HOST, API, ARCHITECTURES, BUNDLED, EMULATOR, FILE_WORD, FIRMWARE, HOST, HOSTS, ID, KIND_BASE, KIND_CHECK, KIND_GAME, KIND_SUPPORT, LOCATION, MANIFEST_NAME, OWN_KEYS, PATH_FOLDERS, REQUIREMENT, RUN_DEVICE, RUN_EMULATOR, RUN_NATIVE, SCHEMA, TARGET, VARIABLE`
 - **`shapes.py`**: A small checker for JSON formats: a format is a tree of shapes, and check() reports everything that does not fit.
    - class: `Anything, Exactly, Flag, Group, ListOf, MapOf, PackagePath, Report, Shape, Text`
    - method: `Anything.check, Exactly.check, Flag.check, Group.check, ListOf.check, MapOf.check, PackagePath.check, Report.add, Shape.check, Text.check`

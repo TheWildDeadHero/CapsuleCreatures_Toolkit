@@ -1,0 +1,46 @@
+{
+   "schema": "capsule.target/1",
+   "id": "windows",
+   "name": "Windows",
+   "version": "2027.01.01.2000",
+   "api": 1,
+   "kind": "game",
+   "extends": "desktop-sdl2",
+   "default_for_new_games": true,
+   "docs": "README.md",
+   "hosts": ["windows"],
+   "presets": {"debug": "windows-debug", "release": "windows-release"},
+   "toolchain": {
+      "locations": {"msys2": {"env": "MSYS2_ROOT", "default": {"windows": ["C:/msys64"]}}},
+      "path": {"windows": {"folders": ["{msys2}/ucrt64/bin", "{msys2}/usr/bin"], "unless": "gcc"}},
+      "requires": [
+         {"name": "CMake", "programs": ["cmake"], "min_version": "3.24"},
+         {
+            "name": "Ninja",
+            "programs": ["ninja"],
+            "hint": "ninja on PATH or in MSYS2's ucrt64/bin"
+         },
+         {
+            "name": "MSYS2's UCRT64 gcc",
+            "programs": ["gcc"],
+            "hint": "gcc on PATH or in MSYS2's ucrt64/bin"
+         },
+         {
+            "name": "MSYS2's UCRT64 g++",
+            "programs": ["g++"],
+            "hint": "g++ on PATH or in MSYS2's ucrt64/bin"
+         }
+      ]
+   },
+   "outputs": [{"kind": "program", "suffix": ".exe", "run": true}],
+   "licenses": [
+      {"name": "SDL2", "license": "Zlib", "url": "https://www.libsdl.org"},
+      {"name": "GCC runtime libraries", "license": "GPL-3.0 with the GCC Runtime Library Exception"},
+      {"name": "MinGW-w64 runtime", "license": "public domain and ZPL"},
+      {
+         "name": "winpthreads",
+         "license": "MIT",
+         "notice": "Ship winpthreads' copyright and permission notice with the program (MSYS2: share/licenses/winpthreads/COPYING)."
+      }
+   ]
+}
