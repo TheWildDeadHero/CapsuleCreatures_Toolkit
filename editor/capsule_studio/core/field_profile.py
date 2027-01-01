@@ -683,6 +683,8 @@ STEPS_KEY, ORDER_KEY, NO_STEP_KEY, SCRIPTS_KEY = "step_events", "order", "no_ste
 SCRIPT_START, SCRIPT_END, SPOTTERS_STOP = "start", "end", "spotters_stop"
 ## D-36 §3.2 F4a: the scripts' stop condition; the profile's intent key.
 SCRIPT_STOP, INTENT_KEY = "stop", "intent"
+## D-36 §3.2 F4c: the scripts' release hook; the map edits' key and its hooks.
+SCRIPT_RELEASE, CELLS_KEY, CELL_METATILE, CELL_MOVEMENT = "release", "field_cells", "metatile", "movement"
 ## The step item an event hook replaces (it stays one item: the field's event, the game's).
 EVENT_ITEM = "event"
 
@@ -843,20 +845,21 @@ def set_no_step_on(data: dict[str, Any], kinds: list[str]) -> None:
 def scripts(data: dict[str, Any]) -> dict[str, Any]:
    """!The field scripts' hooks.
    @param data  the profile
-   @return start, end and stop (bare names or None), spotters_stop
+   @return start, end, stop and release (bare names or None), spotters_stop
    """
    raw = data.get(SCRIPTS_KEY)
    raw = raw if isinstance(raw, dict) else {}
    return {SCRIPT_START: typed_hook_name(raw[SCRIPT_START]) if SCRIPT_START in raw else None,
            SCRIPT_END: typed_hook_name(raw[SCRIPT_END]) if SCRIPT_END in raw else None,
            SCRIPT_STOP: typed_hook_name(raw[SCRIPT_STOP]) if SCRIPT_STOP in raw else None,
+           SCRIPT_RELEASE: typed_hook_name(raw[SCRIPT_RELEASE]) if SCRIPT_RELEASE in raw else None,
            SPOTTERS_STOP: bool(raw.get(SPOTTERS_STOP, False))}
 
 
 def set_script_hook(data: dict[str, Any], key: str, name: str | None) -> None:
-   """!Sets the field scripts' start, end or stop hook.
+   """!Sets the field scripts' start, end, stop or release hook.
    @param data  the profile
-   @param key   SCRIPT_START, SCRIPT_END or SCRIPT_STOP (D-36 §3.2 F4a: a condition)
+   @param key   SCRIPT_START, SCRIPT_END, SCRIPT_STOP (D-36 §3.2 F4a: a condition) or SCRIPT_RELEASE (F4c)
    @param name  the hook's bare name, or None for none
    @return None
    @throws FieldProfileError for an unknown key (the stop: an engine before F4a) or a bad name
@@ -865,6 +868,8 @@ def set_script_hook(data: dict[str, Any], key: str, name: str | None) -> None:
    prefixes = {SCRIPT_START: fc.TYPED_HOOKS["script_start"][0], SCRIPT_END: fc.TYPED_HOOKS["script_end"][0]}
    if SCRIPT_STOP in fc.SCRIPT_KEYS:
       prefixes[SCRIPT_STOP] = HOOK_IF_PREFIX
+   if SCRIPT_RELEASE in fc.SCRIPT_KEYS:
+      prefixes[SCRIPT_RELEASE] = HOOK_PREFIX
    if key not in prefixes:
       raise FieldProfileError(f"the scripts have no hook {key!r} in the engine in use")
    raw = data.setdefault(SCRIPTS_KEY, {})
@@ -1049,3 +1054,49 @@ def set_warp_starting(data: dict[str, Any], name: str | None) -> None:
    else:
       raw.pop(WARP_STARTING, None)
    _tidy_warp(data)
+
+
+# -- the script's map edits (D-36 §3.2 F4c) ------------------------------------------------------------------------
+
+
+def has_cell_hooks() -> bool:
+   """!Whether the engine in use has the release hook and the map edits' hooks.
+   @return true from D-36 §3.2 F4c
+   """
+   try:
+      return hasattr(compiler(), "CELL_KEYS")
+   except (FieldProfileError, engine.EngineNotFound):
+      return False
+
+
+def cell_hooks(data: dict[str, Any]) -> dict[str, str | None]:
+   """!The map edits' hooks: a game's metatile and movement ids translated.
+   @param data  the profile
+   @return CELL_METATILE and CELL_MOVEMENT: bare names or None
+   """
+   raw = data.get(CELLS_KEY)
+   raw = raw if isinstance(raw, dict) else {}
+   return {key: typed_hook_name(raw[key]) if isinstance(raw.get(key), str) else None
+           for key in (CELL_METATILE, CELL_MOVEMENT)}
+
+
+def set_cell_hook(data: dict[str, Any], key: str, name: str | None) -> None:
+   """!Sets a map edit's hook.
+   @param data  the profile
+   @param key   CELL_METATILE or CELL_MOVEMENT
+   @param name  the hook's bare name, or None for none (the engine's own meaning)
+   @return None
+   @throws FieldProfileError for an unknown key, a bad name, or an engine before F4c
+   """
+   fc = compiler()
+   if not hasattr(fc, "CELL_KEYS"):
+      raise FieldProfileError("the engine in use has no map edits' hooks (D-36 §3.2 F4c)")
+   if key not in fc.CELL_KEYS:
+      raise FieldProfileError(f"the map edits have no hook {key!r}")
+   raw = data.setdefault(CELLS_KEY, {})
+   if name:
+      raw[key] = fc.TYPED_HOOKS[key][0] + _bare_hook(name)
+   else:
+      raw.pop(key, None)
+   if not raw:
+      del data[CELLS_KEY]

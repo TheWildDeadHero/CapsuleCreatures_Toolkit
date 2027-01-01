@@ -5,6 +5,9 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
 
 ## Unreleased
 
+- The Field frame's Steps page names the hook run as a script releases the
+  field, and the hooks that translate a game's own metatile and movement type
+  numbers for a script's map edits. Needs an engine with D-36 §3.2 F4c.
 - **Fixed**: map tools shared their options between windows. Choosing
   **Take cells out of the set** (or another event kind, object action or
   encounter slot) in one window's tool changed the same tool in every

@@ -275,7 +275,7 @@ class StepEventsTests(unittest.TestCase):
       fp.set_spotters_stop(data, True)
       self.assertEqual(data[fp.SCRIPTS_KEY], {"start": "hook_start:script_start", "end": "hook:script_ended",
                                               "spotters_stop": True})
-      self.assertEqual(fp.scripts(data), {"start": "script_start", "end": "script_ended", "stop": None,
+      self.assertEqual(fp.scripts(data), {"start": "script_start", "end": "script_ended", "stop": None, "release": None,
                                           "spotters_stop": True})
       self.assertIsNone(fp.check(data))
       with self.assertRaises(fp.FieldProfileError):
@@ -379,6 +379,45 @@ class WarpStartingTests(unittest.TestCase):
          fp.set_warp_starting(data, "hook:x")
       fp.set_warp_starting(data, None)
       self.assertNotIn(fp.WARP_KEY, data)
+
+
+
+def have_cell_hooks() -> str | None:
+   """!Why the map edits' tests cannot run, or None.
+   @return the reason
+   """
+   why = have_steps()
+   if why is not None:
+      return why
+   if not fp.has_cell_hooks():
+      return "the engine in use has no map edits' hooks (D-36 §3.2 F4c)"
+   return None
+
+
+@unittest.skipIf(have_cell_hooks() is not None, f"{have_cell_hooks()}")
+class CellHooksTests(unittest.TestCase):
+   """!D-36 §3.2 F4c: the release hook and the map edits' hooks."""
+
+   def test_hooks(self) -> None:
+      """!Written with their prefixes, read back bare, refused with a bad name or key; cleared, their keys go."""
+      data = fp.engine_default()
+      fp.set_script_hook(data, fp.SCRIPT_RELEASE, "close_box")
+      fp.set_cell_hook(data, fp.CELL_METATILE, "game_tile")
+      fp.set_cell_hook(data, fp.CELL_MOVEMENT, "game_move")
+      self.assertEqual(data[fp.SCRIPTS_KEY], {"release": "hook:close_box"})
+      self.assertEqual(data[fp.CELLS_KEY], {"metatile": "hook_metatile:game_tile",
+                                            "movement": "hook_movement:game_move"})
+      self.assertEqual(fp.scripts(data)[fp.SCRIPT_RELEASE], "close_box")
+      self.assertEqual(fp.cell_hooks(data), {"metatile": "game_tile", "movement": "game_move"})
+      self.assertIsNone(fp.check(data))
+      for key, name in (("tiles", "x"), (fp.CELL_METATILE, "two words")):
+         with self.subTest(key=key), self.assertRaises(fp.FieldProfileError):
+            fp.set_cell_hook(data, key, name)
+      fp.set_script_hook(data, fp.SCRIPT_RELEASE, None)
+      fp.set_cell_hook(data, fp.CELL_METATILE, None)
+      fp.set_cell_hook(data, fp.CELL_MOVEMENT, None)
+      self.assertNotIn(fp.SCRIPTS_KEY, data)
+      self.assertNotIn(fp.CELLS_KEY, data)
 
 
 if __name__ == "__main__":
