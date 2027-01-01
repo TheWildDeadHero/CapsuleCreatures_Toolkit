@@ -40,7 +40,7 @@ enum CommandLineTool
                return try edit(open(arguments[1]), map: arguments[2], actions: arguments[3])
 
             case ("dump", 2):
-               return dump(try open(arguments[1]))
+               return try dump(open(arguments[1]))
 
             default:
                complain(USAGE)
@@ -67,7 +67,7 @@ enum CommandLineTool
 
       for name in world.map_names
       {
-         let error = world.compiled_map(name).error
+         let error = world.built_map(name).error
          status = error == nil ? status : FAILED
          print("\(name): \(error ?? "ok")")
       }
@@ -117,16 +117,16 @@ enum CommandLineTool
       return SUCCESS
    }
 
-   private static func dump(_ world: World) -> Int32
+   private static func dump(_ world: World) throws -> Int32
    {
       let maps = JsonObject()
 
       for name in world.map_names
       {
-         switch world.compiled_map(name)
+         switch world.built_map(name)
          {
             case .ready(let map):
-               maps[name] = .object(CompiledDump.of(map))
+               maps[name] = .object(CompiledDump.of(map, resolved: try world.resolved_map(name)))
 
             case .failed(let error):
                maps[name] = .string(error)

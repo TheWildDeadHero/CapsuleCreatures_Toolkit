@@ -136,6 +136,17 @@ public final class CompiledMap
       self.key = key
    }
 
+   /// The map with other tiles loaded from a place on, for drawing; the space before it is blank.
+   func loading(_ loaded: [Tile], at start: Int) -> CompiledMap
+   {
+      let map = CompiledMap(name: name, key: key)
+      (map.layers, map.metatiles, map.palettes, map.backdrop) = (layers, metatiles, palettes, backdrop)
+      (map.chunks, map.border_area, map.border) = (chunks, border_area, border)
+      map.tiles = tiles + Array(repeating: .BLANK, count: max(0, start + loaded.count - tiles.count))
+      map.tiles.replaceSubrange(start..<start + loaded.count, with: loaded)
+      return map
+   }
+
    /// The metatile id a layer shows at a cell, the border included.
    public func metatile(layer: Int, at cell: Cell) -> Int
    {

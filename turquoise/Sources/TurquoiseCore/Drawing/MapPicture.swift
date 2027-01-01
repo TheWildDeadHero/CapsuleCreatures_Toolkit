@@ -4,8 +4,18 @@ public enum MapPicture
    /// Tiles along a side of a metatile.
    private static let TILES_PER_SIDE = 2
 
+   /// A tile layer of a cell.
+   struct Layer: Hashable
+   {
+      let cell: Cell
+      let layer: Int
+   }
+
    /// Draws a rectangle of a map, border included.
-   public static func render(_ map: CompiledMap, _ area: CellArea) -> PixelImage
+   public static func render(_ map: CompiledMap, _ area: CellArea) -> PixelImage { render(map, area, changed: [:]) }
+
+   /// Draws a rectangle of a map where some layers of cells show other entries, as a door's do.
+   static func render(_ map: CompiledMap, _ area: CellArea, changed: [Layer: [Int]]) -> PixelImage
    {
       let size = MetatileAtlas.METATILE
       var image = PixelImage(w: area.w * size, h: area.h * size)
@@ -23,11 +33,9 @@ public enum MapPicture
          for layer in order
          {
             let id = map.metatile(layer: layer, at: cell)
-
-            if id < map.metatiles.count
-            {
-               draw_metatile(&image, (cell.x - area.x) * size, (cell.y - area.y) * size, map, map.metatiles[id])
-            }
+            let own = id < map.metatiles.count ? map.metatiles[id] : []
+            let entries = changed.isEmpty ? own : changed[Layer(cell: cell, layer: layer)] ?? own
+            draw_metatile(&image, (cell.x - area.x) * size, (cell.y - area.y) * size, map, entries)
          }
       }
 
@@ -44,7 +52,8 @@ public enum MapPicture
       }
    }
 
-   private static func draw_entry(_ image: inout PixelImage, _ left: Int, _ top: Int, _ map: CompiledMap,
+   /// Draws the tile a map entry names.
+   static func draw_entry(_ image: inout PixelImage, _ left: Int, _ top: Int, _ map: CompiledMap,
                                   _ entry: Int)
    {
       let index = entry & CompiledMap.ENTRY_TILE_MASK

@@ -55,9 +55,6 @@ public enum MapFormat
    /// Darkness levels a world may declare.
    public static let MAX_DARKNESS = 15
 
-   /// Darkness levels of a world that states none.
-   public static let DEFAULT_DARKNESS_LEVELS = 4
-
    /// Tile references of a metatile (2 x 2 tiles).
    public static let METATILE_TILES = 4
 

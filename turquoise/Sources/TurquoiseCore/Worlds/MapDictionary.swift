@@ -240,6 +240,34 @@ public enum MapDictionary
       }
    }
 
+   /// Renumbers the cells of a map that uses every metatile after the order of a tileset's metatiles has changed.
+   /// - Parameters:
+   ///   - before: The tileset's metatiles as they were.
+   ///   - metatiles: Gives every tileset's metatiles as they are now.
+   /// - Returns: whether the map's numbers follow that order at all.
+   static func follow(_ map: JsonObject, _ tileset: String, before: [String], _ metatiles: MetatileNames) throws -> Bool
+   {
+      let uses = tilesets(map)
+
+      guard uses_all(map), uses.contains(tileset) else
+      {
+         return false
+      }
+
+      try renumber(map, from: every_metatile(uses) { $0 == tileset ? before : metatiles($0) },
+                   to: every_metatile(uses, metatiles))
+      return true
+   }
+
+   /// Follows a metatile's new name in the map's own list.
+   static func rename_metatile(_ map: JsonObject, _ old: String, to new: String)
+   {
+      if let listed = map.array("metatiles"), let index = listed.items.firstIndex(where: { $0.text == old })
+      {
+         listed[index] = .string(new)
+      }
+   }
+
    // -- helpers ------------------------------------------------------------------------------------------------------
 
    private static func every_metatile(_ tilesets: [String], _ metatiles: MetatileNames) -> [String]

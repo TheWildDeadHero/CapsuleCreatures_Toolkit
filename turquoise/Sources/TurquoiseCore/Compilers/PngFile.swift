@@ -113,6 +113,19 @@ public enum PngFile
       return IndexedImage(w: png.w, h: png.h, indices: indices)
    }
 
+   /// A palette PNG's own colors: the bodies of its palette chunk and of its transparency chunk, empty for none.
+   static func read_palette(_ path: String) throws -> (colors: [UInt8], transparency: [UInt8])
+   {
+      let png = try read_contents(path)
+
+      guard !png.palette.isEmpty else
+      {
+         throw ManifestError("\(Files.name(of: path)): not a palette PNG (no PLTE)")
+      }
+
+      return (png.palette, png.transparency)
+   }
+
    private static func word(_ bytes: [UInt8], at: Int) -> Int
    {
       return bytes[at..<at + WORD].reduce(0) { $0 << BITS_PER_BYTE | Int($1) }
@@ -373,12 +386,31 @@ public enum PngFile
       try Files.write(path, SIGNATURE + chunk("IHDR", header) + chunk("IDAT", try deflated(data)) + chunk("IEND", []))
    }
 
-   private static func deflated(_ data: [UInt8]) throws -> [UInt8]
+   /// Writes a palette PNG of indices.
+   /// - Parameter palette: The palette of another file, from `read_palette`.
+   static func write_indices(_ path: String, _ image: IndexedImage,
+                             _ palette: (colors: [UInt8], transparency: [UInt8])) throws
+   {
+      guard (image.indices.max() ?? 0) < palette.colors.count / RGB_BYTES else
+      {
+         throw ManifestError("an index past the palette")
+      }
+
+      let header = big_endian(image.w) + big_endian(image.h)
+         + [UInt8(BITS_PER_BYTE), UInt8(ColorType.palette.rawValue), 0, 0, 0]
+      let rows = (0..<image.h).flatMap { [Filter.none.rawValue] + image.indices[$0 * image.w..<($0 + 1) * image.w] }
+      let transparency = palette.transparency.isEmpty ? [] : chunk("tRNS", palette.transparency)
+      let packed = try deflated(rows, level: Z_DEFAULT_COMPRESSION)
+      try Files.write(path, SIGNATURE + chunk("IHDR", header) + chunk("PLTE", palette.colors) + transparency +
+                            chunk("IDAT", packed) + chunk("IEND", []))
+   }
+
+   private static func deflated(_ data: [UInt8], level: Int32 = Z_BEST_COMPRESSION) throws -> [UInt8]
    {
       var size = compressBound(uLong(data.count))
       var packed = [UInt8](repeating: 0, count: Int(size))
 
-      guard compress2(&packed, &size, data, uLong(data.count), Z_BEST_COMPRESSION) == Z_OK else
+      guard compress2(&packed, &size, data, uLong(data.count), level) == Z_OK else
       {
          throw ManifestError("the image cannot be compressed")
       }

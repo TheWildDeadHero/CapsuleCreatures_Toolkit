@@ -7,7 +7,7 @@ public struct MapCompiler
    /// Chunk positions the rectangle around a map's chunks may hold (64 x 64).
    private static let MAX_CHUNK_POSITIONS = 4096
 
-   private static let MAX_VIEW_CELLS = 127
+   static let MAX_VIEW_CELLS = 127
    private static let VIEW_SIDES = 4
    private static let MAX_OVERRIDE_SETS = 32
    private static let MAX_ENTRY = 0xFFFF
@@ -26,9 +26,6 @@ public struct MapCompiler
       ["schema", "id", "tilesets", "layers", "metatiles", "behaviors", "chunks", "border", "backdrop", "encounters",
        "area", "events", "objects", "location", "can_run", "darkness", "tags", "kind", "escape_point", "object_view",
        "stacked_objects", "unpainted_events", "override_sets"]
-
-   /// Map keys only a world's worlds tree reads: it resolves them before the map compiler, which refuses them.
-   private static let TREE_ONLY_MAP_KEYS = ["flight_menu", "rule_modules", "transition", "fade_rules"]
 
    private static let LAYER_KEYS: Set = ["bg", "priority", "content", "purpose"]
    private static let CHUNK_KEYS: Set = ["at", "cells", "layers"]
@@ -75,7 +72,8 @@ public struct MapCompiler
       self.rules = rules
       result = CompiledMap(name: name, key: try Manifests.asset_key("map", name, place_name))
 
-      for key in MapCompiler.TREE_ONLY_MAP_KEYS where map[key] != nil
+      // A worlds tree resolves these before the map compiler sees them.
+      for key in TreeProperty.TREE_ONLY_KEYS where map.has(key)
       {
          throw ManifestError("\(place_name): \(key) needs the world's worlds tree")
       }
@@ -118,13 +116,11 @@ public struct MapCompiler
       try read_border()
       result.backdrop = try Color5(manifest: map.get("backdrop", missing: .string(MapFormat.DEFAULT_BACKDROP)),
                                    "\(place_name) backdrop")
-      let can_run = try read_flag("can_run", missing: true)
-      result.darkness = try Manifests.integer(map.get("darkness", missing: 0), 0, rules.darkest,
-                                              "\(place_name) darkness")
-      try read_tags()
-      let is_escape_point = try read_flag("escape_point", missing: false)
-      result.flags = (can_run ? 0 : MapCompiler.NO_RUN) | (is_escape_point ? MapCompiler.ESCAPE_POINT : 0)
-      try check_kind()
+      let can_run = try MapFieldRules.flag(map, "can_run", missing: true, place_name)
+      let field = try MapFieldRules(map, tags: rules.tags, darkest: rules.darkest, place_name)
+      (result.darkness, result.tags) = (field.darkness, field.tags)
+      result.flags = (can_run ? 0 : MapCompiler.NO_RUN) | (field.is_escape_point ? MapCompiler.ESCAPE_POINT : 0)
+      try MapFieldRules.check_kind(map, rules.kinds, place_name)
       try read_object_view()
       try read_override_sets()
    }
@@ -625,42 +621,6 @@ public struct MapCompiler
    }
 
    // -- the map's rules ----------------------------------------------------------------------------------------------
-
-   private func read_flag(_ key: String, missing: Bool) throws -> Bool
-   {
-      guard let flag = map.get(key, missing: .bool(missing)).flag else
-      {
-         throw ManifestError("\(place_name): \(key) must be true or false")
-      }
-
-      return flag
-   }
-
-   private func read_tags() throws
-   {
-      let listed = map.get("tags", missing: []).array
-      let positions = listed?.texts.distinct().compactMap(rules.tags.firstIndex) ?? []
-
-      guard let listed, positions.count == listed.count else
-      {
-         let offered = rules.tags.isEmpty ? "none declared" : rules.tags.joined(separator: ", ")
-         throw ManifestError("\(place_name): tags lists the world's map_tags (\(offered)), each once")
-      }
-
-      result.tags = positions.reduce(0) { $0 | 1 << $1 }
-   }
-
-   private func check_kind() throws
-   {
-      let kind = map["kind"]
-
-      if !kind.is_null && !rules.kinds.contains(where: { $0 == kind.text })
-      {
-         let offered = rules.kinds.isEmpty ? "none declared" : rules.kinds.joined(separator: ", ")
-         throw ManifestError("\(place_name): kind \(JsonText.repr(kind)) is not one of the world's map_kinds " +
-                             "(\(offered))")
-      }
-   }
 
    private func read_object_view() throws
    {

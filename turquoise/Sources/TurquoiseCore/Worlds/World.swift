@@ -59,8 +59,13 @@ public final class World
    /// The world manifest's document.
    public let file: Document
 
+   /// The game's battle data while its page has it open: its species and field actions count as they are there, saved
+   /// or not.
+   var open_battle: () -> BattleProject? = { nil }
+
    private var documents = OrderedMap<String, Document>()
    private var tileset_cache: [String: (key: String, result: Compiled<Tileset>)] = [:]
+   private var tree_cache: (revision: Int, tree: Compiled<WorldTree?>)?
    private var map_cache = OrderedMap<String, (key: String, result: Compiled<CompiledMap>)>()
 
    private init(file: Document)
@@ -72,6 +77,17 @@ public final class World
    public static func open(_ path: String) throws -> World
    {
       return World(file: try Document.open(path, schema: MapFormat.WORLD_SCHEMA))
+   }
+
+   /// Starts a world no file holds yet, written with the first save.
+   static func create(_ path: String, id: String) throws -> World
+   {
+      let data = JsonObject([("schema", .string(MapFormat.WORLD_SCHEMA)), ("id", .string(id)),
+                             ("vehicle_classes", ["foot"]), ("behaviors", [["name": "normal"]]),
+                             (Kind.tileset.key, .object(JsonObject())), (Kind.map.key, .object(JsonObject()))])
+      let document = try Document(data: data, path: path, schema: MapFormat.WORLD_SCHEMA)
+      document.mark_unsaved()
+      return World(file: document)
    }
 
    /// The tilesets the world lists.
@@ -86,6 +102,9 @@ public final class World
    /// Whether a document has unsaved changes.
    public var dirty: Bool { file.dirty || documents.values.contains(where: \.dirty) }
 
+   /// The documents with unsaved changes.
+   var unsaved: [Document] { ([file] + documents.values).filter(\.dirty) }
+
    // -- documents ----------------------------------------------------------------------------------------------------
 
    /// A map's document.
@@ -93,6 +112,51 @@ public final class World
 
    /// A tileset's document.
    public func tileset(_ name: String) throws -> Document { try document(.tileset, name) }
+
+   /// The document of the world's own file, a map's or another open one; nil when a path is none of them.
+   func document(at path: String) throws -> Document?
+   {
+      let place = Files.real_path(path)
+
+      if let open = ([file] + documents.values).first(where: { Files.real_path($0.path) == place })
+      {
+         return open
+      }
+
+      return try map_names.first { (try? self.path(.map, $0)).map(Files.real_path) == place }.map(map)
+   }
+
+   /// A file of encounter tables, by its full path. One that isn't written yet starts empty.
+   func encounter_file(_ path: String) throws -> Document
+   {
+      if let found = documents[path]
+      {
+         return found
+      }
+
+      if Files.exists(path)
+      {
+         let opened = try Document.open(path, schema: EncounterCompiler.SCHEMA)
+         documents[path] = opened
+         return opened
+      }
+
+      let name = Files.name(of: path).split(separator: ".").first.map(String.init) ?? ""
+      let empty = JsonObject([("schema", .string(EncounterCompiler.SCHEMA)), ("id", .string(name)), ("tables", [])])
+      return try started(empty, path, EncounterCompiler.SCHEMA)
+   }
+
+   /// What the open documents hold: it is another after each change of one.
+   var state: String { ([file] + documents.values).map { "\($0.revision)" }.joined(separator: ",") }
+
+   /// Whether a path is a file or an open document.
+   func is_taken(_ path: String) -> Bool { documents.contains(path) || Files.exists(path) }
+
+   /// Whether a path is an open encounter file without tables that was never written.
+   func is_unused(_ path: String) -> Bool
+   {
+      return !Files.exists(path) && documents[path].map { EncounterEdits.tables($0.data).isEmpty } == true
+   }
 
    /// Why a map's file cannot be opened, or nil when it can.
    public func map_problem(_ name: String) -> String? { Compiled { try map(name) }.error }
@@ -116,18 +180,32 @@ public final class World
    }
 
    /// Saves every document with changes. The world file goes last, so a failed save never leaves it listing a file
-   /// that was not written.
-   public func save_all() throws
+   /// that was not written. The battle data's field actions then follow the object kinds and map tags it renamed.
+   /// - Returns: the field actions that did.
+   @discardableResult
+   public func save_all() throws -> [String]
    {
-      for document in documents.values + [file] where document.dirty
+      for document in documents.values where document.dirty
       {
          try document.save()
       }
+
+      guard file.dirty else
+      {
+         return []
+      }
+
+      let before = BattleTargets.saved_names(file.path)
+      try file.save()
+      let renames = BattleTargets.renames(from: before, to: BattleTargets.saved_names(file.path))
+      return try renames.flatMap { try BattleTargets.follow(file.path, $0, in: open_battle()) }
    }
 
    /// Adds a blank map (written with the next save). The first map of a world gets its start position, so it compiles.
+   /// - Parameter subregion: where it goes in the worlds tree; nil: with the start map.
    @discardableResult
-   public func add_map(_ name: String, tilesets: [String], group: [String]) throws -> Document
+   public func add_map(_ name: String, tilesets: [String], group: [String],
+                       subregion: String? = nil) throws -> Document
    {
       guard !name.isEmpty, !name.contains(where: { "/\\:".contains($0) }) else
       {
@@ -147,7 +225,7 @@ public final class World
       let relative = "maps/\(name).json"
       let path = resolve(relative)
 
-      guard !documents.contains(path), !Files.exists(path) else
+      guard !is_taken(path) else
       {
          throw DocumentError("\(relative) already exists")
       }
@@ -166,9 +244,126 @@ public final class World
          {
             try MapGroups.move_map(file.data, name: name, to: group)
          }
+
+         if let subregion = subregion ?? RegionEdits.subregion_for_new_map(file.data)
+         {
+            try RegionEdits.move(file.data, map: name, to: subregion)
+         }
       }
 
-      return try started(World.new_map(name, tilesets), path, .map)
+      return try started(World.new_map(name, tilesets), path, Kind.map.schema)
+   }
+
+   /// Adds an empty tileset (written with the next save).
+   @discardableResult
+   public func add_tileset(_ name: String) throws -> Document
+   {
+      guard !name.isEmpty, !name.contains(where: { "/\\:".contains($0) }) else
+      {
+         throw DocumentError("names have no '/', '\\' or ':'")
+      }
+
+      guard !tileset_names.contains(name) else
+      {
+         throw DocumentError("the world already has a tileset \(JsonText.repr(name))")
+      }
+
+      let relative = "tilesets/\(name).json"
+      let path = resolve(relative)
+
+      guard !is_taken(path) else
+      {
+         throw DocumentError("\(relative) already exists")
+      }
+
+      try file.edit("Add tileset") { file.data.child_or_new(Kind.tileset.key)[name] = .string(relative) }
+      return try started(World.new_tileset(name), path, Kind.tileset.schema)
+   }
+
+   private static func new_tileset(_ name: String) -> JsonObject
+   {
+      return JsonObject([("schema", .string(MapFormat.TILESET_SCHEMA)), ("id", .string(name)), ("sheets", []),
+                         ("metatiles", [])])
+   }
+
+   /// Changes a tileset. Maps that number every metatile of their tilesets follow its order, in the same undo step.
+   /// - Returns: the maps that did.
+   func edit_tileset(_ label: String, _ name: String, _ change: (Document) throws -> Void) throws -> [String]
+   {
+      let document = try tileset(name)
+      let before = metatile_names(name)
+      var followed: [String] = []
+
+      try EditGroup.run(label)
+      {
+         try document.edit(label) { try change(document) }
+
+         guard metatile_names(name) != before else
+         {
+            return
+         }
+
+         for map_name in map_names
+         {
+            if let map = try? map(map_name), MapDictionary.uses_all(map.data)
+            {
+               try map.edit("Follow tileset")
+               {
+                  if try MapDictionary.follow(map.data, name, before: before, metatile_names)
+                  {
+                     followed.append(map_name)
+                  }
+               }
+            }
+         }
+      }
+
+      return followed
+   }
+
+   /// Renames a metatile, in the maps that list it too.
+   /// - Returns: those maps.
+   func rename_metatile(_ tileset_name: String, _ old: String, to new: String) throws -> [String]
+   {
+      let document = try tileset(tileset_name)
+      let (listed, renamed) = ("\(tileset_name)/\(old)", "\(tileset_name)/\(new)")
+      var changed: [String] = []
+
+      try EditGroup.run("Rename metatile")
+      {
+         try document.edit("Rename metatile") { try TilesetEdits.rename_metatile(document.data, old, to: new) }
+
+         for name in map_names
+         {
+            if let map = try? map(name), map.data.texts("metatiles").contains(listed)
+            {
+               try map.edit("Rename metatile") { MapDictionary.rename_metatile(map.data, listed, to: renamed) }
+               changed.append(name)
+            }
+         }
+      }
+
+      return changed
+   }
+
+   /// The tilesets most maps load a tileset with, itself included.
+   func companions(of tileset: String) -> [String]
+   {
+      var counts: [[String]: Int] = [:]
+
+      for name in map_names
+      {
+         if let map = try? map(name)
+         {
+            let uses = tilesets(of: map.data)
+            counts[uses, default: 0] += uses.contains(tileset) ? 1 : 0
+         }
+      }
+
+      let most = counts.values.max() ?? 0
+
+      // Of the lists used as often, always the same one: the first in order.
+      return most == 0 ? [tileset] : counts.filter { $1 == most }.keys.min { $0.lexicographicallyPrecedes($1) } ?? [tileset]
    }
 
    private static func new_map(_ name: String, _ tilesets: [String]) -> JsonObject
@@ -190,24 +385,54 @@ public final class World
    }
 
    /// Keeps a document no file holds yet, to be written with the next save.
-   private func started(_ data: JsonObject, _ path: String, _ kind: Kind) throws -> Document
+   private func started(_ data: JsonObject, _ path: String, _ schema: String) throws -> Document
    {
-      let document = try Document(data: data, path: path, schema: kind.schema)
+      let document = try Document(data: data, path: path, schema: schema)
       document.mark_unsaved()
       documents[path] = document
       return document
    }
 
-   private func resolve(_ relative: String) -> String { Files.join(Files.folder(of: file.path), relative) }
+   /// Takes over a new file's content, written with the next save.
+   @discardableResult
+   func adopt(_ path: String, _ schema: String, _ data: JsonObject) throws -> Document
+   {
+      guard !is_taken(path) else
+      {
+         throw DocumentError("\(Files.name(of: path)) already exists")
+      }
 
-   private func document(_ kind: Kind, _ name: String) throws -> Document
+      return try started(data, path, schema)
+   }
+
+   /// Takes over a map the world lists already.
+   func adopt_map(_ name: String, _ data: JsonObject) throws
+   {
+      try adopt(path(.map, name), MapFormat.MAP_SCHEMA, data)
+   }
+
+   /// Takes over a tileset the world lists already.
+   func adopt_tileset(_ name: String, _ data: JsonObject) throws -> Document
+   {
+      return try adopt(path(.tileset, name), MapFormat.TILESET_SCHEMA, data)
+   }
+
+   /// The full path of a file the world names.
+   func resolve(_ relative: String) -> String { Files.join(Files.folder(of: file.path), relative) }
+
+   private func path(_ kind: Kind, _ name: String) throws -> String
    {
       guard let relative = file.data.child(kind.key)?.text(name) else
       {
          throw DocumentError("the world has no \(kind.rawValue) \(JsonText.repr(name))")
       }
 
-      let path = resolve(relative)
+      return resolve(relative)
+   }
+
+   private func document(_ kind: Kind, _ name: String) throws -> Document
+   {
+      let path = try path(kind, name)
 
       if let found = documents[path]
       {
@@ -224,8 +449,8 @@ public final class World
       // Listed but never written (an earlier save failed): it starts empty and is written with the next save.
       let empty = kind == .map
          ? World.new_map(name, [])
-         : JsonObject([("schema", .string(kind.schema)), ("id", .string(name)), ("sheets", []), ("metatiles", [])])
-      return try started(empty, path, kind)
+         : World.new_tileset(name)
+      return try started(empty, path, kind.schema)
    }
 
    // -- compiling ----------------------------------------------------------------------------------------------------
@@ -240,12 +465,64 @@ public final class World
 
       let result = Compiled { () throws -> Tileset in
          let document = try tileset(name)
-         return try TilesetCompiler.compile(name, path: document.path, document.data)
+         return try TilesetCompiler.compile(name, path: document.path, document.data, images: document.pending_images)
       }
 
       // A failed compile may be waiting for an image to be fixed, so it is not kept.
       tileset_cache[name] = result.value.map { (tileset_key(name, $0), result) }
       return result
+   }
+
+   /// The world's worlds tree, checked, or nil when it has none.
+   func tree() throws -> WorldTree?
+   {
+      if tree_cache?.revision != file.revision
+      {
+         tree_cache = (file.revision, Compiled {
+            try WorldTree(world: Manifests.strip(file.data), map_names: map_names)
+         })
+      }
+
+      switch tree_cache?.tree
+      {
+         case .ready(let tree):
+            return tree
+
+         case .failed(let error):
+            throw ManifestError(error)
+
+         case nil:
+            return nil
+      }
+   }
+
+   /// A map as the compilers read it: with the values its subregion, region and world give it. Without a tree it is the
+   /// map itself.
+   public func resolved_map(_ name: String) throws -> JsonObject
+   {
+      let document = try map(name)
+      return try tree()?.resolved_map(name, document.data, map_path: document.path, world_path: file.path)
+             ?? document.data
+   }
+
+   /// A map to draw while the tree is broken, as it is between adding a level and filling it: the map without the keys
+   /// that need a tree. The Regions tab names the problem.
+   private func map_without_tree(_ name: String) throws -> JsonObject
+   {
+      let map = try map(name).data.shallow_copy()
+      TreeProperty.TREE_ONLY_KEYS.forEach(map.remove)
+      return map
+   }
+
+   /// A map, compiled as the build does: a broken worlds tree or advanced configuration refuses every map.
+   public func built_map(_ name: String) -> Compiled<CompiledMap>
+   {
+      let problem = Compiled { () throws -> Void in
+         _ = try DisplayNames.advanced(Manifests.strip(file.data))
+         _ = try resolved_map(name)
+      }.error
+
+      return problem.map(Compiled.failed) ?? compiled_map(name)
    }
 
    /// A map, compiled against the tilesets it draws from.
@@ -283,7 +560,10 @@ public final class World
          return hit.result
       }
 
-      let result = Compiled { try MapCompiler.compile(name, source.data, tilesets, WorldRules(world: file.data)) }
+      let result = Compiled { 
+         let map = try (try? resolved_map(name)) ?? map_without_tree(name)
+         return try MapCompiler.compile(name, map, tilesets, WorldRules(world: file.data))
+      }
 
       // The newest entry goes last, so the first one is the longest unused.
       map_cache.remove(name)

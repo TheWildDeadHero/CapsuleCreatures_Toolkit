@@ -8,28 +8,28 @@ public struct TilesetCompiler
    static let MAX_ANIMATION_TARGETS = 64
 
    private static let MAX_SHEET_SIZE = 1024
-   private static let MAX_ANIMATION_TILES = 32
-   private static let ANIMATION_FRAMES = 2...255
-   private static let DEFAULT_ANIMATION_PERIOD = 16
-   private static let MAX_ANIMATION_PERIOD = 255
-   private static let BANK_COLORS = 16
-   private static let MAX_PIXEL_4BPP = BANK_COLORS - 1
-   private static let MAX_ENTRY = 0xFFFF
+   static let MAX_ANIMATION_TILES = 32
+   static let ANIMATION_FRAMES = 2...255
+   static let DEFAULT_ANIMATION_PERIOD = 16
+   static let MAX_ANIMATION_PERIOD = 255
+   static let BANK_COLORS = 16
+   static let MAX_PIXEL_4BPP = BANK_COLORS - 1
+   static let MAX_ENTRY = 0xFFFF
 
    /// Animation flag: no frame is loaded at map entry.
    private static let FROM_SHEET = 1
 
    /// Animation flag: a map shift loads the map's own tiles again.
-   private static let RELOAD_ON_SHIFT = 2
+   static let RELOAD_ON_SHIFT = 2
 
    /// Animation flag: a map shift starts it over.
-   private static let RESTART_ON_SHIFT = 4
+   static let RESTART_ON_SHIFT = 4
 
    private static let AUTO_PALETTE = "auto"
    private static let SHARED_PALETTE_MARK = "@"
 
    /// What a map shift does to an animation, as flag bits.
-   private static let ON_SHIFT = [(word: "keep", bits: 0), (word: "reload", bits: RELOAD_ON_SHIFT),
+   static let ON_SHIFT = [(word: "keep", bits: 0), (word: "reload", bits: RELOAD_ON_SHIFT),
                                   (word: "restart", bits: RELOAD_ON_SHIFT | RESTART_ON_SHIFT)]
 
    private static let TILESET_KEYS: Set = ["schema", "id", "sheets", "metatiles", "animations", "place", "palettes"]
@@ -38,16 +38,17 @@ public struct TilesetCompiler
    private static let FIXED_SHEET_KEYS: Set = ["name", "image", "indexed"]
    private static let METATILE_KEYS: Set = ["name", "tiles"]
    private static let FIXED_METATILE_KEYS: Set = ["name", "entries"]
-   private static let TARGET_KEYS: Set = ["tiles", "offset", "phase"]
-   private static let FIXED_TARGET_KEYS: Set = ["at", "offset", "phase"]
+   static let TARGET_KEYS: Set = ["tiles", "offset", "phase"]
+   static let FIXED_TARGET_KEYS: Set = ["at", "offset", "phase"]
 
    /// Keys of an animation besides the one naming its tiles.
-   private static let ANIMATION_KEYS: Set = ["name", "count", "frames", "period", "phase", "from_sheet", "on_shift",
+   static let ANIMATION_KEYS: Set = ["name", "count", "frames", "period", "phase", "from_sheet", "on_shift",
                                              "targets"]
 
    private let tileset: Tileset
    private let manifest: JsonObject
    private let folder: String
+   private let images: [String: PixelImage]
 
    /// The tileset, for messages.
    private let place_name: String
@@ -57,13 +58,16 @@ public struct TilesetCompiler
    ///   - name: Its name in the world.
    ///   - path: Its manifest file (image paths are relative to it).
    ///   - source: The manifest.
-   public static func compile(_ name: String, path: String, _ source: JsonObject) throws -> Tileset
+   ///   - images: Imported images no file holds yet, by the path the manifest gives them.
+   public static func compile(_ name: String, path: String, _ source: JsonObject,
+                              images: [String: PixelImage] = [:]) throws -> Tileset
    {
-      return try TilesetCompiler(name, path, source).run()
+      return try TilesetCompiler(name, path, source, images).run()
    }
 
-   private init(_ name: String, _ path: String, _ source: JsonObject) throws
+   private init(_ name: String, _ path: String, _ source: JsonObject, _ images: [String: PixelImage]) throws
    {
+      self.images = images
       place_name = "tileset \(JsonText.repr(name))"
       tileset = Tileset(name: name)
       manifest = Manifests.strip(source)
@@ -229,7 +233,7 @@ public struct TilesetCompiler
          throw ManifestError("\(at): image paths are relative to the tileset")
       }
 
-      let image = try read(path, at, PngFile.read)
+      let image = try images[path] ?? read(path, at, PngFile.read)
       try check_size(path, image.w, image.h, at)
 
       if transparent.is_null

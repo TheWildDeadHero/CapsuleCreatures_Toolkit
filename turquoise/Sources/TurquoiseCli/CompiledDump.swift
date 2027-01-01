@@ -5,8 +5,13 @@ enum CompiledDump
 {
    private static let HEX_RADIX = 16
 
+   /// The keys of a map a worlds tree may fill in.
+   private static let RESOLVED_KEYS = ["can_run", "darkness", "tags", "escape_point", "encounters", "location", "kind",
+                                       "events"]
+
    /// Dumps a map.
-   static func of(_ map: CompiledMap) -> JsonObject
+   /// - Parameter resolved: the manifest it was compiled from.
+   static func of(_ map: CompiledMap, resolved: JsonObject) -> JsonObject
    {
       let (grid, border) = (map.grid, map.border_area)
 
@@ -30,6 +35,7 @@ enum CompiledDump
          ("tags", .int(map.tags)),
          ("object_view", .integers(map.object_view)),
          ("override_sets", list(map.override_sets, override_set)),
+         ("resolved", .array(JsonArray(RESOLVED_KEYS.map { Manifests.strip(resolved[$0]) }))),
       ])
    }
 

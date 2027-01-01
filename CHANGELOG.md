@@ -5,6 +5,14 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
 
 ## Unreleased
 
+- **ProjectTurquoise** (`turquoise/`): the Studio as a native macOS
+  application for Intel and Apple processors, written in Swift. It has every
+  page of the Python editor (World, Assets, Scripts, Battle, Bestiary,
+  Audio, Project and Plugins) and saves the same files byte for byte. A
+  plugin's own windows still open in the Python editor. What differs, how to
+  build it and how it is compared with the Python editor is in
+  `turquoise/README.md`.
+
 - **Fixed**: map tools shared their options between windows. Choosing
   **Take cells out of the set** (or another event kind, object action or
   encounter slot) in one window's tool changed the same tool in every

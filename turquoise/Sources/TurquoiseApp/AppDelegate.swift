@@ -1,12 +1,13 @@
 import AppKit
 import SwiftUI
+import TurquoiseCore
 import UniformTypeIdentifiers
 
 /// The application: its window, its menus and the questions asked before changes would be lost.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation, NSMenuDelegate
 {
-   private static let APP_NAME = "CapsuleCreatures Studio"
+   private static let APP_NAME = Studio.NAME
 
    /// Size the window opens at, where the screen has room for it.
    private static let START_SIZE = NSSize(width: 1440, height: 900)
@@ -17,6 +18,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
    /// Command line option that writes a picture of the window to a file and quits; automated builds check it.
    private static let SNAPSHOT_OPTION = "--snapshot"
 
+   /// Command line option that names the page to start on.
+   private static let PAGE_OPTION = "--page"
+
    /// Seconds the window gets to lay out and draw before its picture is taken.
    private static let SNAPSHOT_DELAY = 3.0
 
@@ -25,6 +29,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
    private let model = StudioModel()
    private let recent_menu = NSMenu(title: "Open Recent")
    private var window: NSWindow!
+
+   /// The menus of the page in front and of the build, and where they start in the menu bar.
+   private var page_menus: [NSMenuItem] = []
+   private var page_menu_start = 0
 
    // -- life cycle ---------------------------------------------------------------------------------------------------
 
@@ -36,17 +44,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       refresh_window()
 
       var arguments = Array(CommandLine.arguments.dropFirst())
-      var snapshot: String?
-
-      if let option = arguments.firstIndex(of: AppDelegate.SNAPSHOT_OPTION), option + 1 < arguments.count
-      {
-         snapshot = arguments[option + 1]
-         arguments.removeSubrange(option...option + 1)
-      }
+      let snapshot = AppDelegate.take_option(AppDelegate.SNAPSHOT_OPTION, of: &arguments)
+      let page = AppDelegate.take_option(AppDelegate.PAGE_OPTION, of: &arguments)
 
       if let path = arguments.first(where: { !$0.hasPrefix("-") && $0.hasSuffix(".json") })
       {
-         open(path)
+         model.studio.open_game(path)
+      }
+
+      if let page
+      {
+         model.studio.show_page(page)
       }
 
       window.makeKeyAndOrderFront(nil)
@@ -61,12 +69,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       }
    }
 
+   /// Takes an option and its value out of the command line; nil when it isn't there.
+   private static func take_option(_ name: String, of arguments: inout [String]) -> String?
+   {
+      guard let option = arguments.firstIndex(of: name), option + 1 < arguments.count else
+      {
+         return nil
+      }
+
+      defer { arguments.removeSubrange(option...option + 1) }
+      return arguments[option + 1]
+   }
+
    func application(_ sender: NSApplication, openFiles names: [String])
    {
       // The Studio shows one game at a time.
-      if let name = names.first, settle_changes()
+      if let name = names.first
       {
-         open(name)
+         end_typing()
+         model.studio.open_game(name)
       }
 
       sender.reply(toOpenOrPrint: .success)
@@ -77,10 +98,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply
    {
       // Closing the window asked already; a window that is gone has nothing left to ask about.
-      return !window.isVisible || settle_changes() ? .terminateNow : .terminateCancel
+      return !window.isVisible || can_close() ? .terminateNow : .terminateCancel
    }
 
-   func windowShouldClose(_ sender: NSWindow) -> Bool { settle_changes() }
+   func windowShouldClose(_ sender: NSWindow) -> Bool { can_close() }
 
    // -- window -------------------------------------------------------------------------------------------------------
 
@@ -108,10 +129,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
    private func refresh_window()
    {
-      window.title = model.file.map { ($0 as NSString).lastPathComponent } ?? AppDelegate.APP_NAME
-      window.subtitle = model.file == nil ? "" : AppDelegate.APP_NAME
+      window.title = model.studio.window_title
       window.representedURL = model.file.map { URL(fileURLWithPath: $0) }
       window.isDocumentEdited = model.dirty
+      refresh_page_menus()
    }
 
    private func write_snapshot(to path: String)
@@ -133,71 +154,96 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
          exit(AppDelegate.FAILED)
       }
 
-      exit(model.session == nil ? AppDelegate.FAILED : EXIT_SUCCESS)
+      exit(model.file == nil ? AppDelegate.FAILED : EXIT_SUCCESS)
    }
 
    // -- files --------------------------------------------------------------------------------------------------------
 
-   private func open(_ path: String)
+   /// Asks what has to be asked before the window closes.
+   private func can_close() -> Bool
    {
-      if model.open(path)
-      {
-         NSDocumentController.shared.noteNewRecentDocumentURL(URL(fileURLWithPath: path))
-      }
+      end_typing()
+      return model.studio.can_close()
    }
 
-   /// Asks about unsaved changes.
-   /// - Returns: whether to go on.
-   private func settle_changes() -> Bool
+   /// Hands over the text of a box that is being edited, so that it is part of what is saved or taken back.
+   private func end_typing()
    {
-      guard model.dirty else
+      if let editor = window.firstResponder as? NSText, editor.isFieldEditor
       {
-         return true
-      }
-
-      switch Dialogs.ask_to_save()
-      {
-         case .save:
-            return model.save()
-
-         case .discard:
-            return true
-
-         case .cancel:
-            return false
+         window.makeFirstResponder(nil)
       }
    }
 
    @objc private func choose_file(_ sender: Any?)
    {
-      guard settle_changes() else
-      {
-         return
-      }
-
-      let panel = NSOpenPanel()
-      panel.allowedContentTypes = [.json]
-      panel.message = "Open a game (reference/project.json) or a world (world.json)"
-
-      if panel.runModal() == .OK, let url = panel.url
-      {
-         open(url.path)
-      }
+      end_typing()
+      model.studio.choose_game()
    }
+
+   @objc private func new_game(_ sender: Any?)
+   {
+      end_typing()
+      model.studio.new_game()
+   }
+
+   @objc private func new_battle_data(_ sender: Any?) { model.studio.new_battle_data() }
+
+   @objc private func open_sample(_ sender: Any?)
+   {
+      end_typing()
+      model.studio.open_sample()
+   }
+
+   @objc private func add_world(_ sender: Any?)
+   {
+      end_typing()
+      model.studio.add_world()
+   }
+
+   @objc private func open_data_file(_ sender: Any?) { model.studio.open_data_file() }
 
    @objc private func open_recent(_ sender: NSMenuItem)
    {
-      if let url = sender.representedObject as? URL, settle_changes()
+      if let path = sender.representedObject as? String
       {
-         open(url.path)
+         end_typing()
+         model.studio.open_game(path)
       }
    }
 
-   @objc private func save_all(_ sender: Any?) { model.save() }
+   @objc private func clear_recent(_ sender: Any?)
+   {
+      model.studio.settings.forget_files()
+      refresh_window()
+   }
 
-   @objc private func undo_change(_ sender: Any?) { model.session?.undo() }
+   @objc private func save_all(_ sender: Any?)
+   {
+      end_typing()
+      model.save()
+   }
 
-   @objc private func redo_change(_ sender: Any?) { model.session?.redo() }
+   @objc private func undo_change(_ sender: Any?)
+   {
+      end_typing()
+      model.studio.page.undo()
+   }
+
+   @objc private func redo_change(_ sender: Any?)
+   {
+      end_typing()
+      model.studio.page.redo()
+   }
+
+   @objc private func show_page(_ sender: NSMenuItem)
+   {
+      if let id = sender.representedObject as? String
+      {
+         end_typing()
+         model.studio.show_page(id)
+      }
+   }
 
    @objc private func zoom_in(_ sender: Any?) { model.zoom = ZoomLevels.stepped(model.zoom, by: 1) }
 
@@ -209,23 +255,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
    func validateMenuItem(_ item: NSMenuItem) -> Bool
    {
-      let target = model.session?.undo_target
+      let page = model.studio.page
 
       switch item.action
       {
          case #selector(save_all):
-            return model.dirty
+            // A box still being edited is not a change yet, so saving stays possible.
+            return model.dirty || (window.firstResponder as? NSText)?.isFieldEditor == true
 
          case #selector(undo_change):
-            item.title = target?.undo_label.map { "Undo \($0)" } ?? "Undo"
-            return target?.undo_label != nil
+            item.title = page.undo_label.map { "Undo \($0)" } ?? "Undo"
+            return page.undo_label != nil
 
          case #selector(redo_change):
-            item.title = target?.redo_label.map { "Redo \($0)" } ?? "Redo"
-            return target?.redo_label != nil
+            item.title = page.redo_label.map { "Redo \($0)" } ?? "Redo"
+            return page.redo_label != nil
 
          case #selector(toggle_grid):
             item.state = model.grid_shown ? .on : .off
+            return page === model.studio.world
+
+         case #selector(zoom_in), #selector(zoom_out):
+            return page === model.studio.world
+
+         case #selector(add_world):
+            return model.studio.project.file != nil
+
+         case #selector(show_page):
+            item.state = item.representedObject as? String == page.id ? .on : .off
             return true
 
          default:
@@ -235,6 +292,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
    func menuNeedsUpdate(_ menu: NSMenu)
    {
+      if let index = page_menus.firstIndex(where: { $0.submenu === menu })
+      {
+         let shown = model.studio.menus
+         menu.removeAllItems()
+
+         if shown.indices.contains(index)
+         {
+            shown[index].entries.map(EntryMenuItem.make).forEach(menu.addItem)
+         }
+      }
+
       guard menu === recent_menu else
       {
          return
@@ -242,14 +310,68 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
       menu.removeAllItems()
 
-      for url in NSDocumentController.shared.recentDocumentURLs
+      for path in model.studio.settings.recent_files
       {
          // Every game's file has the same name, so the whole path is shown.
-         let title = (url.path as NSString).abbreviatingWithTildeInPath
-         let item = own_item(title, #selector(open_recent), "")
-         item.representedObject = url
+         let item = own_item((path as NSString).abbreviatingWithTildeInPath, #selector(open_recent), "")
+         item.representedObject = path
          menu.addItem(item)
       }
+
+      if menu.items.isEmpty
+      {
+         let item = NSMenuItem(title: "Nothing opened yet", action: nil, keyEquivalent: "")
+         item.isEnabled = false
+         menu.addItem(item)
+      }
+      else
+      {
+         menu.addItem(.separator())
+         menu.addItem(own_item("Clear Menu", #selector(clear_recent), ""))
+      }
+   }
+
+   /// Puts the menus of the page in front into the menu bar; their entries are made when a menu opens.
+   private func refresh_page_menus()
+   {
+      let titles = model.studio.menus.map(\.title)
+
+      guard let bar = NSApp.mainMenu, page_menus.map(\.title) != titles else
+      {
+         return
+      }
+
+      page_menus.forEach(bar.removeItem)
+      page_menus = titles.map { title in
+         let menu = NSMenu(title: title)
+         menu.autoenablesItems = false
+         menu.delegate = self
+         let holder = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+         holder.submenu = menu
+         return holder
+      }
+
+      for (index, holder) in page_menus.enumerated()
+      {
+         bar.insertItem(holder, at: page_menu_start + index)
+      }
+   }
+
+   private func page_items() -> [NSMenuItem]
+   {
+      return model.studio.pages.enumerated().map { index, page in
+         let item = own_item(page.title, #selector(show_page), String(index + 1))
+         item.representedObject = page.id
+         return item
+      }
+   }
+
+   /// An item of the Find menu; the text view tells them apart by their tags.
+   private func find_item(_ title: String, _ action: NSTextFinder.Action, _ key: String) -> NSMenuItem
+   {
+      let item = system_item(title, #selector(NSResponder.performTextFinderAction), key)
+      item.tag = action.rawValue
+      return item
    }
 
    private func own_item(_ title: String, _ action: Selector, _ key: String) -> NSMenuItem
@@ -276,6 +398,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       let redo = own_item("Redo", #selector(redo_change), "z")
       redo.keyEquivalentModifierMask = [.command, .shift]
 
+      let full_screen = system_item("Enter Full Screen", #selector(NSWindow.toggleFullScreen), "f")
+      full_screen.keyEquivalentModifierMask = [.command, .control]
+
       let bar = NSMenu()
 
       add(to: bar, AppDelegate.APP_NAME,
@@ -288,7 +413,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
            system_item("Quit \(AppDelegate.APP_NAME)", #selector(NSApplication.terminate), "q")])
 
       add(to: bar, "File",
-          [own_item("Open...", #selector(choose_file), "o"), recent, .separator(),
+          [own_item("New Game...", #selector(new_game), "n"), own_item("Open a Sample...", #selector(open_sample), ""),
+           own_item("New Battle Data...", #selector(new_battle_data), ""), .separator(),
+           own_item("Open...", #selector(choose_file), "o"), recent,
+           own_item("Add World to Game...", #selector(add_world), ""),
+           own_item("Open Data File (Read-Only)...", #selector(open_data_file), ""), .separator(),
            own_item("Save All", #selector(save_all), "s"), .separator(),
            system_item("Close", #selector(NSWindow.performClose), "w")])
 
@@ -297,12 +426,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
            system_item("Cut", #selector(NSText.cut), "x"),
            system_item("Copy", #selector(NSText.copy(_:)), "c"),
            system_item("Paste", #selector(NSText.paste), "v"),
-           system_item("Select All", #selector(NSText.selectAll), "a")])
+           system_item("Select All", #selector(NSText.selectAll), "a"), .separator(),
+           find_item("Find...", .showFindInterface, "f"), find_item("Find and Replace...", .showReplaceInterface, ""),
+           find_item("Find Next", .nextMatch, ""), find_item("Find Previous", .previousMatch, "")])
 
-      add(to: bar, "View",
-          [own_item("Zoom In", #selector(zoom_in), "+"), own_item("Zoom Out", #selector(zoom_out), "-"),
+      page_menu_start = bar.items.count
+
+      add(to: bar, "View", page_items() +
+          [.separator(),
+           own_item("Zoom In", #selector(zoom_in), "+"), own_item("Zoom Out", #selector(zoom_out), "-"),
            own_item("Grid", #selector(toggle_grid), "g"), .separator(),
-           system_item("Enter Full Screen", #selector(NSWindow.toggleFullScreen), "f")])
+           full_screen])
 
       let window_menu = add(to: bar, "Window",
                             [system_item("Minimize", #selector(NSWindow.performMiniaturize), "m"),
@@ -321,4 +455,55 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       bar.addItem(holder)
       return menu
    }
+}
+
+/// A menu item made from an entry of a page's menu.
+@MainActor
+final class EntryMenuItem: NSMenuItem
+{
+   private static let SHIFT = "shift+"
+   private static let FUNCTION_KEY = "F"
+
+   private var click: () -> Void = {}
+
+   static func make(_ entry: MenuEntry) -> NSMenuItem
+   {
+      guard entry.click != nil || !entry.entries.isEmpty else
+      {
+         return .separator()
+      }
+
+      let item = EntryMenuItem(title: entry.label, action: #selector(run), keyEquivalent: entry.shortcut)
+      item.use_function_key(entry.shortcut)
+      item.click = entry.click ?? {}
+      item.target = item
+      item.isEnabled = entry.is_enabled
+      item.state = entry.is_ticked ? .on : .off
+
+      if !entry.entries.isEmpty
+      {
+         let menu = NSMenu(title: entry.label)
+         menu.autoenablesItems = false
+         entry.entries.map(EntryMenuItem.make).forEach(menu.addItem)
+         item.submenu = menu
+      }
+
+      return item
+   }
+
+   /// Gives the item a function key, when its shortcut names one.
+   private func use_function_key(_ shortcut: String)
+   {
+      let is_shifted = shortcut.hasPrefix(EntryMenuItem.SHIFT)
+      let key = is_shifted ? String(shortcut.dropFirst(EntryMenuItem.SHIFT.count)) : shortcut
+
+      if key.hasPrefix(EntryMenuItem.FUNCTION_KEY), let number = Int(key.dropFirst()),
+         let scalar = UnicodeScalar(NSF1FunctionKey + number - 1)
+      {
+         keyEquivalent = String(scalar)
+         keyEquivalentModifierMask = is_shifted ? [.shift] : []
+      }
+   }
+
+   @objc private func run(_ sender: Any?) { click() }
 }

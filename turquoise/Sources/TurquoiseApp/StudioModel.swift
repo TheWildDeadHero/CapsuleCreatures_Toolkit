@@ -1,13 +1,24 @@
 import AppKit
 import TurquoiseCore
 
-/// The open game or world and what the window shows of it. The views read the session through this model and are told
-/// here when to read it again.
+/// The open game and what the window shows of it. The views read the pages through this model and are told here when to
+/// read them again.
 @MainActor
 final class StudioModel: ObservableObject
 {
-   /// The map editor's state, or nil while nothing is open.
-   @Published private(set) var session: MapSession?
+   /// The engine's files inside the application, for games without an engine of their own.
+   private static let SHIPPED_ENGINE = "engine"
+
+   /// The toolkit's files inside it: the templates of new games, and the Python code plugins run in.
+   private static let SHIPPED_TOOLKIT = "toolkit"
+
+   let studio: Studio
+
+   /// What the code editors of each page have done already, by the page's id.
+   private var wishes: [String: DoneWishes] = [:]
+
+   private let host = WindowHost()
+   private let speaker = SpeakerHost()
 
    /// The status bar's line.
    @Published var status = ""
@@ -24,38 +35,40 @@ final class StudioModel: ObservableObject
    /// The map's zoom, in percent.
    @Published var zoom = ZoomLevels.DEFAULT
 
-   /// The opened file.
-   private(set) var file: String?
-
-   /// Called after every change, for what lies outside the views: the window's title and its unsaved mark.
+   /// Called after every change, for what lies outside the views: the window's title, its unsaved mark and the menus.
    var on_change: () -> Void = {}
 
-   /// Whether there are unsaved changes.
-   var dirty: Bool { session?.world.dirty == true }
-
-   /// Opens a game (reference/project.json) or a world (world.json).
-   /// - Returns: whether it opened; the status line says why not.
-   @discardableResult
-   func open(_ path: String) -> Bool
+   init()
    {
-      do
-      {
-         let opened = MapSession(world: try World.open(GameFile.world_path(path)))
-         opened.on_change = { [weak self] in self?.changed() }
-         opened.on_pick = { [weak self] in self?.objectWillChange.send() }
-         opened.on_status = { [weak self] in self?.status = $0 }
-         opened.fade_front(session?.front_faded ?? false)
-         file = path
-         session = opened
-         status = ""
-         changed()
-         return true
-      }
-      catch
-      {
-         status = "Cannot open \(path): \(words(for: error))"
-         return false
-      }
+      studio = Studio(shipped_engine: StudioModel.shipped(StudioModel.SHIPPED_ENGINE),
+                      shipped_toolkit: StudioModel.shipped(StudioModel.SHIPPED_TOOLKIT), settings: .of_user())
+      studio.host = host
+      studio.audio.sounds = speaker
+      studio.on_change = { [weak self] in self?.changed() }
+      studio.on_status = { [weak self] in self?.status = $0 }
+   }
+
+   /// A folder inside the application, or nil when it was built without it.
+   private static func shipped(_ name: String) -> String?
+   {
+      let path = Bundle.main.resourceURL?.appendingPathComponent(name).path
+      return path.flatMap { FileManager.default.fileExists(atPath: $0) ? $0 : nil }
+   }
+
+   /// The map editor's state, or nil while no world is open.
+   var session: MapSession? { studio.world.session }
+
+   /// The opened file.
+   var file: String? { studio.file }
+
+   /// Whether there are unsaved changes.
+   var dirty: Bool { studio.dirty }
+
+   func wishes(of page: StudioPage) -> DoneWishes
+   {
+      let found = wishes[page.id] ?? DoneWishes()
+      wishes[page.id] = found
+      return found
    }
 
    /// Saves every change.
@@ -65,9 +78,8 @@ final class StudioModel: ObservableObject
    {
       do
       {
-         try session?.world.save_all()
+         try studio.save_all()
          status = "Saved"
-         changed()
          return true
       }
       catch

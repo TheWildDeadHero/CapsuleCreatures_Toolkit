@@ -171,14 +171,15 @@ final class MapCanvas: NSView
       window?.makeFirstResponder(self)
       let pressed = cell(under: event)
 
-      if !picks && (session.tool == .fill || session.tool == .pick)
+      if !picks && session.takes_clicks
       {
          session.apply([pressed])
          return
       }
 
       is_picking = picks
-      stroke = MapStroke(from: pressed, is_rectangle: picks || session.tool == .rectangle)
+      let has_shift = event.modifierFlags.contains(.shift)
+      stroke = MapStroke(from: pressed, is_rectangle: picks || session.covers_rectangle(shift: has_shift))
       needsDisplay = true
    }
 
@@ -333,11 +334,13 @@ final class MapCanvas: NSView
          }
       }
 
+      let marks = shown.marks
+
       for (cell, _, attributes) in cells
       {
-         if let attributes
+         if attributes != nil
          {
-            if shown.attributes_shown
+            if let attributes, marks == nil, shown.attributes_shown
             {
                draw_attribute(shown, rect(of: cell), attributes)
             }
@@ -346,6 +349,11 @@ final class MapCanvas: NSView
          {
             ViewColors.BORDER_SHADE.setFill()
             rect(of: cell).fill(using: .sourceOver)
+         }
+
+         if let mark = marks?[cell]
+         {
+            draw_mark(mark, rect(of: cell))
          }
       }
 
@@ -384,6 +392,13 @@ final class MapCanvas: NSView
       {
          draw_text(text, at: NSPoint(x: target.minX + MapCanvas.TEXT_INSET, y: target.minY))
       }
+   }
+
+   private func draw_mark(_ mark: MapMark, _ target: NSRect)
+   {
+      ViewColors.tint(mark.color, opacity: mark.opacity).setFill()
+      target.fill(using: .sourceOver)
+      draw_text(mark.text, at: NSPoint(x: target.minX + MapCanvas.TEXT_INSET, y: target.minY))
    }
 
    private func draw_text(_ text: String, at point: NSPoint)

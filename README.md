@@ -27,7 +27,7 @@ editor/             the CapsuleCreatures editor (Python; see editor/README.md)
   capsule_studio/   core (no UI), cli (capsule-studio command), ui (PySide6 panels),
                     plugins (extension host), extensions (the studio's own extensions)
 jade/               ProjectJade, the Studio as a native Windows application (C#, WinUI 3; in progress, see jade/README.md)
-turquoise/          ProjectTurquoise, the Studio for macOS, Intel and Apple processors (Apple's languages; not started)
+turquoise/          ProjectTurquoise, the Studio for macOS, Intel and Apple processors (Swift; see turquoise/README.md)
 lapis/              ProjectLapis, the Studio for Linux with KDE (Rust and C++; not started)
 carnelian/          ProjectCarnelian, the Studio for Linux with GNOME (Rust and C++; not started)
 jasper/             ProjectJasper, the Studio for Haiku (C++; not started)

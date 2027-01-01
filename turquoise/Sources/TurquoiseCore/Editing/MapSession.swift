@@ -50,6 +50,15 @@ public final class MapSession
    /// The tool in use.
    public private(set) var tool = MapTool.paint
 
+   /// Tools and marks for what lies on the map besides its tiles, such as events.
+   public var extras: [MapExtra] = []
+
+   /// The tool of `extras` in use instead of `tool`, or nil.
+   public private(set) var extra: MapExtra?
+
+   /// The one of `extras` whose marks are drawn over the cells instead of the attribute, or nil.
+   public private(set) var marked: MapExtra?
+
    /// What Paint puts down, or nil when nothing is chosen.
    public private(set) var stamp: Stamp?
 
@@ -142,8 +151,30 @@ public final class MapSession
    public func select_tool(_ chosen: MapTool)
    {
       tool = chosen
+      extra = nil
       on_pick()
    }
+
+   /// Chooses a tool of `extras` by its id; its marks are shown too.
+   public func select_extra(_ id: String)
+   {
+      extra = extras.first { $0.id == id }
+      marked = extra ?? marked
+      on_change()
+   }
+
+   /// Chooses whose marks are drawn, by the id; nil: the attribute.
+   public func show_marks(of id: String?)
+   {
+      marked = extras.first { $0.id == id }
+      on_change()
+   }
+
+   /// Whether the tool in use works on the cell clicked rather than along a drag.
+   public var takes_clicks: Bool { extra.map { !$0.takes_drags } ?? (tool == .fill || tool == .pick) }
+
+   /// Whether the tool in use covers the rectangle of a drag; with Shift held, tools that draw lines do.
+   public func covers_rectangle(shift: Bool) -> Bool { extra.map { $0.takes_drags && shift } ?? (tool == .rectangle) }
 
    /// Chooses the layer painted on: a tile layer's index, or nil for the attribute layer.
    public func select_layer(_ index: Int?)
@@ -327,7 +358,7 @@ public final class MapSession
    // -- tools --------------------------------------------------------------------------------------------------------
 
    /// The stamp the current tool puts down on the current layer, or nil.
-   public var active_stamp: Stamp? { layer != nil && tool.uses_stamp ? stamp : nil }
+   public var active_stamp: Stamp? { extra == nil && layer != nil && tool.uses_stamp ? stamp : nil }
 
    /// The cells a stroke covers: with Paint, each cell gets the whole stamp.
    public func footprint(_ stroke: [Cell]) -> [Cell]
@@ -348,7 +379,12 @@ public final class MapSession
          return
       }
 
-      if tool == .pick
+      if let extra
+      {
+         extra.apply(cells, self)
+         on_change()
+      }
+      else if tool == .pick
       {
          pick(first)
       }
@@ -646,11 +682,12 @@ public final class MapSession
    // -- the world's maps ---------------------------------------------------------------------------------------------
 
    /// Adds a blank map and shows it.
-   public func add_map(_ name: String, tilesets: [String], group: [String])
+   /// - Parameter subregion: where it goes in the worlds tree; nil: with the start map.
+   public func add_map(_ name: String, tilesets: [String], group: [String], subregion: String? = nil)
    {
       do
       {
-         try world.add_map(name, tilesets: tilesets, group: group)
+         try world.add_map(name, tilesets: tilesets, group: group, subregion: subregion)
       }
       catch
       {
@@ -662,7 +699,7 @@ public final class MapSession
       world_edited_last = true
    }
 
-   /// Changes the world's map groups, as one undo step.
+   /// Changes the world's map groups or its worlds tree, as one undo step.
    public func edit_groups(_ label: String, _ change: (JsonObject) throws -> Void)
    {
       run(label, world.file) { try change(world.file.data) }
@@ -678,9 +715,11 @@ public final class MapSession
          return ""
       }
 
+      let remarks = extras.compactMap { $0.describe(cell, self) }.map { "  |  \($0)" }.joined()
+
       guard let found = MapCells.attribute(map, cell) else
       {
-         return "\(cell.x), \(cell.y): unpainted (border, blocked)"
+         return "\(cell.x), \(cell.y): unpainted (border, blocked)\(remarks)"
       }
 
       // The front layer comes first, as in the layer list.
@@ -698,7 +737,7 @@ public final class MapSession
       let env = value(.env) != 0 ? ", env \(value(.env))" : ""
       let behavior = MapDictionary.behavior_name(map, cell: found, world.behavior_names)
       return "\(cell.x), \(cell.y): \(shown.isEmpty ? "no metatiles" : shown.joined(separator: ", "))  |  " +
-             "\(behavior), collision \(value(.collision)), elevation \(value(.elevation))\(encounters)\(env)"
+             "\(behavior), collision \(value(.collision)), elevation \(value(.elevation))\(encounters)\(env)\(remarks)"
    }
 
    /// The map's size and what it uses of the GBA's limits.
@@ -719,6 +758,9 @@ public final class MapSession
       return "\(map_name): \(MapCells.chunks(map).count) chunks, \(layers.count) tile layers, " +
              "\(names.count) \(used) (of \(MapFormat.MAX_METATILES))\(limits ?? "")"
    }
+
+   /// The marks drawn over the cells instead of the attribute, or nil when that is shown.
+   public var marks: [Cell: MapMark]? { marked?.marks(self) }
 
    /// The text drawn on a painted cell for the attribute shown, or nil for none.
    public func attribute_text(_ cell: Int) -> String?
@@ -755,21 +797,26 @@ public final class MapSession
    /// The first map whose file can be read, or nil.
    private var first_map: String? { world.map_names.first { world.map_problem($0) == nil } }
 
-   private func edit_map(_ label: String, _ change: (JsonObject) throws -> Void)
+   /// Changes the map as one undo step; a refusal is told in the status line.
+   /// - Returns: whether it was made.
+   @discardableResult
+   func edit_map(_ label: String, _ change: (JsonObject) throws -> Void) -> Bool
    {
       guard let document else
       {
          on_status("There is no map yet: use New Map...")
-         return
+         return false
       }
 
-      run(label, document) { try change(document.data) }
+      return run(label, document) { try change(document.data) }
    }
 
    /// Runs an edit as one undo step; a refused one leaves everything as it was and says why.
-   private func run(_ label: String, _ target: Document, _ change: () throws -> Void)
+   @discardableResult
+   private func run(_ label: String, _ target: Document, _ change: () throws -> Void) -> Bool
    {
       let bg_before = current_bg
+      var is_done = true
 
       do
       {
@@ -779,9 +826,11 @@ public final class MapSession
       catch
       {
          current_bg = bg_before
+         is_done = false
          on_status(words(for: error))
       }
 
       refresh()
+      return is_done
    }
 }

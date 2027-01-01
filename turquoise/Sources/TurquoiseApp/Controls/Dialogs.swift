@@ -1,20 +1,15 @@
-import AppKit
+import SwiftUI
 import TurquoiseCore
 
 /// The questions the editor asks.
 @MainActor
 enum Dialogs
 {
-   /// What to do with unsaved changes.
-   enum SaveAnswer
-   {
-      case save, discard, cancel
-   }
-
    private static let FIELD_WIDTH: CGFloat = 280
    private static let ROW_HEIGHT: CGFloat = 24
    private static let LIST_HEIGHT: CGFloat = 220
    private static let COLOR_HEIGHT: CGFloat = 36
+   private static let FORM_WIDTH: CGFloat = 360
 
    /// Shows a message.
    static func tell(_ title: String, _ message: String)
@@ -29,10 +24,10 @@ enum Dialogs
    }
 
    /// Asks what to do with unsaved changes.
-   static func ask_to_save() -> SaveAnswer
+   static func ask_to_save(_ question: String) -> SaveAnswer
    {
       // macOS gives Cancel the Escape key; "Don't Save" gets the usual Command-D.
-      switch show("Save the changes to this world?", "Changes that are not saved are lost.",
+      switch show(question, "Changes that are not saved are lost.",
                   ["Save", "Cancel", "Don't Save"])
       {
          case .alertFirstButtonReturn:
@@ -44,6 +39,14 @@ enum Dialogs
          default:
             return .cancel
       }
+   }
+
+   /// Asks a question with a button for each answer and one to cancel; nil when cancelled.
+   static func ask_which(_ title: String, _ question: String, _ answers: [String]) -> Int?
+   {
+      let picked = show(title, question, answers + ["Cancel"]).rawValue
+                   - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+      return answers.indices.contains(picked) ? picked : nil
    }
 
    /// Asks for a name; nil when cancelled or empty.
@@ -60,6 +63,15 @@ enum Dialogs
 
       let name = box.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
       return name.isEmpty ? nil : name
+   }
+
+   /// Shows a form.
+   /// - Returns: whether it was accepted.
+   static func show_form(_ title: String, _ form: Panel, action: String) -> Bool
+   {
+      let content = NSHostingView(rootView: PanelView(form).frame(width: FORM_WIDTH))
+      content.frame = NSRect(origin: .zero, size: content.fittingSize)
+      return show(title, "", [action, "Cancel"], content) == .alertFirstButtonReturn
    }
 
    /// Asks for one of some choices; nil when cancelled.
@@ -146,7 +158,11 @@ enum Dialogs
          alert.window.initialFirstResponder = focus
       }
 
-      return alert.runModal()
+      let answer = alert.runModal()
+
+      // A box still being edited hands over its text now.
+      alert.window.makeFirstResponder(nil)
+      return answer
    }
 }
 

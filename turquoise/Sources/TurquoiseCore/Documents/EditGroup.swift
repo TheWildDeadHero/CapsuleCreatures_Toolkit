@@ -14,6 +14,9 @@ public final class EditGroup
    /// Steps made in the group, oldest first.
    private var made: [(document: Document, step: EditStep)] = []
 
+   /// What outside the members follows the group: the work that undoes it and that does it again.
+   private var followers: [(undo: () -> Void, redo: () -> Void)] = []
+
    /// Each member's unsaved state before its first step in the group.
    private var was_dirty: [ObjectIdentifier: Bool] = [:]
 
@@ -25,6 +28,13 @@ public final class EditGroup
    /// The group edits join now, or nil outside `run`.
    static var current: EditGroup? { open_group }
 
+   /// Lets something that is no document, such as the text of an open script, follow the group: `undo` and `redo` run
+   /// after the members' own step. Outside a group nothing follows.
+   static func follow(undo: @escaping () -> Void, redo: @escaping () -> Void)
+   {
+      open_group?.followers.append((undo, redo))
+   }
+
    /// Runs changes as one undo step. A group inside another one joins it. When the changes throw, the steps they made
    /// are reverted.
    public static func run(_ label: String, _ changes: () throws -> Void) throws
@@ -32,6 +42,7 @@ public final class EditGroup
       let outer = open_group
       let group = outer ?? EditGroup(label: label)
       let mark = group.made.count
+      let follower_mark = group.followers.count
       open_group = group
       defer { open_group = outer }
 
@@ -41,6 +52,8 @@ public final class EditGroup
       }
       catch
       {
+         group.followers[follower_mark...].reversed().forEach { $0.undo() }
+         group.followers.removeLast(group.followers.count - follower_mark)
          group.roll_back(to: mark)
          throw error
       }
@@ -99,6 +112,12 @@ public final class EditGroup
       }
 
       changed.forEach { $0.restore(unsaved: true) }
+
+      if !changed.isEmpty
+      {
+         forward ? followers.forEach { $0.redo() } : followers.reversed().forEach { $0.undo() }
+      }
+
       return !changed.isEmpty
    }
 
@@ -135,6 +154,29 @@ public final class EditGroup
          let dirty = is_member(document) || was_dirty[ObjectIdentifier(document)] ?? false
          document.restore(unsaved: dirty)
       }
+   }
+
+   /// The documents to save with one of them, so that no step over several files is saved in part: itself, then every
+   /// unsaved document that shares a step with it, and theirs in turn.
+   static func saved_together(with document: Document) -> [Document]
+   {
+      var found = [document]
+      var index = 0
+
+      while index < found.count
+      {
+         let steps = found[index].history(forward: false) + found[index].history(forward: true)
+
+         for member in steps.compactMap(\.group).flatMap(\.members)
+            where member.dirty && !found.contains(where: { $0 === member })
+         {
+            found.append(member)
+         }
+
+         index += 1
+      }
+
+      return found
    }
 
    /// Drops groups from their members' histories, each whole, with every step below it: those would bring back a part

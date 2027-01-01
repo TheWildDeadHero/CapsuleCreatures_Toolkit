@@ -1,5 +1,5 @@
 /// An image of 8-bit RGBA pixels.
-public struct PixelImage
+public struct PixelImage: Equatable
 {
    /// Bytes per pixel.
    public static let RGBA_BYTES = 4

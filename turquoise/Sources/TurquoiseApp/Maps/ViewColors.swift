@@ -30,6 +30,11 @@ enum ViewColors
       return Color8(manifest: map["backdrop"]).map { rgba($0.r, $0.g, $0.b) } ?? .black
    }
 
+   static func tint(_ color: Color8, opacity: Double) -> NSColor
+   {
+      return rgba(color.r, color.g, color.b).withAlphaComponent(CGFloat(opacity))
+   }
+
    private static func rgba(_ r: UInt8, _ g: UInt8, _ b: UInt8, _ a: UInt8 = .max) -> NSColor
    {
       let part = { (channel: UInt8) in CGFloat(channel) / CGFloat(UInt8.max) }

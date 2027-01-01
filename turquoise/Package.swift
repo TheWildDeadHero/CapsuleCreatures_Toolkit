@@ -7,6 +7,7 @@ var targets: [Target] =
    .systemLibrary(name: "CZlib"),
    .target(name: "TurquoiseCore", dependencies: ["CZlib"]),
    .executableTarget(name: "TurquoiseCli", dependencies: ["TurquoiseCore"]),
+   .executableTarget(name: "TurquoiseProbe", dependencies: ["TurquoiseCore"]),
    .testTarget(name: "TurquoiseCoreTests", dependencies: ["TurquoiseCore"]),
 ]
 

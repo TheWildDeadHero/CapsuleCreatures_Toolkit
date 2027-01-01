@@ -5,8 +5,6 @@ import TurquoiseCore
 @MainActor
 final class MetatilePictures
 {
-   private static let CHANNEL_BITS = 8
-
    private var sheet: CGImage?
    private var atlas = MetatileAtlas([])
    private var pictures: [String: CGImage] = [:]
@@ -26,7 +24,7 @@ final class MetatilePictures
 
       made_for = wanted
       atlas = session.atlas
-      sheet = MetatilePictures.upside_down(atlas.image)
+      sheet = atlas.image.upside_down
       pictures = [:]
    }
 
@@ -62,29 +60,5 @@ final class MetatilePictures
       let made = sheet.cropping(to: CGRect(x: corner.x, y: sheet.height - corner.y - size, width: size, height: size))
       pictures[key] = made
       return made
-   }
-
-   /// An image with its rows in reverse: Core Graphics draws images bottom-up, which a flipped view turns over.
-   private static func upside_down(_ image: PixelImage) -> CGImage?
-   {
-      let stride = image.w * PixelImage.RGBA_BYTES
-      var bytes: [UInt8] = []
-      bytes.reserveCapacity(image.rgba.count)
-
-      for row in (0..<image.h).reversed()
-      {
-         bytes += image.rgba[row * stride..<(row + 1) * stride]
-      }
-
-      guard image.count > 0, let provider = CGDataProvider(data: Data(bytes) as CFData),
-            let space = CGColorSpace(name: CGColorSpace.sRGB) else
-      {
-         return nil
-      }
-
-      return CGImage(width: image.w, height: image.h, bitsPerComponent: CHANNEL_BITS,
-                     bitsPerPixel: CHANNEL_BITS * PixelImage.RGBA_BYTES, bytesPerRow: stride, space: space,
-                     bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue), provider: provider,
-                     decode: nil, shouldInterpolate: false, intent: .defaultIntent)
    }
 }

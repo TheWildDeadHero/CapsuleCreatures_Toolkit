@@ -49,6 +49,47 @@ public enum Json
       return nil
    }
 
+   /// A number without a part after its point, however it is written, or nil.
+   public var whole: Int?
+   {
+      if case .double(let value) = self { return Int(exactly: value) }
+      return integer
+   }
+
+   /// Whether the engine's tools, written in Python, take it as true: everything but null, false, 0 and what is empty.
+   var is_truthy: Bool
+   {
+      switch self
+      {
+         case .null:
+            return false
+
+         case .bool(let value):
+            return value
+
+         case .int(let value):
+            return value != 0
+
+         case .big:
+            return true
+
+         case .double(let value):
+            return value != 0
+
+         case .string(let value):
+            return !value.isEmpty
+
+         case .array(let value):
+            return value.count > 0
+
+         case .object(let value):
+            return value.count > 0
+      }
+   }
+
+   /// The value for a message: a text as it is, others as JSON's source shows them.
+   var words: String { text ?? JsonText.repr(self) }
+
    /// Whether it is null.
    public var is_null: Bool
    {

@@ -10,7 +10,7 @@ public enum Manifests
    private static let PRIVATE_MARK = "_"
 
    /// Key of a connector plugin's block.
-   private static let EXTENSION_KEY = "ext"
+   static let EXTENSION_KEY = "ext"
 
    /// Key of a map's per-cell connector blocks.
    private static let CELL_EXTENSION_KEY = "cell_ext"
@@ -54,6 +54,34 @@ public enum Manifests
       map.remove(CELL_EXTENSION_KEY)
       map.objects("layers").forEach { $0.remove(EXTENSION_KEY) }
       return map
+   }
+
+   /// A copy of a battle manifest without its plugins' connector blocks.
+   static func battle_without_extensions(_ battle: JsonObject) -> JsonObject
+   {
+      let plain = battle.shallow_copy()
+      plain.remove(EXTENSION_KEY)
+
+      for key in BattleManifest.EXTENDED_LISTS
+      {
+         guard let listed = battle.array(key) else
+         {
+            continue
+         }
+
+         plain[key] = .array(JsonArray(listed.items.map { value in
+            guard let entry = value.object, entry.has(EXTENSION_KEY) else
+            {
+               return value
+            }
+
+            let own = entry.shallow_copy()
+            own.remove(EXTENSION_KEY)
+            return .object(own)
+         }))
+      }
+
+      return plain
    }
 
    /// Refuses anything but an object with known keys.

@@ -58,7 +58,7 @@ public struct Color8: Hashable, Sendable
 public struct Color5: Hashable, Comparable, Sendable
 {
    /// Bits an 8-bit channel loses.
-   private static let DROPPED_BITS = 3
+   static let DROPPED_BITS = 3
 
    /// Shift that repeats a channel's top bits below it when it is made 8 bits wide.
    private static let REPEAT_SHIFT = 2

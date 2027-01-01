@@ -89,6 +89,9 @@ public final class JsonObject: Equatable
    /// Removes a key, if it is present.
    public func remove(_ key: String) { content.remove(key) }
 
+   /// Takes over the keys and values of another object.
+   func replace(with other: JsonObject) { content = other.content }
+
    /// Gives a key another name, keeping its place.
    public func rename(_ key: String, to new_key: String) { content.rename(key, to: new_key) }
 

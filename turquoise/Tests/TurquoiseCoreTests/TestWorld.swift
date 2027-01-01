@@ -29,15 +29,15 @@ final class TestWorld
        "border": {"size": [1, 1], "layers": [[null], [null]]}}
       """
 
+   /// Its files and what is in them.
+   static let FILES = [("world.json", WORLD), ("ground.json", GROUND), ("extra.json", EXTRA), ("field.json", FIELD)]
+
    private let folder = Files.join(FileManager.default.temporaryDirectory.path, "turquoise-test-\(UUID().uuidString)")
 
    init() throws
    {
       try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
-      try write("world.json", TestWorld.WORLD)
-      try write("ground.json", TestWorld.GROUND)
-      try write("extra.json", TestWorld.EXTRA)
-      try write("field.json", TestWorld.FIELD)
+      try TestWorld.FILES.forEach(write)
    }
 
    deinit

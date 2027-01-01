@@ -7,13 +7,17 @@ final class EditStep
    /// The manifest to go back (or forward) to.
    var data: JsonObject
 
+   /// The unsaved sounds that go with it.
+   var sounds: [String: [UInt8]]
+
    /// The group the step is part of, or nil.
    let group: EditGroup?
 
-   init(label: String, data: JsonObject, group: EditGroup?)
+   init(label: String, data: JsonObject, sounds: [String: [UInt8]], group: EditGroup?)
    {
       self.label = label
       self.data = data
+      self.sounds = sounds
       self.group = group
    }
 }
@@ -29,7 +33,7 @@ public final class Document
    public private(set) var data: JsonObject
 
    /// The full path of the file.
-   public let path: String
+   public private(set) var path: String
 
    /// The schema of the manifest.
    public let schema: String
@@ -39,6 +43,22 @@ public final class Document
 
    /// Grows with every change; views compare it to know when to refresh.
    public private(set) var revision = 0
+
+   /// Imported images no file holds yet, by their paths from the manifest; the next save writes them.
+   private(set) var pending_images: [String: PixelImage] = [:]
+
+   /// Imported sounds no file holds yet, by their paths from the manifest; the next save writes them. Undo and redo
+   /// change them with the manifest, since a sound may replace another one in the same file.
+   var pending_sounds: [String: [UInt8]] = [:]
+
+   /// What `AudioManifest` found wrong the last time, and in which revision.
+   var known_problems: (revision: Int, problems: [String])?
+
+   /// The layout the file is saved in, or nil for the compact one.
+   private var layout: PlainJson.Layout?
+
+   /// Writes a file that is no JSON (a text source), or nil for a manifest.
+   var writer: ((Document) throws -> Void)?
 
    private var undo_steps: [EditStep] = []
    private var redo_steps: [EditStep] = []
@@ -65,9 +85,42 @@ public final class Document
    }
 
    /// Loads a manifest file.
-   public static func open(_ path: String, schema: String) throws -> Document
+   /// - Parameters:
+   ///   - path: The file.
+   ///   - schema: The schema it must have.
+   ///   - keeps_layout: Whether a file a tool wrote in Python's layout is saved in the same one.
+   public static func open(_ path: String, schema: String, keeps_layout: Bool = false) throws -> Document
    {
-      return try Document(data: JsonText.load(path), path: path, schema: schema)
+      let (data, text) = try JsonText.load_with_text(path)
+      let document = try Document(data: data, path: path, schema: schema)
+      document.layout = keeps_layout ? PlainJson.Layout.detect(text, .object(data)) : nil
+      return document
+   }
+
+   /// A copy to read from while this one changes: its data and unsaved files, without a history.
+   func snapshot() throws -> Document
+   {
+      let copy = try Document(data: data.copy(), path: path, schema: schema)
+      copy.pending_images = pending_images
+      copy.pending_sounds = pending_sounds
+      return copy
+   }
+
+   /// Gives the document another file, which the next save writes. Images it reads from its old folder come along.
+   func move(to new_path: String)
+   {
+      let full = Files.full_path(new_path)
+
+      if Files.folder(of: full) != Files.folder(of: path)
+      {
+         for relative in DocumentImages.paths(self) where pending_images[relative] == nil
+         {
+            pending_images[relative] = DocumentImages.read(self, relative)
+         }
+      }
+
+      path = full
+      dirty = true
    }
 
    /// The label of the step undo() would revert, or nil.
@@ -82,10 +135,30 @@ public final class Document
    /// Marks a document that no file holds yet as unsaved.
    public func mark_unsaved() { dirty = true }
 
-   /// Writes the manifest.
+   /// Keeps an imported image until the next save.
+   func add_image(_ relative: String, _ image: PixelImage) { pending_images[relative] = image }
+
+   /// Writes the imported images and sounds the manifest names, then the manifest.
    public func save() throws
    {
-      try JsonText.save(path, .object(data))
+      let used = DocumentImages.paths(self)
+
+      for (relative, image) in pending_images where used.contains(relative)
+      {
+         let path = Files.join(Files.folder(of: self.path), relative)
+         try PngFile.write(path, image)
+      }
+
+      pending_images = [:]
+      let sounds = Set(SoundFiles.paths(self))
+
+      for (relative, bytes) in pending_sounds where sounds.contains(relative)
+      {
+         try Files.write(Files.join(Files.folder(of: path), relative), bytes)
+      }
+
+      pending_sounds = [:]
+      try writer.map { try $0(self) } ?? JsonText.save(path, .object(data), layout)
       dirty = false
       notify()
    }
@@ -95,6 +168,7 @@ public final class Document
    public func edit(_ label: String, _ changes: () throws -> Void) throws
    {
       let before = data.copy()
+      let sounds = pending_sounds
       depth += 1
 
       do
@@ -105,6 +179,7 @@ public final class Document
       catch
       {
          data = before
+         pending_sounds = sounds
          throw error
       }
 
@@ -113,7 +188,7 @@ public final class Document
          return
       }
 
-      let step = EditStep(label: label, data: before, group: EditGroup.current)
+      let step = EditStep(label: label, data: before, sounds: sounds, group: EditGroup.current)
       undo_steps.append(step)
 
       // Inside a group the history settles when the group ends, so a group rolled back leaves it as it was.
@@ -147,6 +222,7 @@ public final class Document
    {
       let step = forward ? redo_steps.removeLast() : undo_steps.removeLast()
       swap(&data, &step.data)
+      swap(&pending_sounds, &step.sounds)
 
       if forward
       {
@@ -168,6 +244,7 @@ public final class Document
 
       undo_steps.removeLast()
       data = step.data
+      pending_sounds = step.sounds
       return true
    }
 

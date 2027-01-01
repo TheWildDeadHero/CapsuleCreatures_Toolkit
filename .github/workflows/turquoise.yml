@@ -28,7 +28,7 @@ jobs:
    core:
       runs-on: ubuntu-24.04
       container: swift:6.2-noble
-      timeout-minutes: 30
+      timeout-minutes: 60
       steps:
          - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
            with:
@@ -40,17 +40,44 @@ jobs:
          - name: Tools
            run: apt-get update && apt-get install -y --no-install-recommends python3 zlib1g-dev
          - name: Unit tests
-           run: swift test --package-path toolkit/turquoise
+           run: TURQUOISE_TEST_ENGINE="$PWD/engine" swift test --package-path toolkit/turquoise
          - name: Command line
            run: swift build --package-path toolkit/turquoise -c release --product turquoise
          - name: Comparison with the Python editor
            run: |
               python3 toolkit/jade/tests/parity/compare_with_onyx.py --engine engine --toolkit toolkit \
                  --jade "$PWD/toolkit/turquoise/.build/release/turquoise" --rounds 4
+         - name: Comparison with the engine's compilers
+           run: |
+              swift build --package-path toolkit/turquoise -c release --product TurquoiseProbe -Xswiftc -enable-testing
+              python3 toolkit/turquoise/Tests/parity/compare_compilers.py --engine engine \
+                 --probe toolkit/turquoise/.build/release/TurquoiseProbe --rounds 1000
+         - name: Comparison with the Python editor's pages
+           run: |
+              compare()
+              {
+                 name="$1"
+                 shift
+                 python3 "toolkit/turquoise/Tests/parity/compare_$name.py" --engine engine \
+                    --probe toolkit/turquoise/.build/release/TurquoiseProbe "$@"
+              }
+
+              for page in scripts_page tilesets world_edits project
+              do
+                 compare "$page" --rounds 300
+              done
+
+              for page in assets audio audio_manifest listening
+              do
+                 compare "$page"
+              done
+
+              compare battle --compiles 200 --edits 300
+              compare bestiary --games 100
 
    macos:
       runs-on: macos-15
-      timeout-minutes: 30
+      timeout-minutes: 60
       steps:
          - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
            with:
@@ -60,16 +87,28 @@ jobs:
               repository: ${{ env.ENGINE_REPO }}
               path: engine
          - name: Unit tests
-           run: swift test --package-path toolkit/turquoise
+           run: TURQUOISE_TEST_ENGINE="$PWD/engine" swift test --package-path toolkit/turquoise
          - name: Application
            run: toolkit/turquoise/packaging/make_app.sh "$PWD/app"
-         # The application writes a picture of its window and quits; it fails when the world does not open.
-         - name: Start it on a sample world
-           timeout-minutes: 3
+         # The application shows a page, writes a picture of its window and quits. It fails when the game does not open.
+         - name: Start every page on the sample games
+           timeout-minutes: 10
            run: |
               mkdir -p report
-              "app/CapsuleCreatures Studio.app/Contents/MacOS/ProjectTurquoise" --snapshot "$PWD/report/window.png" \
-                 "$PWD/engine/apps/sandbox_map/reference/project.json"
+
+              show()
+              {
+                 "app/CapsuleCreatures Studio.app/Contents/MacOS/ProjectTurquoise" --snapshot "$PWD/report/$1.png" \
+                    --page "$1" "$PWD/engine/apps/$2/reference/project.json"
+              }
+
+              for page in world assets scripts battle bestiary project plugins
+              do
+                 show "$page" sandbox_map
+              done
+
+              show audio sandbox_audio
+
          # Zipped here: an artifact alone would lose the permission to run the program.
          - name: Pack it
            run: ditto -c -k --keepParent "app/CapsuleCreatures Studio.app" ProjectTurquoise-macos-universal.zip

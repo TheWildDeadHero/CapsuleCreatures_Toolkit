@@ -27,7 +27,10 @@ public enum JsonText
    public static func parse(_ text: String) throws -> Json { try JsonReader.parse(text) }
 
    /// Reads a manifest file, which must hold an object.
-   public static func load(_ path: String) throws -> JsonObject
+   public static func load(_ path: String) throws -> JsonObject { try load_with_text(path).data }
+
+   /// Reads a manifest file and gives its text too.
+   static func load_with_text(_ path: String) throws -> (data: JsonObject, text: String)
    {
       let content = try Files.read(path)
 
@@ -42,13 +45,15 @@ public enum JsonText
          throw JsonError("\(path): expected an object")
       }
 
-      return found
+      return (found, text)
    }
 
-   /// Writes a manifest file. Lines end with LF on every system, as the repositories store them.
-   public static func save(_ path: String, _ value: Json) throws
+   /// Writes a manifest file, in the compact layout when no other is given. Lines end with LF on every system, as the
+   /// repositories store them.
+   public static func save(_ path: String, _ value: Json, _ layout: PlainJson.Layout? = nil) throws
    {
-      try Files.write(path, Array((format(value) + "\n").utf8))
+      let text = layout.map { PlainJson.format(value, $0) } ?? format(value)
+      try Files.write(path, Array((text + "\n").utf8))
    }
 
    // -- layout -------------------------------------------------------------------------------------------------------
