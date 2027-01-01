@@ -1,0 +1,12 @@
+// Made by CMake from the Python editor's "blank" template. Do not edit.
+#include "battles/blank_battle_files.h"
+
+namespace jasper::blank_battle_files
+{
+
+const char* const kBattle = R"~~~(@JASPER_BLANK_BATTLE@)~~~";
+const char* const kStructure = R"~~~(@JASPER_BLANK_STRUCTURE@)~~~";
+const char* const kRuleset = R"~~~(@JASPER_BLANK_RULESET@)~~~";
+const char* const kTemplate = R"~~~(@JASPER_BLANK_TEMPLATE@)~~~";
+
+} // namespace jasper::blank_battle_files
