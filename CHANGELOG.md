@@ -5,19 +5,13 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
 
 ## Unreleased
 
-- **ProjectTurquoise** (`turquoise/`): the Studio as a native macOS
-  application for Intel and Apple processors, written in Swift. It has every
-  page of the Python editor (World, Assets, Scripts, Battle, Bestiary,
-  Audio, Project and Plugins) and saves the same files byte for byte. A
-  plugin's own windows still open in the Python editor. What differs, how to
-  build it and how it is compared with the Python editor is in
-  `turquoise/README.md`.
-- **Target packages** ([format](peridot/README.md)): the structure in which a
-  build target becomes a folder with a `target.json`: its toolchain, limits,
-  outputs and, for everything but a PC, its emulators, which a package may
-  carry. `python3 peridot/peridot.py` lists, checks and shows packages. The
-  editors don't use it yet: their built-in targets stay until each has moved
-  into a package.
+- **Target packages** ([format](peridot/README.md)): a build target can be a
+  folder with a `target.json`: its toolchain, limits, outputs and, for
+  everything but a PC, its emulators, which a package may carry.
+  `peridot/targets` holds today's targets in this form (GBA, Dreamcast, Linux,
+  macOS, Windows, and Haiku for ProjectJasper). `python3 peridot/peridot.py`
+  lists, checks and shows packages. The editors don't use them yet: they still
+  build from their own built-in targets.
 - **Native panels** (plugin API 4): a plugin can describe a panel as data
   (`ctx.add_native_panel()`, `capsule_studio.plugins.native`) instead of
   building it with PySide6. Each editor can then draw it with its own
@@ -94,6 +88,13 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
   core and has the same pages (World, Assets, Scripts, Battle, Project and
   Audio), so it saves the same files; `agate/README.md` lists what
   differs. In the source only.
+- **ProjectTurquoise** (`turquoise/`): the Studio as a native macOS
+  application for Intel and Apple processors, written in Swift. It has every
+  page of the Python editor (World, Assets, Scripts, Battle, Bestiary,
+  Audio, Project and Plugins) and saves the same files byte for byte. A
+  plugin's own windows still open in the Python editor. What differs, how to
+  build it and how it is compared with the Python editor is in
+  `turquoise/README.md`.
 - **ProjectJade has every page of the Studio** (`jade/`): World (Regions
   included), Assets, Scripts, Battle, Project and Audio, with new games,
   builds, samples, upgrades and plugins, as a native Windows program.

@@ -10,11 +10,11 @@
    "hosts": ["linux", "macos", "windows"],
    "presets": {"debug": "my-handheld-debug", "release": "my-handheld-release"},
    "toolchain": {
-      "folders": {
+      "locations": {
          "sdk": {"env": "MY_HANDHELD_SDK", "default": {"any": ["/opt/my-handheld"], "windows": ["C:/my-handheld"]}}
       },
       "requires": [
-         {"name": "CMake", "programs": ["cmake"]},
+         {"name": "CMake", "programs": ["cmake"], "min_version": "3.24"},
          {"name": "the My Handheld SDK", "files": ["{sdk}/bin/my-handheld-g++"], "hint": "set MY_HANDHELD_SDK"}
       ]
    },
