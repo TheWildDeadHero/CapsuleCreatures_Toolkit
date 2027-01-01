@@ -30,6 +30,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
    private let recent_menu = NSMenu(title: "Open Recent")
    private var window: NSWindow!
 
+   /// A file the program was started with, kept until there is a window to show it.
+   private var waiting_file: String?
+
    /// The menus of the page in front and of the build, and where they start in the menu bar.
    private var page_menus: [NSMenuItem] = []
    private var page_menu_start = 0
@@ -48,7 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       let snapshot = AppDelegate.take_option(AppDelegate.SNAPSHOT_OPTION, of: &arguments)
       let page = AppDelegate.take_option(AppDelegate.PAGE_OPTION, of: &arguments)
 
-      if let path = arguments.first(where: { !$0.hasPrefix("-") && $0.hasSuffix(".json") })
+      if let path = arguments.first(where: { !$0.hasPrefix("-") && $0.hasSuffix(".json") }) ?? waiting_file
       {
          model.studio.open_game(path)
       }
@@ -84,8 +87,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
    func application(_ sender: NSApplication, openFiles names: [String])
    {
-      // The Studio shows one game at a time.
-      if let name = names.first
+      // The Studio shows one game at a time. AppKit hands over the files of a start before the start is finished.
+      if window == nil
+      {
+         waiting_file = names.first
+      }
+      else if let name = names.first
       {
          end_typing()
          model.studio.open_game(name)
