@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
-use studio_core::studio::{CellForm, Element, Input, KEY_MARK, MenuItem, Page, Row, Side};
+use studio_core::studio::{CellForm, Element, Input, KEY_MARK, MenuItem, Page, Role, Row, Side};
 
 use crate::cells::{CellAct, CellBox};
 use crate::studio::StudioRef;
@@ -19,6 +19,12 @@ const DROP_EDGE: f64 = 0.3;
 /// The action of a row's menu, with its group.
 const MENU_ACTION: &str = "choose";
 const MENU_GROUP: &str = "row";
+
+/// Entries of the pages' own menus that take a row away.
+const REMOVALS: [&str; 2] = ["delete", "remove"];
+
+/// Place of a menu opened with the keys, from the start of its row, pixels.
+const MENU_OFFSET: i32 = 24;
 
 /// Before the place of an entry with a check mark in the name of its own action.
 const CHECKED_ACTION: &str = "check-";
@@ -154,6 +160,8 @@ pub struct RowList {
    drops_between: Cell<bool>,
    /// True while the rows are being filled: the selection's signals are not the user's.
    is_filling: Cell<bool>,
+   /// What the desktop's own view can do with the entries besides the page's own menu.
+   actions: RefCell<Vec<MenuItem>>,
 }
 
 /// The row a list item holds.
@@ -204,6 +212,7 @@ impl RowList {
          revealed: Cell::new(0),
          drops_between: Cell::new(element.drops_between),
          is_filling: Cell::new(false),
+         actions: RefCell::default(),
       });
       let weak = Rc::downgrade(&list);
       let changed = move || {
@@ -465,12 +474,8 @@ impl RowList {
             return;
          };
          let row = key(&widget);
-         let entries = list.studio.read(|window| {
-            window
-               .page()
-               .map(|page| Page::row_menu(page, &list.id, row.as_deref()))
-               .unwrap_or_default()
-         });
+         list.choose_for_menu(row.as_deref());
+         let entries = list.menu_of(row.as_deref());
 
          if !entries.is_empty() {
             gesture.set_state(gtk::EventSequenceState::Claimed);
@@ -478,6 +483,109 @@ impl RowList {
          }
       });
       widget.add_controller(click);
+   }
+
+   /// The entries of a row's menu: the page's own, then the list's actions that are not among them.
+   fn menu_of(&self, row: Option<&str>) -> Vec<MenuItem> {
+      let mut entries = self.studio.read(|window| {
+         window
+            .page()
+            .map(|page| Page::row_menu(page, &self.id, row))
+            .unwrap_or_default()
+      });
+      let plain = |label: &str| label.trim_end_matches("...").to_string();
+      let known: Vec<String> = entries.iter().map(|entry| plain(&entry.label)).collect();
+      let actions = self.actions.borrow();
+
+      // Beside the rows nothing is chosen that could be changed.
+      let mut own: Vec<MenuItem> = actions
+         .iter()
+         .filter(|action| !known.contains(&plain(&action.label)))
+         .filter(|action| row.is_some() || action.role == Role::Add)
+         .cloned()
+         .collect();
+
+      if !entries.is_empty() && !own.is_empty() {
+         entries.push(MenuItem::line());
+      }
+
+      entries.append(&mut own);
+      entries
+   }
+
+   /// The list's actions are for what is chosen: a click for the menu chooses its row first.
+   fn choose_for_menu(&self, row: Option<&str>) {
+      if self.actions.borrow().is_empty() {
+         return;
+      }
+
+      let at = row.and_then(|row| self.shown.borrow().iter().position(|shown| shown.key == row));
+      let selection = self.selection_model();
+
+      let Some(at) = at.map(|at| at as u32) else {
+         return;
+      };
+
+      if !selection.is_selected(at) {
+         selection.select_item(at, true);
+      }
+
+      // The list's keys work once the menu is closed.
+      if let Some(view) = self.view.borrow().as_ref() {
+         view.focus(at);
+      }
+   }
+
+   /// The keys go back to the chosen row after its menu, unless they are somewhere else already.
+   fn regain_keys(self: &Rc<Self>) {
+      let has_focus = self.widget.root().is_some_and(|root| root.focus().is_some());
+      let chosen = self.value();
+      let row = chosen.split(KEY_MARK).next().filter(|row| !row.is_empty());
+
+      if let Some(row) = row.filter(|_| !has_focus && !self.actions.borrow().is_empty()) {
+         self.focus_row(row);
+      }
+   }
+
+   /// Opens the menu of the chosen row, for the keys.
+   pub fn open_menu_of_chosen(self: &Rc<Self>) -> glib::Propagation {
+      let focus = self.widget.root().and_then(|root| root.focus());
+      let chosen = self.value();
+      let row = chosen.split(KEY_MARK).next().filter(|row| !row.is_empty());
+      let entries = self.menu_of(row);
+
+      let Some(focus) = focus.filter(|_| !entries.is_empty()) else {
+         return glib::Propagation::Proceed;
+      };
+      let at = (f64::from(MENU_OFFSET), f64::from(focus.height()));
+      self.open_menu(&focus, row.map(str::to_string), &entries, at);
+      glib::Propagation::Stop
+   }
+
+   /// Takes what can be done with the entries.
+   pub fn set_actions(&self, actions: &[MenuItem]) {
+      if *self.actions.borrow() != actions {
+         self.actions.replace(actions.to_vec());
+      }
+   }
+
+   /// Does something with the chosen entries.
+   pub fn press(self: &Rc<Self>, action: &MenuItem) {
+      if action.role == Role::Remove {
+         self.expect_removal();
+      }
+
+      self.studio.input(&action.id, Input::Press);
+   }
+
+   /// A row will be gone if the user's wish comes true: then the window offers to undo it.
+   fn expect_removal(self: &Rc<Self>) {
+      let (list, before) = (Rc::downgrade(self), self.shown.borrow().len());
+      self.studio.expect_removal(move || {
+         list
+            .upgrade()
+            .is_some_and(|list| list.shown.borrow().len() < before)
+      });
    }
 
    fn open_menu(
@@ -490,6 +598,17 @@ impl RowList {
       let action = gio::SimpleAction::new(MENU_ACTION, Some(glib::VariantTy::STRING));
       let list = self.clone();
       let run = move |chosen: &str| {
+         let own = list.actions.borrow().iter().find(|own| own.id == chosen).cloned();
+
+         if let Some(action) = own {
+            list.press(&action);
+            return;
+         }
+
+         if REMOVALS.contains(&chosen) {
+            list.expect_removal();
+         }
+
          list.studio.change(|window| {
             if let Some(page) = window.page_mut() {
                page.menu_chosen(&list.id, row.as_deref(), chosen);
@@ -516,10 +635,14 @@ impl RowList {
       popover.set_halign(gtk::Align::Start);
       let (x, y) = place.map_or(at, |point| (f64::from(point.x()), f64::from(point.y())));
       popover.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
-      popover.connect_closed(|popover| {
+      let list = Rc::downgrade(self);
+      popover.connect_closed(move |popover| {
          // The chosen action runs after the popover closed.
-         let popover = popover.clone();
-         glib::idle_add_local_once(move || popover.unparent());
+         let (popover, list) = (popover.clone(), list.clone());
+         glib::idle_add_local_once(move || {
+            popover.unparent();
+            list.upgrade().into_iter().for_each(|list| list.regain_keys());
+         });
       });
       popover.popup();
    }
@@ -663,7 +786,14 @@ impl RowList {
       let wanted = line.or(first.filter(|_| is_new || is_asked));
 
       if let (Some(at), Some(view)) = (wanted, self.view.borrow().as_ref()) {
-         view.scroll_to(at);
+         // The keys go on from an entry that was just added.
+         let has_keys = !self.actions.borrow().is_empty() && self.widget.focus_child().is_some();
+
+         if has_keys && is_new && line.is_none() {
+            view.focus(at);
+         } else {
+            view.scroll_to(at);
+         }
       }
 
       self.chosen.replace(element.value.clone());

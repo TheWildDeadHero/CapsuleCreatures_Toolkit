@@ -100,12 +100,16 @@ jobs:
            run: |
               cmake -S toolkit/lapis/app -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
               ninja -C build
-         - name: Start it on a sample world
+         - name: Start it on a sample world, the first time and in both views
            env:
               CAPSULE_ENGINE: engine
               XDG_CURRENT_DESKTOP: KDE
               QT_STYLE_OVERRIDE: breeze
-           run: toolkit/lapis/tests/photograph.sh report build/bin/projectlapis engine/apps/sandbox_map/reference/project.json
+           run: |
+              for view in "" native python; do
+                 VIEW=$view toolkit/lapis/tests/photograph.sh "report/${view:-first-start}" build/bin/projectlapis \
+                    engine/apps/sandbox_map/reference/project.json
+              done
          - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
            if: always()
            with:
@@ -139,12 +143,14 @@ jobs:
            run: cargo clippy --manifest-path toolkit/carnelian/Cargo.toml --all-targets -- -D warnings
          - name: Application
            run: cargo build --release --manifest-path toolkit/carnelian/Cargo.toml
-         - name: Start it on a sample world
+         - name: Start it on a sample world, the first time and in both views
            env:
               CAPSULE_ENGINE: engine
            run: |
-              toolkit/lapis/tests/photograph.sh report toolkit/carnelian/target/release/projectcarnelian \
-                 engine/apps/sandbox_map/reference/project.json
+              for view in "" native python; do
+                 VIEW=$view toolkit/lapis/tests/photograph.sh "report/${view:-first-start}" \
+                    toolkit/carnelian/target/release/projectcarnelian engine/apps/sandbox_map/reference/project.json
+              done
          - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
            if: always()
            with:

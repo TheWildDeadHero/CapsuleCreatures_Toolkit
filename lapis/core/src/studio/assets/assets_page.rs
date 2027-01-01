@@ -10,6 +10,7 @@ use crate::error::Outcome;
 use crate::studio::canvas::Canvas;
 use crate::studio::data_view::{DataDeed, DataView};
 use crate::studio::form::{Element, Input, Kind, MenuItem};
+use crate::studio::native::Part;
 use crate::studio::notebook::Notebook;
 use crate::studio::page::{Answer, Ask, AskKind, Completion, Page, SoundChange};
 use crate::studio::{Game, GameRef};
@@ -402,6 +403,29 @@ impl Page for AssetsPage {
          (Some(data), _) => data.form(),
          (None, Some(_)) => self.tabs.form(),
          (None, None) => self.empty_page(&self.game),
+      }
+   }
+
+   fn parts(&self) -> Vec<Part> {
+      if self.data.is_none() && self.manifest.is_some() {
+         self.tabs.parts()
+      } else {
+         Vec::new()
+      }
+   }
+
+   fn front_part(&self) -> Option<String> {
+      self
+         .tabs
+         .front_part()
+         .filter(|_| self.data.is_none() && self.manifest.is_some())
+   }
+
+   fn front_form(&self) -> Element {
+      if self.data.is_none() && self.manifest.is_some() {
+         self.tabs.front_form()
+      } else {
+         self.form()
       }
    }
 

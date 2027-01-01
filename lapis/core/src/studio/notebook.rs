@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use super::canvas::Canvas;
 use super::form::{Element, Input, Kind, MenuItem};
+use super::native::Part;
 use super::page::{Answer, Ask, Completion, Page, SoundChange};
 use crate::error::Outcome;
 
@@ -118,6 +119,26 @@ impl Page for Notebook {
       )
       .with_value(value)
       .growing()
+   }
+
+   fn parts(&self) -> Vec<Part> {
+      let part = |tab: &dyn Page| Part {
+         id: tab.id().to_string(),
+         title: tab.title().to_string(),
+         ..Part::default()
+      };
+      self.tabs.iter().map(|tab| part(tab.as_ref())).collect()
+   }
+
+   fn front_part(&self) -> Option<String> {
+      self.current().map(str::to_string)
+   }
+
+   fn front_form(&self) -> Element {
+      match self.front() {
+         Some(tab) => tab.form().prefixed(&Self::prefix(tab)),
+         None => self.form(),
+      }
    }
 
    fn show_part(&mut self, id: &str) -> bool {

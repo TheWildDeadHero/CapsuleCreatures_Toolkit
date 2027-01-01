@@ -10,6 +10,13 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
   command of the Python editor on the same files. They share one core in
   Rust; `studio-native` is its command line. In the source only: there are no
   downloads yet.
+- **Native views in ProjectLapis and ProjectCarnelian**: both applications now
+  look and work like the other applications of their desktop: a sidebar with
+  every page and a search, tools above the page, panels (KDE) or panes
+  (GNOME) at its sides, and a list's actions in its context menu and on keys.
+  The Python editor's layout stays as the other view. The first start asks
+  which one to use, with the desktop's own chosen, and the settings change it
+  at any time.
 - The Field frame's Steps page names the hook run as a script releases the
   field, and the hooks that translate a game's own metatile and movement type
   numbers for a script's map edits. Needs an engine with D-36 §3.2 F4c.

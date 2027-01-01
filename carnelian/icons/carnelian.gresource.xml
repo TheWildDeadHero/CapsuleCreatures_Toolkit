@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- What GNOME's own icons have no picture for. -->
+<gresources>
+   <gresource prefix="/org/capsulecreatures/carnelian/icons/scalable/actions">
+      <file>studio-area-symbolic.svg</file>
+      <file>studio-empty-symbolic.svg</file>
+      <file>studio-eraser-symbolic.svg</file>
+      <file>studio-fill-symbolic.svg</file>
+      <file>studio-layers-symbolic.svg</file>
+      <file>studio-rectangle-symbolic.svg</file>
+   </gresource>
+</gresources>

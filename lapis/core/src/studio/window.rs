@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use super::build::{self, BuildRef, build_menu, build_tools};
 use super::form::{Element, KEY_MARK, MenuItem};
 use super::game::GameRef;
+use super::native::View;
 use super::page::{Answer, Ask, AskKind, Page, SoundChange};
 use super::recorder::{RECORD, Recorder};
 use super::settings::Settings;
@@ -17,6 +18,7 @@ use crate::documents::Stamp;
 
 mod building;
 mod files;
+mod native;
 mod opening;
 mod recording;
 
@@ -105,6 +107,10 @@ pub struct StudioWindow {
    closed: bool,
    /// Grows when other pages are shown or the open file changes.
    opened: u64,
+   /// The view it is shown in, once the application told.
+   view: Option<View>,
+   /// Where the user was.
+   trail: native::Trail,
 }
 
 impl StudioWindow {
@@ -216,6 +222,7 @@ impl StudioWindow {
       self.close_finished();
       let wanted = self.game.as_ref().and_then(|game| game.take_wanted_page());
       let Some((id, tab)) = wanted else {
+         self.note_place();
          return;
       };
 
@@ -226,6 +233,8 @@ impl StudioWindow {
          }
          None => self.status = format!("No {id} page here"),
       }
+
+      self.note_place();
    }
 
    /// Grows when another file was opened: every control is made anew.
@@ -615,16 +624,9 @@ impl StudioWindow {
          };
          MenuItem::command(format!("{GO}{at}"), page.title(), &keys, true)
       };
-      MenuItem::submenu(
-         "Go",
-         self
-            .pages
-            .iter()
-            .map(Box::as_ref)
-            .enumerate()
-            .map(entry)
-            .collect(),
-      )
+      let mut entries = self.trail_entries();
+      entries.extend(self.pages.iter().map(Box::as_ref).enumerate().map(entry));
+      MenuItem::submenu("Go", entries)
    }
 
    /// The files opened last, but for the open one.
@@ -655,6 +657,10 @@ impl StudioWindow {
             self.request_open(file);
          }
 
+         return;
+      }
+
+      if self.follow_trail(id) {
          return;
       }
 
