@@ -144,6 +144,19 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
   `combine preview ... --context flag.NAME=V`. Needs the engine of the same
   release.
 
+- **Every effect item excludable**: with the engine's cut points for every
+  effect op, read and hook, the Build usage panel's effect items table lists
+  them all (some 200): a filter by name, kind and state (used, not used,
+  excluded, can be excluded) with a count of the rows shown, sorting by any
+  column (the choice follows each row's item), and a Core column marking the
+  ops nearly every effect program needs. Command line: `exclude PROJECT
+  --find TEXT --kind op|read|hook --state used|unused|excluded|suggested`
+  lists the matching items after a count per kind.
+- **Sample copies keep the whole effect VM**: a sample whose exclusion
+  manifest leaves out effect items (the Starter Battle now leaves out the
+  ones its logic does not use) is copied without those lists, so the new
+  game's logic may use any item; the build's suggestion offers the unused
+  ones again.
 - **Bestiary research**: a **Research** tab edits the bestiary's research
   function: tasks (an event the engine counts, a save counter of the
   entry, steps giving points, an optional move and entries) and the

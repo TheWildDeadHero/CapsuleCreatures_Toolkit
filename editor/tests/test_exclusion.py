@@ -124,6 +124,36 @@ class ExclusionTests(unittest.TestCase):
       self.assertIn("op TransformsWith: excluded", text)
       self.assertIn("read map_kind: used 2 time(s)", text)
       self.assertIn("read encounter_method: can be excluded", text)
+      self.check_filter(usage, kept)
+
+   def check_filter(self, usage: exclusion.BuildUsage, manifest: dict) -> None:
+      """!Engine D-53: every effect VM item is a row (core ops marked); the filter by name, kind and state; the summary
+      lists what it keeps, with the counts per kind.
+      @param usage     the sample build
+      @param manifest  a manifest excluding TransformsWith, KeepItem and caught
+      @return None
+      """
+      rows = exclusion.effect_rows(usage, manifest)
+      if not exclusion.core_effect_ops():
+         self.skipTest("the engine's effect items are not all excludable (before D-53)")
+      self.assertEqual(len(rows), sum(len(items) for _category, items in exclusion.effect_lists().values()))
+      self.assertTrue({r.name: r for r in rows}["End"].core)
+      self.assertFalse({r.name: r for r in rows}["RecruitRate"].core)
+      found = exclusion.filter_effect_rows(rows, "RECRUIT")
+      self.assertEqual({r.name for r in found}, {n for n in (r.name for r in rows) if "recruit" in n.lower()})
+      self.assertEqual({r.name for r in exclusion.filter_effect_rows(rows, state="excluded")},
+                       {"TransformsWith", "KeepItem", "caught"})
+      self.assertEqual({r.name for r in exclusion.filter_effect_rows(rows, kind="read", state="used")},
+                       {"map_kind", "hp"})
+      unused = exclusion.filter_effect_rows(rows, state="unused")
+      self.assertTrue(unused and all(not r.uses and not r.excluded for r in unused))
+      with self.assertRaises(exclusion.ExclusionError):
+         exclusion.filter_effect_rows(rows, kind="nope")
+      text = exclusion.summary(usage, manifest, "", "hook", "")
+      self.assertIn("hooks: 1 used, 0 excluded", text)
+      self.assertIn("hook recruited: used 1 time(s)", text)
+      self.assertNotIn("op RecruitRate", text)
+      self.assertIn(" shown)", text)
 
    def test_save(self) -> None:
       """!The manifest of choices keeps the build's reasons; Save creates reference/exclude.json and names it, then
@@ -160,6 +190,12 @@ class ExclusionTests(unittest.TestCase):
       if exclusion.effect_lists():   # D-52: --write takes the build's effect items too
          self.assertIn("op TransformsWith: excluded", out)
          self.assertIn("op RecruitRate: used 1 time(s)", out)
+         # engine D-53: the effect items the filter keeps
+         status, out = self.run_cli("exclude", self.project_file, "--build", self.build, "--kind", "read",
+                                    "--state", "used", "--find", "map")
+         self.assertEqual(status, 0)
+         self.assertIn("read map_kind: used 2 time(s)", out)
+         self.assertNotIn("read hp:", out)
       saved = json.loads(self.project_file.read_text(encoding="utf-8"))
       self.assertEqual(saved[exclusion.EXCLUDE_KEY], exclusion.DEFAULT_MANIFEST)
       status, out = self.run_cli("exclude", self.project_file, "--build", self.build / "nothing")
