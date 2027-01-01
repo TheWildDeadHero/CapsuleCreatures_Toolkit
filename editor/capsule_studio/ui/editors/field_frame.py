@@ -15,9 +15,10 @@ and the game's own exit). A hook is named bare; the profile writes `hook:` or `h
 warp's fade by its maps' kinds are the world's (the World page's Field panel). D-36 §3.2 F3: a Steps page: the step
 events in order (Add, Remove, Up, Down; an on_step or check item, or an event of the game's, with its hook), the
 behaviour kinds a step is not one on, and the field scripts' start and end hooks and the spotters' sight stop.
-D-36 §3.2 F4b: the Warp page names the hook told each warp a script or a warp slot starts. D-36 §3.2 F4a: the Frame
-page edits the frame or one of the profile's parts (Edit: chooser; New part, Remove part;
-Run part adds a "part:NAME" item), and names the intent hook (the walker's input); the Steps page names the scripts'
+D-36 §3.2 F4c: the Steps page names the release hook and the script's map edits' hooks (a metatile, a movement
+type). D-36 §3.2 F4b: the Warp page names the hook told each warp a script or a warp slot starts. D-36 §3.2 F4a: the
+Frame page edits the frame or one of the profile's parts (Edit: chooser; New part, Remove part; Run part adds a
+"part:NAME" item), and names the intent hook (the walker's input); the Steps page names the scripts'
 stop condition.
 """
 from __future__ import annotations
@@ -250,12 +251,24 @@ class FieldFramePanel(EditorPanel):
                      (field_profile.SCRIPT_END, "Once a script ended (hook)")]
       if field_profile.has_parts():   # D-36 §3.2 F4a
          script_rows.append((field_profile.SCRIPT_STOP, "Stops a running script (condition)"))
+      if field_profile.has_cell_hooks():   # D-36 §3.2 F4c
+         script_rows.append((field_profile.SCRIPT_RELEASE, "As a script releases the field (hook)"))
       for key, label in script_rows:
          line = QtWidgets.QLineEdit()
          line.setPlaceholderText("none")
          line.editingFinished.connect(lambda k=key, w=line: self.set_script_hook(k, w.text()))
          self.script_hooks[key] = line
          form.addRow(label, line)
+      ## D-36 §3.2 F4c: the script's map edits' hooks (a game's ids translated): key -> line.
+      self.cell_hooks: dict[str, QtWidgets.QLineEdit] = {}
+      if field_profile.has_cell_hooks():
+         for key, label in ((field_profile.CELL_METATILE, "A script's metatile (hook)"),
+                            (field_profile.CELL_MOVEMENT, "A script's movement type (hook)")):
+            line = QtWidgets.QLineEdit()
+            line.setPlaceholderText("none: the engine's own ids")
+            line.editingFinished.connect(lambda k=key, w=line: self.set_cell_hook(k, w.text()))
+            self.cell_hooks[key] = line
+            form.addRow(label, line)
       ## A spotter's script ending stops its group's sight.
       self.spotters_stop = QtWidgets.QCheckBox("A spotter's script ended: its group stops spotting until it spawns "
                                                "again")
@@ -275,7 +288,7 @@ class FieldFramePanel(EditorPanel):
       lay.addWidget(note)
       ## The Steps page's editing widgets (enabled with a profile of the game's and an engine with F3).
       self.step_editors = [self.step_list, self.step_choice, self.step_hook, *self.no_step_boxes.values(),
-                           *self.script_hooks.values(), self.spotters_stop]
+                           *self.script_hooks.values(), *self.cell_hooks.values(), self.spotters_stop]
       return page
 
    def _fill_steps(self, data: dict[str, Any] | None) -> None:
@@ -302,6 +315,9 @@ class FieldFramePanel(EditorPanel):
          sc = field_profile.scripts(data) if data is not None else {}
          for key, line in self.script_hooks.items():
             line.setText(sc.get(key) or "")
+         cells = field_profile.cell_hooks(data) if data is not None else {}
+         for key, line in self.cell_hooks.items():
+            line.setText(cells.get(key) or "")
          set_check(self.spotters_stop, bool(sc.get(field_profile.SPOTTERS_STOP)))
       finally:
          self._filling = False
@@ -360,7 +376,7 @@ class FieldFramePanel(EditorPanel):
 
    def set_script_hook(self, key: str, text: str) -> bool:
       """!Sets a field scripts' hook from the name typed.
-      @param key   field_profile.SCRIPT_START, SCRIPT_END or SCRIPT_STOP
+      @param key   field_profile.SCRIPT_START, SCRIPT_END, SCRIPT_STOP or SCRIPT_RELEASE
       @param text  the name, or empty for none
       @return True when it went through
       """
@@ -368,6 +384,17 @@ class FieldFramePanel(EditorPanel):
       if self.profile_doc is not None and field_profile.scripts(self.profile_doc.data).get(key) == name:
          return False
       return self._section_edit(f"Script {key} hook", lambda data: field_profile.set_script_hook(data, key, name))
+
+   def set_cell_hook(self, key: str, text: str) -> bool:
+      """!Sets a map edit's hook from the name typed (D-36 §3.2 F4c).
+      @param key   field_profile.CELL_METATILE or CELL_MOVEMENT
+      @param text  the name, or empty for none
+      @return True when it went through
+      """
+      name = text.strip() or None
+      if self.profile_doc is not None and field_profile.cell_hooks(self.profile_doc.data).get(key) == name:
+         return False
+      return self._section_edit(f"Map edit {key} hook", lambda data: field_profile.set_cell_hook(data, key, name))
 
    def set_spotters_stop(self, on: bool) -> bool:
       """!Sets whether a spotter's script ending stops its group's sight.

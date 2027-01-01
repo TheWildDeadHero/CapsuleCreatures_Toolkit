@@ -253,7 +253,8 @@ class FieldFramePanelTests(QtTestCase):
       panel.spotters_stop.click()
       self.settle()
       self.assertEqual(fp.scripts(panel.profile_doc.data),
-                       {"start": "script_start", "end": None, "stop": None, "spotters_stop": True})
+                       {"start": "script_start", "end": None, "stop": None, "release": None,
+                        "spotters_stop": True})
       self.assertIn("accepts", panel.check_label.text())
 
       # the field's event cannot be removed (it is taken once): refused, nothing changes
@@ -392,6 +393,45 @@ class FieldFramePanelTests(QtTestCase):
       w.save()
       saved = json.loads((self.sample.project_file.parent / "field.json").read_text(encoding="utf-8"))
       self.assertEqual(saved["warp"], {"starting": "hook_warp:warp_starting"})
+      w.close()
+
+
+   @unittest.skipIf(sample.have_cell_hooks() is not None, f"{sample.have_cell_hooks()}")
+   def test_cell_hooks(self) -> None:
+      """!D-36 §3.2 F4c: the Steps page's release and map edits' hook lines; undo; save.
+      @return None
+      """
+      from capsule_studio.ui.project_shell import ProjectWindow
+      w = ProjectWindow(str(self.sample.project_file))
+      w.resize(*WINDOW_SIZE)
+      w.show()
+      self.settle()
+      panel = {p.panel_id: p for p in w.panels}["field_frame"]
+      w.tabs.setCurrentWidget(panel)
+      self.assertTrue(panel.create())
+      panel.pages.setCurrentIndex(3)   # Steps
+      self.settle()
+      panel.script_hooks[fp.SCRIPT_RELEASE].setText("close_box")
+      panel.script_hooks[fp.SCRIPT_RELEASE].editingFinished.emit()
+      panel.cell_hooks[fp.CELL_METATILE].setText("game_tile")
+      panel.cell_hooks[fp.CELL_METATILE].editingFinished.emit()
+      panel.cell_hooks[fp.CELL_MOVEMENT].setText("game_move")
+      panel.cell_hooks[fp.CELL_MOVEMENT].editingFinished.emit()
+      self.settle()
+      self.assertEqual(fp.scripts(panel.profile_doc.data)[fp.SCRIPT_RELEASE], "close_box")
+      self.assertEqual(fp.cell_hooks(panel.profile_doc.data), {"metatile": "game_tile", "movement": "game_move"})
+      self.assertIn("accepts", panel.check_label.text())
+      w.undo_action.trigger()
+      self.settle()
+      self.assertIsNone(fp.cell_hooks(panel.profile_doc.data)[fp.CELL_MOVEMENT])
+      self.assertEqual(panel.cell_hooks[fp.CELL_MOVEMENT].text(), "")
+      folder = os.environ.get(SHOTS_ENV)
+      if folder:
+         w.grab().save(str(Path(folder) / "field_frame_cell_hooks.png"))
+      w.save()
+      saved = json.loads((self.sample.project_file.parent / "field.json").read_text(encoding="utf-8"))
+      self.assertEqual(saved["field_cells"], {"metatile": "hook_metatile:game_tile"})
+      self.assertEqual(saved["scripts"]["release"], "hook:close_box")
       w.close()
 
 
