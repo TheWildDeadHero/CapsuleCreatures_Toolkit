@@ -1,16 +1,16 @@
-//! What the game's plugins add to the Bestiary: importers, findings of their own checks, and tabs, which are pages of
-//! the Python editor.
+//! What the game's plugins add to the Bestiary: importers, findings of their own checks, and tabs.
 
 use std::path::Path;
 use std::rc::Rc;
 
 use super::source::Source;
 use crate::bestiary::Bestiary;
+use crate::documents::DocumentRef;
 use crate::plugins;
 use crate::plugins::registry::{Importer, Registry};
 use crate::studio::form::{Element, Input, MenuItem};
 use crate::studio::page::{Answer, Ask, AskKind};
-use crate::studio::plugins::{Deed, PythonView};
+use crate::studio::plugins::{NativeView, Said};
 use crate::worlds::Diagnostic;
 
 /// In front of an importer's name, in the name of its button and of its question.
@@ -19,8 +19,8 @@ const IMPORT: &str = "import.";
 /// The button with the importers.
 const IMPORT_MENU: &str = "import";
 
-/// The panel of the Python editor the plugins' tabs are in.
-const PYTHON_PANEL: &str = "bestiary";
+/// In front of the names of a tab's elements, which may be called as the page's own.
+const ADDED: &str = "added.";
 
 /// Between the kinds of a file dialog's filter.
 const FILTER_MARK: &str = ";;";
@@ -37,7 +37,7 @@ fn patterns_of(filter: &str) -> Vec<&str> {
 /// What the plugins add to the Bestiary.
 pub struct Added {
    plugins: Option<Rc<Registry>>,
-   tabs: Vec<PythonView>,
+   tabs: Vec<NativeView>,
    findings: Vec<Diagnostic>,
    /// What the bestiary was made of when the findings were looked for.
    key: String,
@@ -49,9 +49,7 @@ impl Added {
       let plugins = plugins::active();
       let tabs = plugins.iter().flat_map(|plugins| plugins.bestiary_tabs.clone());
       Self {
-         tabs: tabs
-            .map(|panel| PythonView::inside(panel, PYTHON_PANEL))
-            .collect(),
+         tabs: tabs.map(NativeView::new).collect(),
          plugins,
          findings: Vec::new(),
          key: String::new(),
@@ -75,12 +73,12 @@ impl Added {
    }
 
    /// The tabs: their names, titles and contents.
-   pub fn tabs(&self) -> impl Iterator<Item = &PythonView> {
+   pub fn tabs(&self) -> impl Iterator<Item = &NativeView> {
       self.tabs.iter()
    }
 
    /// The tab of a name.
-   fn tab_mut(&mut self, id: &str) -> Option<&mut PythonView> {
+   fn tab_mut(&mut self, id: &str) -> Option<&mut NativeView> {
       self.tabs.iter_mut().find(|tab| tab.panel().id == id)
    }
 
@@ -141,55 +139,52 @@ impl Added {
       }
    }
 
-   fn take(source: &mut Source, title: &str, deed: Deed) {
-      source.desk.touch();
+   /// What a tab shows.
+   pub fn form(source: &Source, view: &NativeView) -> Element {
+      view.form(&source.desk.game).prefixed(ADDED)
+   }
 
-      match deed {
-         Deed::Nothing => {}
-         Deed::Say(line) => source.desk.say(line),
-         Deed::Warn(problem) => source.desk.warn(title, &problem),
-         Deed::Ask(ask) => source.desk.ask(ask),
-      }
+   /// The document a tab changed last, while it has steps to undo or redo.
+   pub fn document(&self, tab: &str) -> Option<DocumentRef> {
+      let view = self.tabs.iter().find(|view| view.panel().id == tab)?;
+      let document = view.document()?;
+      document
+         .undo_label()
+         .or(document.redo_label())
+         .is_some()
+         .then_some(document)
    }
 
    /// Takes what the user did in a tab.
-   pub fn input(&mut self, source: &mut Source, tab: &str, id: &str) {
-      if let Some(view) = self.tab_mut(tab) {
-         let deed = view.input(&source.desk.game, id);
-         Self::take(source, &view.panel().title, deed);
+   pub fn input(&mut self, source: &mut Source, tab: &str, id: &str, input: &Input) {
+      let (Some(view), Some(id)) = (self.tab_mut(tab), id.strip_prefix(ADDED)) else {
+         return;
+      };
+      let Said {
+         status,
+         refused,
+         changed,
+      } = view.input(&source.desk.game, id, input);
+      source.desk.touch();
+      status.into_iter().for_each(|line| source.desk.say(line));
+      changed.iter().for_each(|document| source.desk.follow(document));
+
+      if let Some((label, problem)) = refused {
+         source.desk.warn(&label, &problem);
       }
    }
 
-   /// Takes the answer to a question of an importer, or of the tab in front. Gives whether it was one.
-   pub fn answer(&mut self, source: &mut Source, tab: &str, id: &str, answer: &Answer) -> bool {
-      if let Some(importer) = id.strip_prefix(IMPORT) {
-         if let Some(path) = answer.value("path").filter(|path| !path.is_empty()) {
-            self.import(source, importer, Path::new(path));
-         }
-
-         return true;
-      }
-
-      let Some(view) = self.tab_mut(tab) else {
+   /// Takes the answer to a question of an importer. Gives whether it was one.
+   pub fn answer(&self, source: &mut Source, id: &str, answer: &Answer) -> bool {
+      let Some(importer) = id.strip_prefix(IMPORT) else {
          return false;
       };
-      let deed = view.answer(&source.desk.game, id, answer);
-      Self::take(source, &view.panel().title, deed);
-      true
-   }
 
-   /// Whether a window of a tab is open.
-   pub fn is_moving(&self) -> bool {
-      self.tabs.iter().any(PythonView::is_open)
-   }
-
-   /// Looks whether the tabs' windows are still open.
-   pub fn tick(&mut self, source: &mut Source, now: u64) {
-      for view in &mut self.tabs {
-         if let Some(deed) = view.tick(now) {
-            Self::take(source, &view.panel().title, deed);
-         }
+      if let Some(path) = answer.value("path").filter(|path| !path.is_empty()) {
+         self.import(source, importer, Path::new(path));
       }
+
+      true
    }
 }
 

@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
 if TYPE_CHECKING:
+   from ..core.bestiary import Bestiary
    from ..core.document import Document
    from ..core.plugin_data import PluginData
 
@@ -512,6 +513,13 @@ class NativeHost(Protocol):
       @param path    the file
       @param schema  its schema ("capsule.battle/1")
       @return core.document.Document
+      @throws DocumentError, OSError when it cannot be opened
+      """
+
+   def bestiary(self) -> Bestiary | None:
+      """!The open game's bestiary, to read, with the unsaved changes of its files. Change its document (`.doc`) with
+      edit().
+      @return core.bestiary.Bestiary, or None when the game has none
       @throws DocumentError, OSError when it cannot be opened
       """
 

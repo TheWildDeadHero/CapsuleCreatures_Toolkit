@@ -133,7 +133,7 @@ class EventTool(MapTool):
          SELECTION.clear()
          view.edit("Events removed", lambda: None)   # lets the host refresh
 
-   def options(self, parent: QtWidgets.QWidget) -> QtWidgets.QWidget:
+   def settings_widget(self, parent: QtWidgets.QWidget) -> QtWidgets.QWidget:
       """!Action and kind choosers (Qt).
       @param parent  QWidget
       @return QWidget

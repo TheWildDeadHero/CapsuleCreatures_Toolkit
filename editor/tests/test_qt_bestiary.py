@@ -3,7 +3,7 @@
 sandbox (every tab, the entries table's editors per kind, refusals, Undo; the Habitat tab's tiers, rarity column and
 map tint, the Reveal tab's rules and preview; D-52 the Research tab), the Studio's World page tab, the empty
 states (no world, a game without a bestiary: New bestiary...), and the sample plugin's tab and importer (plugin API
-3). Skipped when PySide6 is missing; uses Qt's offscreen platform, so it needs no display.
+4). Skipped when PySide6 is missing; uses Qt's offscreen platform, so it needs no display.
 """
 from __future__ import annotations
 
@@ -514,14 +514,14 @@ class QtBestiaryTests(QtTestCase):
       w = self.window(self.world)
       p = self.panel(w)
       self.assertEqual(p.tabs.tabText(p.tabs.count() - 1), "Summary")
-      self.assertIn("meadow: 4 entries", p.plugin_tabs["summary"].text.text())
+      self.assertIn("meadow: 4 entries", p.plugin_tabs["summary"].view.control("summary").widget.text())
       self.assertEqual([a.text() for a in p.import_button.menu().actions()], ["Entry values from CSV..."])
       csv = self.game / "values.csv"
       csv.write_text("key,species,height\nmossle,Sproutle,2\n", encoding="utf-8")
       self.assertTrue(p.run_import("example.bestiary_sample/csv_values", str(csv)))
       self.settle()
       self.assertIn("1 entries added", w.statusBar().currentMessage())
-      self.assertIn("meadow: 5 entries", p.plugin_tabs["summary"].text.text())
+      self.assertIn("meadow: 5 entries", p.plugin_tabs["summary"].view.control("summary").widget.text())
       self.assertIn("mossle", p.bestiary().entry_keys())
       w.undo()
       self.settle()

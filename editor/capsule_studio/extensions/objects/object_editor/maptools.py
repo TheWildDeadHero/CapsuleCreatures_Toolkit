@@ -134,7 +134,7 @@ class ObjectTool(MapTool):
             view.status(str(e))
          SELECTION.clear()
 
-   def options(self, parent: QtWidgets.QWidget) -> QtWidgets.QWidget:
+   def settings_widget(self, parent: QtWidgets.QWidget) -> QtWidgets.QWidget:
       """!Action chooser (Qt).
       @param parent  QWidget
       @return QWidget

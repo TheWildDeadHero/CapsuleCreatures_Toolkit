@@ -279,6 +279,9 @@ impl MapView {
    pub fn finish(&self, map: &MapContext) {
       let mut session = self.session.borrow_mut();
       session.read_changes();
+      map.take_changed()
+         .into_iter()
+         .for_each(|other| session.follow(other));
       map.take_status().into_iter().for_each(|text| session.say(text));
    }
 

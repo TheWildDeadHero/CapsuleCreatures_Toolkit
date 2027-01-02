@@ -956,12 +956,14 @@ class PluginTests(BestiaryGame):
       loaded = loader.load_folders(reg, [
          plugin("acme.tabs", "ctx.add_bestiary_tab('t', 'T', lambda page: None)\n"
                              "ctx.add_bestiary_tab('t', 'T', lambda page: None)"),
+         plugin("acme.old", "ctx.plugin.api = 3\nctx.add_bestiary_tab('t', 'T', lambda page: None)"),
          plugin("acme.notimp", "ctx.add_bestiary_importer(object())"),
          plugin("acme.twice", "ctx.add_bestiary_importer(Imp())\nctx.add_bestiary_importer(Imp())"),
          plugin("acme.good", "ctx.add_bestiary_importer(Imp())\nctx.add_bestiary_validator(lambda b: 1 / 0)")])
       self.assertEqual(loaded, ["acme.good"])
       messages = " ".join(msg for _w, msg in reg.errors)
-      for needle in ("bestiary tab id 't' is taken", "subclass registry.BestiaryImporter",
+      for needle in ("bestiary tab id 't' is taken", "bestiary tabs need plugin API 4",
+                      "subclass registry.BestiaryImporter",
                      "'acme.twice/imp' is registered already"):
          self.assertIn(needle, messages)
       found = reg.validate_bestiary(self.open())

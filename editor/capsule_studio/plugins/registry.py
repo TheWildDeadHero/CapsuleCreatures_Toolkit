@@ -3,18 +3,18 @@
 An extension module defines register(ctx), called once when the plugin
 loads; ctx is an ExtensionContext. Registration points:
 
-  - panels: an EditorPanel (see ui/panel.py) a host shows as a tab. The
-    factory is called with the host, so Qt is imported only by hosts that
-    show panels (the command line never does). Hosts are named by id:
-    "map-editor" (the map editor, MAP_EDITOR), a standalone tool's own id
-    (e.g. "encounter-editor") and "studio" (STUDIO, the combined Studio
-    window). The Studio's world page shows the panels of both STUDIO_HOSTS,
-    so a panel registered for the map editor also shows there.
-  - native panels (plugin API 4): a panel without Qt, described as data
+  - native panels (plugin API 4): a page or tab described as data
     (plugins/native.py NativePanel), which each editor draws with its own
-    system's controls. It shows on the same hosts as the panels above.
+    system's controls. Hosts are named by id: "map-editor" (the map editor,
+    MAP_EDITOR), a standalone tool's own id (e.g. "encounter-editor") and
+    "studio" (STUDIO, the combined Studio window). The Studio's world page
+    shows the panels of both STUDIO_HOSTS, so a panel registered for the map
+    editor also shows there. Plugins cannot use Qt (purity.py); only the
+    studio's own extensions register an EditorPanel (ui/panel.py) with
+    add_panel().
   - map tools: a MapTool, a button in the map panel's toolbar after the
-    built-in tools; its stroke is applied as one document command.
+    built-in tools; its stroke is applied as one document command. Its
+    settings are a native panel (MapTool.options()).
   - map overlays: a MapOverlay drawn over painted cells, picked in the map
     panel's Overlay chooser.
   - hover text: text the map panel adds to the hovered cell's line.
@@ -44,8 +44,8 @@ plugin-panel launcher opens one on its own with only that, and hands a
 panel that needs a file one of the suffixes it names (add_panel(suffixes=),
 EditorPanel.open_file()).
   - the Bestiary page (plugin API 3; core.bestiary, the game's
-    capsule.bestiary/1): bestiary tabs (a widget the page shows after its
-    own tabs, built with the page), bestiary importers (a BestiaryImporter:
+    capsule.bestiary/1): bestiary tabs (plugin API 4: native panels the page
+    shows after its own tabs), bestiary importers (a BestiaryImporter:
     the page's Import... menu and `capsule-studio bestiary PROJECT import
     ID FILE`, run as one undo step of the bestiary, refused when the
     result stops compiling) and bestiary validators (findings over a
@@ -56,7 +56,7 @@ declares typed data blocks at attach points; the Studio builds the Plugin
 data inspector from those declarations and runs the connector's checks
 live (core.plugin_data). Plugin API 2 adds battle templates to API 1; API 3
 adds connectors, designer systems, formats, previews and the Bestiary
-page's points; API 4 adds native panels. A plugin written for an older API loads unchanged (loader:
+page's importers and validators; API 4 adds native panels. A plugin written for an older API loads unchanged (loader:
 MIN_API to API).
 
 Map tools and overlays receive a view.MapView: the project, the map and
@@ -66,7 +66,7 @@ project files themselves. Everything an extension offers in a panel must
 also exist as a command (command-line parity), so it can be scripted and
 tested without Qt.
 
-A map tool instance holds the choices its options widget makes (paint or
+A map tool instance holds the choices its settings make (paint or
 erase, the kind of event placed, the encounter slot): Registry.copy() gives
 the copy its own instance of each tool, so each window's choices are its
 own and the registry it was copied from keeps its tools as loaded.
@@ -91,7 +91,8 @@ if TYPE_CHECKING:
    from .view import MapView
 
 ## Plugin API number this studio implements (plugin.json "api"; 2: battle templates; 3: connectors, designer
-## systems, formats, previews and the Bestiary page's tabs, importers and validators; 4: native panels).
+## systems, formats, previews and the Bestiary page's importers and validators; 4: native panels, which the Bestiary
+## page's tabs and map tools' settings are too).
 API = 4
 ## Oldest plugin API with connectors (plugin.json "connector").
 CONNECTOR_API = 3
@@ -138,8 +139,8 @@ HoverText = Callable[["MapView", int, int, int | None], str | None]
 Validator = Callable[["Project", str | None], "Iterable[Diagnostic] | None"]
 ## A bestiary validator: callable(core.bestiary.Bestiary) -> Diagnostics (or None for none).
 BestiaryValidator = Callable[["Bestiary"], "Iterable[Diagnostic] | None"]
-## A bestiary tab's factory: callable(the Bestiary page) -> QWidget (import Qt inside it).
-BestiaryTabFactory = Callable[[Any], "QtWidgets.QWidget"]
+## Makes a native panel: callable(native.NativeHost) -> native.NativePanel, such as the panel's class.
+NativeFactory = Callable[["NativeHost"], "NativePanel"]
 
 
 class RegistrationError(Exception):
@@ -168,9 +169,23 @@ class MapTool:
       """
       raise NotImplementedError
 
-   def options(self, parent: QtWidgets.QWidget) -> QtWidgets.QWidget | None:
-      """!Optional settings widget shown while the tool is chosen (Qt; called by UI hosts only).
-      @param parent  QWidget
+   def options(self, host: NativeHost) -> NativePanel:
+      """!The tool's settings, shown while it is chosen (plugin API 4). Override it in a tool that has some: return a
+      native panel that keeps them where apply() finds them, such as in this tool.
+      @param host  native.NativeHost
+      @return native.NativePanel
+      """
+      raise NotImplementedError(f"the tool {self.label} has no settings")
+
+   def has_options(self) -> bool:
+      """!Whether the tool has settings.
+      @return True when its class overrides options()
+      """
+      return type(self).options is not MapTool.options
+
+   def settings_widget(self, _parent: QtWidgets.QWidget) -> QtWidgets.QWidget | None:
+      """!The settings of a tool of the studio's own extensions, drawn by themselves in this editor.
+      @param _parent  QWidget
       @return QWidget, or None
       """
       return None
@@ -333,8 +348,8 @@ class BestiaryTabSpec:
    tab_id: str
    ## Tab title.
    title: str
-   ## callable(the Bestiary page) -> QWidget; its refresh(), when it has one, runs after every change.
-   factory: BestiaryTabFactory
+   ## Makes the tab's native panel.
+   factory: NativeFactory
 
 
 @dataclass
@@ -359,7 +374,7 @@ class PanelSpec:
    ## (EditorPanel.open_file()).
    suffixes: tuple[str, ...] = ()
    ## callable(native.NativeHost) -> native.NativePanel for a native panel (factory then draws it with Qt), or None.
-   native: Callable[[NativeHost], NativePanel] | None = None
+   native: NativeFactory | None = None
 
 
 @dataclass
@@ -633,8 +648,9 @@ class ExtensionContext:
    def add_panel(self, panel_id: str, title: str, factory: Callable[[Any], EditorPanel],
                  hosts: Iterable[str] = (MAP_EDITOR,), shown_if: Callable[[Registry], bool] | None = None,
                  needs: str | None = None, suffixes: Iterable[str] = (),
-                 native: Callable[[NativeHost], NativePanel] | None = None) -> None:
-      """!Registers a panel.
+                 native: NativeFactory | None = None) -> None:
+      """!Registers a panel built with this editor's Qt: for the studio's own extensions. Plugins describe theirs with
+      add_native_panel().
       @param panel_id  id (unique; used by --panel)
       @param title     tab title
       @param factory   callable(host) -> EditorPanel (import Qt inside it)
@@ -650,6 +666,9 @@ class ExtensionContext:
       @param native    for add_native_panel() only
       @return None
       """
+      if native is None and not self.plugin.builtin:
+         raise RegistrationError(f"plugin {self.plugin.id}: panel {panel_id!r}: plugins describe their pages with "
+                                 "add_native_panel()")
       hosts = tuple(hosts)
       if needs is None:
          needs = "world" if set(hosts) & set(STUDIO_HOSTS) else "game"
@@ -668,7 +687,7 @@ class ExtensionContext:
       spec = PanelSpec(self.plugin.id, panel_id, title, factory, hosts, shown_if, needs, suffixes, native)
       self._r.add("panel", self.plugin.id, spec)
 
-   def add_native_panel(self, panel_id: str, title: str, factory: Callable[[NativeHost], NativePanel],
+   def add_native_panel(self, panel_id: str, title: str, factory: NativeFactory,
                         hosts: Iterable[str] = (MAP_EDITOR,), shown_if: Callable[[Registry], bool] | None = None,
                         needs: str | None = None) -> None:
       """!Registers a native panel (plugin API 4): one described as data, which each editor draws with its own
@@ -681,9 +700,7 @@ class ExtensionContext:
       @param needs     as in add_panel(), but not "file": a native panel opens no file of its own yet
       @return None
       """
-      if self.plugin.api < NATIVE_API:
-         raise RegistrationError(f"plugin {self.plugin.id}: native panels need plugin API {NATIVE_API} (plugin.json "
-                                 f"\"api\" is {self.plugin.api})")
+      self._native_api("native panels")
       if needs == "file":
          raise RegistrationError(f"plugin {self.plugin.id}: panel {panel_id!r}: a native panel opens no file of its "
                                  "own")
@@ -698,6 +715,15 @@ class ExtensionContext:
 
       self.add_panel(panel_id, title, drawn, hosts, shown_if, needs, native=factory)
 
+   def _native_api(self, what: str) -> None:
+      """!Refuses what an older plugin API did not have.
+      @param what  what the plugin registers (plural)
+      @return None
+      """
+      if self.plugin.api < NATIVE_API:
+         raise RegistrationError(f"plugin {self.plugin.id}: {what} need plugin API {NATIVE_API} (plugin.json "
+                                 f"\"api\" is {self.plugin.api})")
+
    def add_map_tool(self, tool: MapTool) -> None:
       """!Registers a map tool.
       @param tool  MapTool
@@ -707,6 +733,8 @@ class ExtensionContext:
          raise RegistrationError(f"plugin {self.plugin.id}: map tools subclass registry.MapTool")
       if tool.stroke not in STROKES:
          raise RegistrationError(f"plugin {self.plugin.id}: stroke must be one of {', '.join(STROKES)}")
+      if tool.has_options():
+         self._native_api("the settings of map tools")
       self._ident(tool, "map tool")
       self._r.add(TOOL_KIND, self.plugin.id, tool)
 
@@ -819,15 +847,15 @@ class ExtensionContext:
       preview.plugin = preview.plugin or self.plugin.id
       self._r.add("preview", self.plugin.id, preview)
 
-   def add_bestiary_tab(self, tab_id: str, title: str, factory: BestiaryTabFactory) -> None:
-      """!Registers a tab of the Bestiary page (plugin API 3), shown after the page's own tabs wherever the page is
+   def add_bestiary_tab(self, tab_id: str, title: str, factory: NativeFactory) -> None:
+      """!Registers a tab of the Bestiary page (plugin API 4), shown after the page's own tabs wherever the page is
       (the bestiary editor, the Studio's World page).
       @param tab_id   id (unique)
       @param title    tab title
-      @param factory  callable(page) -> QWidget (import Qt inside it); the page gives bestiary(), run_change(label,
-                      fn) and changed(); the widget's refresh(), when it has one, runs after every change
+      @param factory  makes the tab's native panel, which reads the bestiary with host.bestiary()
       @return None
       """
+      self._native_api("bestiary tabs")
       if any(t.tab_id == tab_id for t in self._r.bestiary_tabs()):
          raise RegistrationError(f"plugin {self.plugin.id}: bestiary tab id {tab_id!r} is taken")
       self._r.add("bestiary_tab", self.plugin.id, BestiaryTabSpec(self.plugin.id, tab_id, title, factory))

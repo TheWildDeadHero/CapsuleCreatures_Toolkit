@@ -1,6 +1,5 @@
 //! What a game's plugins add to the Studio's pages: their data on the World page, their tools for the map editor, and
-//! their own panels. A native panel shows here as any other page; one written with Qt is a page of the Python editor and
-//! opens there.
+//! their own panels, which show here as any other page.
 
 mod data_fields;
 mod data_panel;
@@ -8,8 +7,6 @@ mod map_tools;
 mod native_form;
 mod native_page;
 mod native_view;
-mod python_page;
-mod python_view;
 
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -25,8 +22,7 @@ use crate::worlds::World;
 
 pub use map_tools::map_extensions;
 pub use native_page::{NativeBattlePanel, NativePage};
-pub use python_page::{BattlePanel, PythonPage};
-pub use python_view::{Deed, PythonView};
+pub use native_view::{NativeView, Said};
 
 /// The pages of the Python editor whose panels the World page shows.
 const WORLD_HOSTS: [&str; 2] = ["studio", "map-editor"];
@@ -95,10 +91,7 @@ fn panels_for(hosts: &[&str]) -> Vec<Panel> {
 pub fn tabs_for(game: &GameRef, hosts: &[&str]) -> Vec<Box<dyn Page>> {
    panels_for(hosts)
       .into_iter()
-      .map(|panel| match panel.is_native {
-         true => Box::new(NativePage::new(game, panel)) as Box<dyn Page>,
-         false => Box::new(PythonPage::new(game, panel)),
-      })
+      .map(|panel| Box::new(NativePage::new(game, panel)) as Box<dyn Page>)
       .collect()
 }
 
@@ -106,10 +99,7 @@ pub fn tabs_for(game: &GameRef, hosts: &[&str]) -> Vec<Box<dyn Page>> {
 pub fn battle_panels(session: &Rc<BattleSession>) -> Vec<Box<dyn BattlePagePanel>> {
    panels_for(&[BATTLE_HOST])
       .into_iter()
-      .map(|panel| match panel.is_native {
-         true => Box::new(NativeBattlePanel::new(session, panel)) as Box<dyn BattlePagePanel>,
-         false => Box::new(BattlePanel::new(session, panel)),
-      })
+      .map(|panel| Box::new(NativeBattlePanel::new(session, panel)) as Box<dyn BattlePagePanel>)
       .collect()
 }
 

@@ -168,7 +168,7 @@ impl MapSession {
       match self.world.add_map(name, start) {
          Ok(_) => {
             self.select_map(name);
-            self.world_edited_last = true;
+            self.edited_last = Some(self.world.file().clone());
          }
          Err(refused) => self.warn("New map", refused.message()),
       }

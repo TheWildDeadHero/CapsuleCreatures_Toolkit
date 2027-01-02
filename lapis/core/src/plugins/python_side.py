@@ -176,9 +176,9 @@ def load(request: dict[str, Any]) -> dict[str, Any]:
    shown = {
       "panel": lambda o: {"plugin": o.plugin, "id": o.panel_id, "title": o.title, "hosts": list(o.hosts),
                           "shown": o.shown_if is None or bool(o.shown_if(reg)), "needs": o.needs,
-                          "suffixes": list(o.suffixes), "native": o.native is not None},
+                          "suffixes": list(o.suffixes)},
       "tool": lambda o: {"id": o.id, "label": o.label, "tooltip": o.tooltip, "stroke": o.stroke,
-                         "options": type(o).options is not registry.MapTool.options},
+                         "options": o.has_options()},
       "overlay": lambda o: {"id": o.id, "title": o.title},
       "command": lambda o: {"plugin": o.plugin, "group": o.group, "name": o.name, "help": o.help},
       "template": str,
@@ -286,7 +286,7 @@ def preview(request: dict[str, Any]) -> str:
 
 def panel(request: dict[str, Any]) -> dict[str, Any]:
    """!A native panel's form, after what the user did.
-   @param request  "view", "panel", "event" (see plugins/native_remote.py)
+   @param request  "view", "part", "panel", "event" (see plugins/native_remote.py)
    @return {"form", "steps", "problems", "status", "opened"}
    """
    if request["project"] not in PANELS:

@@ -87,6 +87,7 @@ impl Registry {
          .iter()
          .filter(|document| document.data().as_object().is_some());
       let question = self.question(&[
+         ("part", panel.part.name().into()),
          ("panel", panel.id.as_str().into()),
          ("view", i64::try_from(view).unwrap_or_default().into()),
          ("event", event.unwrap_or(Json::Null)),

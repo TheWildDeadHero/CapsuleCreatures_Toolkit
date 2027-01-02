@@ -5,8 +5,9 @@ the editor's requests to Panels.answer(), which gives the panel's form and what 
 is plain JSON; the files stay the editor's: it sends the data of those with unsaved changes, and makes the changes
 in an answer itself, as undo steps of its own.
 
-A request: {"view": one number per panel on screen, "panel": its id, "sources": {path: data} of the files with unsaved
-changes, "event": native.Event as an object, or None to only ask for the form}.
+A request: {"view": one number per panel on screen, "panel": its id, "part": what it is, one of PARTS ("panel" when left
+out), "sources": {path: data} of the files with unsaved changes, "event": native.Event as an object, or None to only ask
+for the form}.
 
 Its answer: {"form": the form, which passed native.check_form(), "steps": [[label, [[path, schema, data]]]] the files
 each change left, in order, "problems": [[label, text]] of the changes that were refused, "status": [text] for the
@@ -26,8 +27,10 @@ from . import native
 from .native_host import Host, failure_form, failure_text
 
 if TYPE_CHECKING:
-   from .registry import PanelSpec, Registry
+   from .registry import NativeFactory, Registry
 
+## What a request's "part" can be: a page (add_native_panel()), a tab of the Bestiary page, a map tool's settings.
+PARTS = ("panel", "bestiary_tab", "tool")
 ## What a file on disk looked like when it was read: its time of change in nanoseconds and its size.
 Stamp = tuple[int, int]
 
@@ -144,6 +147,13 @@ class RemoteHost(Host):
       self._clean[path] = (stamp, doc.revision)
       return doc
 
+   def _unsaved(self) -> list[tuple[Path, str]]:
+      """!See Host._unsaved().
+      @return (resolved file, schema) for each
+      """
+      found = [(path, data.get("schema")) for path, data in self._sources.items() if isinstance(data, dict)]
+      return [(path, schema) for path, schema in found if isinstance(schema, str)]
+
    def _run_edit(self, label: str, change: Callable[[], None], document: Document) -> bool:
       """!See Host._run_edit(): notes the files it changed, for the editor.
       @param label     what Undo calls it
@@ -168,17 +178,18 @@ class RemoteHost(Host):
 class _Shown:
    """!A panel on the editor's screen."""
 
-   def __init__(self, project: Path, spec: PanelSpec) -> None:
+   def __init__(self, project: Path, title: str, factory: NativeFactory) -> None:
       """!Makes the plugin's panel.
       @param project  the game's reference/project.json
-      @param spec     its registration
+      @param title    its title
+      @param factory  makes the panel
       """
       ## Its title, for messages.
-      self.title = spec.title
+      self.title = title
       ## What it works through.
       self.host = RemoteHost(project)
       ## The plugin's panel.
-      self.panel = spec.native(self.host)
+      self.panel = factory(self.host)
       ## The failure reported last ("" for none), so one that stays is printed once.
       self.reported = ""
       if not isinstance(self.panel, native.NativePanel):
@@ -246,6 +257,30 @@ class Panels:
       ## The panels by the request's "view".
       self._shown = {}
 
+   def _make(self, part: str, panel_id: str) -> _Shown:
+      """!Makes a panel.
+      @param part      one of PARTS
+      @param panel_id  its id
+      @return the panel
+      @throws DocumentError when the game has no such native panel
+      """
+      title, factory = "", None
+      if part == "panel":
+         spec = self._registry.panel(panel_id)
+         if spec is not None:
+            title, factory = spec.title, spec.native
+      elif part == "bestiary_tab":
+         tab = next((t for t in self._registry.bestiary_tabs() if t.tab_id == panel_id), None)
+         if tab is not None:
+            title, factory = tab.title, tab.factory
+      elif part == "tool":
+         tool = next((t for t in self._registry.map_tools() if t.id == panel_id), None)
+         if tool is not None and tool.has_options():
+            title, factory = tool.label, tool.options
+      if factory is None:
+         raise DocumentError(f"no native {part.replace('_', ' ')} {panel_id!r}")
+      return _Shown(self._project, title, factory)
+
    def answer(self, request: dict[str, Any]) -> dict[str, Any]:
       """!Answers a request of the editor (see the module docstring). A "view" it does not know gets a new panel.
       @param request  the request
@@ -256,10 +291,7 @@ class Panels:
       known = self._shown   # a local name: Doxygen 1.12 misreads "in self.x"
       failure = None
       if view not in known:
-         spec = self._registry.panel(request["panel"])
-         if spec is None or spec.native is None:
-            raise DocumentError(f"no native panel {request['panel']!r}")
-         known[view] = _Shown(self._project, spec)
+         known[view] = self._make(request.get("part", PARTS[0]), request["panel"])
          known[view].host.follow(request["sources"])
          failure = known[view].start()
       shown = known[view]

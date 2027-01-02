@@ -8,13 +8,15 @@ checks enforce it:
     libraries) and no wheels other than py3-none-any anywhere in the
     plugin's folder;
   - check_sources(): no plugin source imports ctypes or cffi (an import of
-    a module already loaded by the studio would not reach the import hook);
+    a module already loaded by the studio would not reach the import hook),
+    nor Qt or the studio's own windows (capsule_studio.ui): a plugin
+    describes its pages with the Extension API (plugins/native.py), so that
+    every editor can draw them with its own controls;
   - ImportGuard: while installed, code inside a plugin folder cannot import
-    a compiled extension module (other than the standard library's own and
-    the studio's PySide6), ctypes or cffi (catches dynamic imports).
+    a compiled extension module (other than the standard library's own),
+    ctypes, cffi or Qt (catches dynamic imports).
 
-Connector code (builds run headless) may import only the standard library
-and the studio's core API; check_sources(connector=True) also refuses Qt.
+The studio's own extensions are part of this editor and use its Qt.
 Every error names the plugin and the file.
 """
 from __future__ import annotations
@@ -23,7 +25,7 @@ import ast
 import importlib.machinery
 import sys
 import sysconfig
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 from types import ModuleType
 
@@ -32,10 +34,13 @@ NATIVE_SUFFIXES = tuple(sorted(set(importlib.machinery.EXTENSION_SUFFIXES) |
                                {".so", ".pyd", ".dylib", ".dll", ".a", ".lib", ".o"}))
 ## Modules that load native code, refused from plugin code.
 NATIVE_LOADERS = ("ctypes", "_ctypes", "cffi", "_cffi_backend")
-## Modules connector code must not import (headless builds have no Qt).
+## Packages that open windows of their own, refused from plugin code.
 UI_MODULES = ("PySide6", "shiboken6", "PyQt5", "PyQt6")
-## Compiled packages the studio itself provides; extensions draw their UI with them.
-HOST_PACKAGES = ("PySide6", "shiboken6")
+## This editor's own windows, which other editors do not have: refused from plugin code.
+STUDIO_UI = "capsule_studio.ui"
+## Why one of these is refused.
+UI_REASON = ("plugins describe their pages with the Extension API (capsule_studio.plugins.native), which every editor "
+             "draws with its own controls")
 ## Folders of the standard library (its own compiled modules are allowed).
 STDLIB_DIRS = tuple(Path(p).resolve() for p in {sysconfig.get_paths().get("stdlib"),
                                                  sysconfig.get_paths().get("platstdlib")} if p)
@@ -77,34 +82,42 @@ def check_folder(plugin_id: str, folder: str | Path) -> None:
                            "packages only")
 
 
+def _is_ui(module: str) -> bool:
+   """!Whether a module opens windows: Qt, or this editor's own.
+   @param module  its full name
+   @return bool
+   """
+   return module.split(".")[0] in UI_MODULES or module == STUDIO_UI or module.startswith(f"{STUDIO_UI}.")
+
+
 def _imports(tree: ast.Module) -> list[tuple[str, int]]:
-   """!Top-level module names a source imports.
+   """!The modules a source imports. `from a import b` counts as a and a.b: b may be a module.
    @param tree  ast.Module
-   @return list of (name, line)
+   @return list of (full name, line)
    """
    out: list[tuple[str, int]] = []
    for node in ast.walk(tree):
       if isinstance(node, ast.Import):
-         out.extend((a.name.split(".")[0], node.lineno) for a in node.names)
+         out.extend((a.name, node.lineno) for a in node.names)
       elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-         out.append((node.module.split(".")[0], node.lineno))
+         out.append((node.module, node.lineno))
+         out.extend((f"{node.module}.{a.name}", node.lineno) for a in node.names)
       # import_module("name") and __import__("name") with a literal name count too.
       elif isinstance(node, ast.Call) and getattr(node.func, "attr", getattr(node.func, "id", "")) in (
             "import_module", "__import__") and node.args and isinstance(node.args[0], ast.Constant) \
               and isinstance(node.args[0].value, str):
-         out.append((node.args[0].value.split(".")[0], node.lineno))
+         out.append((node.args[0].value, node.lineno))
    return out
 
 
-def check_sources(plugin_id: str, folder: str | Path, connector_files: Iterable[str | Path] = ()) -> None:
-   """!Refuses ctypes / cffi in every source, and Qt in connector sources.
-   @param plugin_id        for messages
-   @param folder           the plugin's folder
-   @param connector_files  sources belonging to the connector (Paths)
+def check_sources(plugin_id: str, folder: str | Path, builtin: bool = False) -> None:
+   """!Refuses ctypes / cffi, and Qt and the studio's windows, in every source.
+   @param plugin_id  for messages
+   @param folder     the plugin's folder
+   @param builtin    one of the studio's own extensions, which use its Qt
    @return None
    """
    folder = Path(folder)
-   connector = {Path(p).resolve() for p in connector_files}
    for f in sorted(folder.rglob("*.py")):
       if "__pycache__" in f.parts:
          continue
@@ -114,12 +127,13 @@ def check_sources(plugin_id: str, folder: str | Path, connector_files: Iterable[
       except (SyntaxError, UnicodeDecodeError) as e:
          raise PurityError(f"plugin {plugin_id}: {rel}: {e}") from None
       for name, line in _imports(tree):
-         if name in NATIVE_LOADERS:
-            raise PurityError(f"plugin {plugin_id}: {rel}:{line} imports {name}; plugins may not load native "
+         top = name.split(".")[0]
+         if top in NATIVE_LOADERS:
+            raise PurityError(f"plugin {plugin_id}: {rel}:{line} imports {top}; plugins may not load native "
                               "code")
-         if f.resolve() in connector and name in UI_MODULES:
-            raise PurityError(f"plugin {plugin_id}: {rel}:{line} imports {name}; connectors run in headless "
-                              "builds and may import only the standard library and the studio's core")
+         if not builtin and _is_ui(name):
+            raise PurityError(f"plugin {plugin_id}: {rel}:{line} imports "
+                              f"{top if top in UI_MODULES else STUDIO_UI}; {UI_REASON}")
 
 
 class ImportGuard:
@@ -134,14 +148,21 @@ class ImportGuard:
       """!Starts with no folders."""
       ## Watched folders: resolved Path -> plugin id.
       self.roots = {}
+      ## Ids of the studio's own extensions, which use its Qt.
+      self.builtin = set()
 
-   def watch(self, plugin_id: str, folder: str | Path) -> None:
+   def watch(self, plugin_id: str, folder: str | Path, builtin: bool = False) -> None:
       """!Guards imports from a plugin's folder.
       @param plugin_id  plugin id
       @param folder     its folder
+      @param builtin    one of the studio's own extensions
       @return None
       """
       self.roots[Path(folder).resolve()] = plugin_id
+      if builtin:
+         self.builtin.add(plugin_id)
+      else:
+         self.builtin.discard(plugin_id)
 
    def _caller_plugin(self) -> tuple[str, Path] | tuple[None, None]:
       """!The plugin whose code is importing, if any.
@@ -178,8 +199,11 @@ class ImportGuard:
       top = fullname.split(".")[0]
       if top in NATIVE_LOADERS:
          raise ImportError(f"plugin {pid}: {rel} imports {fullname}; plugins may not load native code")
-      if top in HOST_PACKAGES:
-         return None
+      if _is_ui(fullname):
+         own = self.builtin   # a local name: Doxygen 1.12 misreads "in self.x"
+         if pid in own:
+            return None
+         raise ImportError(f"plugin {pid}: {rel} imports {fullname}; {UI_REASON}")
       spec = importlib.machinery.PathFinder.find_spec(fullname, path)
       if spec is not None and isinstance(spec.loader, importlib.machinery.ExtensionFileLoader) \
               and not any(d in Path(spec.origin).resolve().parents for d in STDLIB_DIRS):

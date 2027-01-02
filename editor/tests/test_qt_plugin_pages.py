@@ -38,37 +38,22 @@ PLUGIN_FOLDER = "plugins/pages"
 NOTES_FILE = "notes.json"
 ## The plugin: one panel per host; each edits notes.json (its extra document) and remembers its host.
 EXTENSION = '''
-   from capsule_studio.plugins import registry
+   from pathlib import Path
+
+   from capsule_studio.plugins import native, registry
 
    HOSTS = {"studio": registry.STUDIO, "assets": registry.SCENE_EDITOR, "battle": registry.BATTLE_EDITOR,
             "project": registry.PROJECT_SETTINGS, "audio": registry.AUDIO_EDITOR}
 
-   def make(host):
-       from pathlib import Path
-       from capsule_studio.core.document import Document
-       from capsule_studio.ui.panel import EditorPanel
-
-       class Notes(EditorPanel):
-           panel_id = "notes"
-           title = "Notes"
-
-           def __init__(self, host):
-               super().__init__(host)
-               self.notes = None
-
-           def document_replaced(self):
-               path = host.project_path()
-               if path is not None:
-                   self.notes = Document.open(Path(path).parent.parent / "notes.json", "capsule.project/1")
-
-           def extra_documents(self):
-               return [self.notes] if self.notes is not None else []
-
-       return Notes(host)
+   class Notes(native.NativePanel):
+       def form(self):
+           path = self.host.project_path()
+           notes = self.host.document(Path(path).parent.parent / "notes.json", "capsule.project/1")
+           return native.column("page", [native.text("name", notes.data["name"])])
 
    def register(ctx):
        for key, host_id in HOSTS.items():
-           ctx.add_panel(f"notes-{key}", f"Notes ({key})", make, hosts=(host_id,))
+           ctx.add_native_panel(f"notes-{key}", f"Notes ({key})", Notes, hosts=(host_id,))
    '''
 
 
@@ -97,7 +82,7 @@ class QtPluginPagesTests(QtTestCase):
       folder = self.game / PLUGIN_FOLDER
       (folder / "pages").mkdir(parents=True)
       (folder / "plugin.json").write_text(json.dumps({
-         "schema": "capsule.plugin/1", "id": "acme.pages", "version": "2026.12.27.0600", "api": 3,
+         "schema": "capsule.plugin/1", "id": "acme.pages", "version": "2026.12.27.0600", "api": 4,
          "extension": {"module": "pages.extension"}}), encoding="utf-8")
       (folder / "pages" / "__init__.py").write_text("", encoding="utf-8")
       (folder / "pages" / "extension.py").write_text(textwrap.dedent(EXTENSION), encoding="utf-8")
@@ -226,8 +211,8 @@ class QtPluginPagesTests(QtTestCase):
       alone.close()
 
    def test_file_panel_opens_its_file(self) -> None:
-      """!A panel that needs "file" names the suffixes it opens; the launcher hands it such a file and no other;
-      suffixes are refused on other panels and when malformed.
+      """!A panel that needs "file" (the studio's own extensions only) names the suffixes it opens; the
+      launcher hands it such a file and no other; suffixes are refused on other panels and when malformed.
       @return None
       """
       from capsule_studio.plugins import loader, registry
@@ -265,20 +250,14 @@ class QtPluginPagesTests(QtTestCase):
             "extension": {"module": f"{name}.extension"}}), encoding="utf-8")
          return folder
 
-      import contextlib
-      import io
       folder = plugin("records", (".REC",), "file")
-      out = io.StringIO()
-      with contextlib.redirect_stdout(out):   # --plugin: a plugin no game lists
-         self.assertEqual(panel_app.main(["--list", "--plugin", str(folder)]), 0)
-      self.assertIn("records: Records (acme.records; needs file; opens .rec", out.getvalue())
       reg = registry.Registry()
-      self.assertEqual(loader.load_folders(reg, [folder]), ["acme.records"], reg.errors)
+      self.assertEqual(loader.load_folders(reg, [folder], builtin=True), ["acme.records"], reg.errors)
       spec = reg.panel("records")
       self.assertEqual(spec.suffixes, (".rec",))
       for name, suffixes, needs in (("other", (".x",), "nothing"), ("bad", ("rec",), "file")):
          refused = registry.Registry()
-         self.assertEqual(loader.load_folders(refused, [plugin(name, suffixes, needs)]), [])
+         self.assertEqual(loader.load_folders(refused, [plugin(name, suffixes, needs)], builtin=True), [])
          self.assertIn("suffix", refused.errors[0][1])
       record = self.root / "one.rec"
       record.write_bytes(b"\0")
@@ -294,6 +273,19 @@ class QtPluginPagesTests(QtTestCase):
       QtWidgets.QWidget.__setattr__(w.panels[0], "current_document", lambda: own)
       self.assertIn(own, w.documents())
       w.close()
+
+   def test_launcher_lists_a_plugin_no_game_lists(self) -> None:
+      """!plugin-panel --list --plugin shows the panels of a plugin's folder.
+      @return None
+      """
+      import contextlib
+      import io
+
+      from capsule_studio.ui import panel_app
+      out = io.StringIO()
+      with contextlib.redirect_stdout(out):
+         self.assertEqual(panel_app.main(["--list", "--plugin", str(self.game / PLUGIN_FOLDER)]), 0)
+      self.assertIn("notes-audio: Notes (audio) (acme.pages; needs ", out.getvalue())
 
    def test_standalone_page_finds_its_game(self) -> None:
       """!A standalone tool (no Studio, no workspace) finds the game its file belongs to and shows its plugins.

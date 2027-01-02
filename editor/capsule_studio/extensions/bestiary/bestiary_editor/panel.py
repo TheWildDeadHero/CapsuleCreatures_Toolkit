@@ -5,7 +5,7 @@ from the world's encounter tables, its override, the result and each area's spaw
 tinted by the entry's tiers; the tiers themselves), Reveal (which parameters and functions an entry shows once seen,
 caught, counted or at a research level, with a preview), Held items (an entry's unowned held items, read only:
 held_items_tab.py) and Research (D-52: the research tasks and levels, with a preview of an entry's points and level:
-research_tab.py), then the tabs plugins register (plugin API 3, registry.add_bestiary_tab()).
+research_tab.py), then the tabs plugins register (plugin API 4, registry.add_bestiary_tab()).
 
 Shown on its own as the bestiary editor app (ui/bestiary_app.py) and as a tab of the Studio's World page. The
 bestiary belongs to the game the open world is in (its reference/project.json "bestiary"); without one the panel
@@ -14,9 +14,8 @@ unsaved mark and Save work as in the other panels; the Document is the world Pro
 `capsule-studio bestiary PROJECT` command too (cli/bestiary_cmds.py). A change the engine's compiler refuses says
 why and leaves the data as it was.
 
-A plugin tab's factory gets this panel: bestiary() (the core.bestiary.Bestiary, or None), run_change(label, fn)
-(fn() as one undo step of the bestiary) and changed(); the tab's refresh(), when it has one, runs after every
-change.
+A plugin's tab is a native panel (plugins/native.py), which reads the bestiary with host.bestiary() and changes its
+document with host.edit().
 """
 from __future__ import annotations
 
@@ -28,6 +27,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from capsule_studio.core import bestiary as bs
 from capsule_studio.core import engine, mapview
 from capsule_studio.core.document import DocumentError
+from capsule_studio.ui.native_panel import NativeEditorPanel
 from capsule_studio.ui.panel import EditorPanel
 from capsule_studio.ui.panes import split_box
 from capsule_studio.ui.qtimage import to_qimage
@@ -2081,6 +2081,9 @@ class BestiaryPanel(EditorPanel):
       if p is None:
          return None
       last = self._last_doc
+      front = self.tabs.currentWidget()
+      if isinstance(front, NativeEditorPanel) and front.own_documents():
+         return front.own_documents()[0]
       if last is not None and last in p.documents() and (last.undo_label() or last.redo_label()):
          return last
       return self._b.doc if self._b is not None else None
@@ -2092,7 +2095,15 @@ class BestiaryPanel(EditorPanel):
       self._b = None
       self._last_doc = None
       self._sync_plugins()
+      for tab in self.plugin_tabs.values():
+         tab.document_replaced()
       self.refresh()
+
+   def extra_documents(self) -> list[Document]:
+      """!The files the plugins' tabs opened.
+      @return Documents
+      """
+      return [d for tab in self.plugin_tabs.values() for d in tab.extra_documents()]
 
    def _resolve(self) -> None:
       """!Finds the bestiary of the open world's game (again when the world or the project's "bestiary" changed).
@@ -2138,7 +2149,8 @@ class BestiaryPanel(EditorPanel):
          if tid in self.plugin_tabs:
             continue
          try:
-            w = spec.factory(self)
+            w = NativeEditorPanel(self.host, spec.factory)
+            w.title = spec.title
          except Exception as e:   # a broken plugin tab must not stop the editor
             if reg is not None:
                reg.errors.append((spec.plugin, f"bestiary tab {tid}: {e}"))

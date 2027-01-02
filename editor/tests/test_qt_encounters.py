@@ -14,6 +14,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -64,6 +65,82 @@ class QtEncounterTests(QtTestCase):
       for _ in range(3):
          self.app.processEvents()
          QtCore.QCoreApplication.sendPostedEvents()
+
+   def test_plugin_tool_settings(self) -> None:
+      """!The settings of a plugin's map tool are its native panel: they change the tool, and a file they change is
+      what Undo acts on until the map is edited.
+      @return None
+      """
+      from capsule_studio.plugins import native, registry
+      from capsule_studio.ui.editors.mapedit import MapPanel
+      from capsule_studio.ui.world_shell import WorldWindow
+
+      class Settings(native.NativePanel):
+         """!A number, and a button that changes world.json."""
+
+         def form(self) -> native.Node:
+            """!See NativePanel.form().
+            @return the controls
+            """
+            return native.column("page", [native.number("size", "Size", brush.size, 1, 9), native.button("b", "Name")])
+
+         def handle(self, event: native.Event) -> None:
+            """!See NativePanel.handle().
+            @param event  Event
+            @return None
+            """
+            if event.id == "size":
+               brush.size = event.value
+            else:
+               world = self.host.document(w.project.world.path, "capsule.world/1")
+               self.host.edit("Name", world, lambda: world.data.__setitem__("name", "named"))
+
+      class Brush(registry.MapTool):
+         """!Paints nothing."""
+
+         ## Its id.
+         id = "acme.brush/brush"
+         ## Its label.
+         label = "Brush"
+         ## Its setting.
+         size = 1
+
+         def options(self, host: native.NativeHost) -> native.NativePanel:
+            """!See MapTool.options().
+            @param host  NativeHost
+            @return its settings
+            """
+            return Settings(host)
+
+         def apply(self, view: object, cells: list[tuple[int, int]], erase: bool) -> None:
+            """!See MapTool.apply().
+            @param view   MapView
+            @param cells  cells
+            @param erase  erase
+            @return None
+            """
+
+      brush = Brush()
+      w = WorldWindow(path=str(self.world), host_id=STUDIO_HOSTS)
+      w.show()
+      mp = next(p for p in w.panels if isinstance(p, MapPanel))
+      with mock.patch.object(mp, "extension_tool", lambda: brush):
+         mp._tool_chosen()
+         self.settle()
+         page = mp.tool_options.currentWidget()
+         self.assertTrue(mp.tool_options.isVisible())
+         page.view.control("size").widget.setValue(5)
+         self.settle()
+         self.assertEqual(brush.size, 5)
+         page.view.control("b").widget.click()
+         self.settle()
+         self.assertIs(mp.current_document(), w.project.world)
+         self.assertEqual(w.project.world.undo_label(), "Name")
+         doc = mp.map_doc()
+         mp._run_edit("Note", lambda: doc.data.__setitem__("note", "x"), doc)
+         self.assertIs(mp.current_document(), doc)
+      w._confirm_discard = lambda: True
+      w.close()
 
    def test_map_editor_with_encounters(self) -> None:
       """!Tab, tool, overlay, hover and diagnostics on the Studio's world page; edits go through Undo.

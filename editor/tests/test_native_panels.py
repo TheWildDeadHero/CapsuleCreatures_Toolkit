@@ -157,6 +157,20 @@ class RegistrationTests(unittest.TestCase):
       spec = reg.panels(registry.AUDIO_EDITOR)[0]
       self.assertEqual((spec.panel_id, spec.title, spec.native), ("p", "P", n.NativePanel))
 
+   def test_settings_and_tabs(self) -> None:
+      """!A map tool's settings and a tab of the Bestiary page are native panels, which plugin API 3 did not have.
+      @return None
+      """
+      tool = ("tool = type('T', (registry.MapTool,), {'id': 't', 'label': 'T', "
+              "'options': lambda self, host: native.NativePanel(host)})(); ctx.add_map_tool(tool)")
+      tab = "ctx.add_bestiary_tab('t', 'T', native.NativePanel)"
+      self.assertEqual(self.load(4, tab).bestiary_tabs()[0].factory, n.NativePanel)
+      found = self.load(4, tool).map_tools()[0]
+      self.assertTrue(found.has_options())
+      self.assertFalse(registry.MapTool().has_options())
+      for call, message in ((tab, "bestiary tabs need plugin API 4"), (tool, "the settings of map tools need plugin")):
+         self.assertIn(message, self.load(3, call).errors[0][1])
+
    def test_refusals(self) -> None:
       """!An older plugin API, and a panel for files, are refused.
       @return None
@@ -315,6 +329,128 @@ class RemoteTests(SampleCase):
       self.assertIn("Opponents cannot be shown", log.getvalue())
       with self.assertRaisesRegex(DocumentError, "no native panel 'other'"):
          self.panels.answer({"view": 2, "panel": "other", "sources": {}, "event": None})
+
+
+class PartTests(unittest.TestCase):
+   """!native_remote.Panels: a tab of the Bestiary page and the settings of a map tool."""
+
+   def setUp(self) -> None:
+      """!Copies the map sandbox with a bestiary and a plugin.
+      @return None
+      """
+      ## Temporary root.
+      self.root = copy_engine_apps(Path(tempfile.mkdtemp(prefix="capsule_native_parts_")), ["sandbox_map"],
+                                   ("data", "reference"))
+      self.addCleanup(shutil.rmtree, self.root.parent, True)
+      game = self.root / "sandbox_map"
+      ## The project manifest.
+      self.project = game / "reference" / "project.json"
+      ## The bestiary.
+      self.bestiary = game / "data" / "bestiary.json"
+      data = json.loads(self.project.read_text(encoding="utf-8"))
+      data["bestiary"] = "data/bestiary.json"
+      self.project.write_text(json.dumps(data), encoding="utf-8")
+      self.bestiary.write_text(json.dumps({"schema": "capsule.bestiary/1", "entries": []}), encoding="utf-8")
+      folder = self.root / "parts"
+      (folder / "parts").mkdir(parents=True)
+      (folder / "parts" / "__init__.py").write_text("", encoding="utf-8")
+      (folder / "parts" / "extension.py").write_text(textwrap.dedent("""
+         from capsule_studio.plugins import native, registry
+
+         class Entries(native.NativePanel):
+             def form(self):
+                 bestiary = self.host.bestiary()
+                 return native.column("page", [
+                     native.text("entries", ",".join(bestiary.entry_keys())),
+                     native.text("maps", ",".join(bestiary.world.map_names())),
+                     native.button("add", "Add")])
+
+             def handle(self, event):
+                 bestiary = self.host.bestiary()
+                 entry = {"key": "fern", "species": "Sproutle"}
+                 self.host.edit("Add", bestiary.doc, lambda: bestiary.doc.data["entries"].append(entry))
+
+         class Settings(native.NativePanel):
+             def __init__(self, host, tool):
+                 super().__init__(host)
+                 self.tool = tool
+
+             def form(self):
+                 return native.column("page", [native.number("size", "Size", self.tool.size, 1, 9)])
+
+             def handle(self, event):
+                 self.tool.size = event.value
+
+         class Brush(registry.MapTool):
+             id = "brush"
+             label = "Brush"
+             size = 1
+
+             def options(self, host):
+                 return Settings(host, self)
+
+         class Plain(registry.MapTool):
+             id = "plain"
+             label = "Plain"
+
+         def register(ctx):
+             ctx.add_bestiary_tab("entries", "Entries", Entries)
+             ctx.add_map_tool(Brush())
+             ctx.add_map_tool(Plain())
+         """), encoding="utf-8")
+      (folder / "plugin.json").write_text(json.dumps({
+         "schema": "capsule.plugin/1", "id": "acme.parts", "version": "2027.01.01.0000", "api": 4,
+         "extension": {"module": "parts.extension"}}), encoding="utf-8")
+      ## The plugin.
+      self.reg = registry.Registry()
+      loader.load_folders(self.reg, [folder])
+      self.assertEqual(self.reg.errors, [])
+      ## The panels of the editor that asks.
+      self.panels = native_remote.Panels(self.project, self.reg)
+
+   def ask(self, part: str, panel: str, event: dict[str, Any] | None = None,
+           sources: dict[str, Any] | None = None) -> dict[str, Any]:
+      """!Asks about a panel.
+      @param part     what it is
+      @param panel    its id
+      @param event    what the user did
+      @param sources  {path: data} of the files with unsaved changes
+      @return the answer
+      """
+      view = list(native_remote.PARTS).index(part)
+      return self.panels.answer({"view": view, "part": part, "panel": panel, "sources": sources or {},
+                                 "event": event})
+
+   def test_bestiary_tab(self) -> None:
+      """!The tab reads the bestiary and its world with the editor's unsaved changes, and changes it as one step.
+      @return None
+      """
+      labels = [c.get("label") for c in self.ask("bestiary_tab", "entries")["form"]["children"]]
+      self.assertEqual(labels[0], "")
+      self.assertIn("showcase", labels[1].split(","))
+      unsaved = {"schema": "capsule.bestiary/1", "entries": [{"key": "moss", "species": "Sproutle"}]}
+      world = json.loads((self.bestiary.parent / "world.json").read_text(encoding="utf-8"))
+      first = next(iter(world["maps"]))
+      del world["maps"][first]
+      answer = self.ask("bestiary_tab", "entries", {"id": "add", "do": "press"},
+                        {str(self.bestiary): unsaved, str(self.bestiary.parent / "world.json"): world})
+      (_label, ((path, schema, data),)), = answer["steps"]
+      self.assertEqual((path, schema), (str(self.bestiary.resolve()), "capsule.bestiary/1"))
+      self.assertEqual([e["key"] for e in data["entries"]], ["moss", "fern"])
+      self.assertNotIn(first, answer["form"]["children"][1]["label"].split(","))
+      self.assertEqual(json.loads(self.bestiary.read_text(encoding="utf-8"))["entries"], [])
+
+   def test_tool_settings(self) -> None:
+      """!A tool's settings change the tool that paints; a tool without settings has no panel.
+      @return None
+      """
+      brush = self.reg.map_tools()[0]
+      self.ask("tool", brush.id)
+      answer = self.ask("tool", brush.id, {"id": "size", "do": "change", "value": 4})
+      self.assertEqual((answer["steps"], brush.size), ([], 4))
+      self.assertEqual(answer["form"]["children"][0]["value"], 4)
+      with self.assertRaisesRegex(DocumentError, "no native tool 'acme.parts/plain'"):
+         self.panels.answer({"view": 9, "part": "tool", "panel": "acme.parts/plain", "sources": {}, "event": None})
 
 
 if __name__ == "__main__":
