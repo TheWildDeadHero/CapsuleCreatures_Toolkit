@@ -3,29 +3,36 @@
 use std::path::Path;
 
 use super::StudioWindow;
-use crate::project::game_build::{Run, command_of, targets};
+use crate::project::game_build::{command_of, targets};
 use crate::studio::build::{
    BUILD_PAGE, BUILD_TARGET, DEBUG, DEBUG_PRESET, DEBUG_TARGET, EMULATOR, News, SHOW_LOG, START, STOP,
 };
 use crate::studio::form::{Element, Kind};
 use crate::studio::page::{Answer, Ask, AskKind};
 
-/// Before a kind of run in the question for its emulator, and in the one for its program.
+/// Before a target's id in the question for its emulator, and in the one for its program.
 const WHICH_EMULATOR: &str = "build.which.";
 const EMULATOR_PROGRAM: &str = "build.program.";
 
 /// The title of both questions.
 const CHOOSE_TITLE: &str = "Choose emulator";
 
-/// The names emulators' programs have.
-const PROGRAMS: [&str; 7] = [
-   "*.exe", "*.EXE", "mgba*", "mGBA*", "flycast*", "redream*", "lxdream*",
-];
+/// The names every program of Windows has.
+const WINDOWS_PROGRAMS: [&str; 2] = ["*.exe", "*.EXE"];
 
-/// The kind of run with a word.
-fn run_of(word: &str) -> Option<Run> {
-   let runs = targets().iter().map(|target| target.run);
-   runs.into_iter().find(|run| run.word() == word)
+/// The names the programs of every target's emulators have.
+fn emulator_programs() -> Vec<String> {
+   let named = targets()
+      .iter()
+      .flat_map(|target| target.package.emulator_programs());
+   let windows = WINDOWS_PROGRAMS.iter().map(ToString::to_string);
+   windows.chain(named.map(|name| format!("{name}*"))).collect()
+}
+
+/// The word of a target that emulators start.
+fn emulated(id: &str) -> Option<&'static str> {
+   let mut emulated = targets().iter().filter(|target| !target.is_native);
+   emulated.find(|target| target.id == id).map(|target| target.id)
 }
 
 impl StudioWindow {
@@ -50,8 +57,8 @@ impl StudioWindow {
                self.build.borrow_mut().choose_build(target);
             } else if let Some(target) = id.strip_prefix(DEBUG_TARGET) {
                self.build.borrow_mut().choose_debug(target);
-            } else if let Some(run) = id.strip_prefix(EMULATOR).and_then(run_of) {
-               self.ask_emulator(run);
+            } else if let Some(target) = id.strip_prefix(EMULATOR).and_then(emulated) {
+               self.ask_emulator(target);
             }
          }
       }
@@ -78,33 +85,35 @@ impl StudioWindow {
       self.build.borrow_mut().start(starts);
    }
 
-   fn ask_emulator(&mut self, run: Run) {
-      let chosen = self.build.borrow().emulator(run);
+   fn ask_emulator(&mut self, target: &str) {
+      let chosen = self.build.borrow().emulator(target);
       let used = chosen
          .as_deref()
          .unwrap_or("the first one found on this computer");
       let text = Element::new(Kind::Text, "text", format!("Emulator in use: {used}"));
-      let id = format!("{WHICH_EMULATOR}{}", run.word());
+      let id = format!("{WHICH_EMULATOR}{}", target);
       self.ask = Some(Ask::form(&id, CHOOSE_TITLE, "Choose program...", vec![text]).or("Look for one"));
    }
 
    /// Takes an answer about the build. Tells whether it was one.
    pub(super) fn answer_build(&mut self, id: &str, answer: &Answer) -> bool {
-      if let Some(run) = id.strip_prefix(WHICH_EMULATOR).and_then(run_of) {
+      if let Some(target) = id.strip_prefix(WHICH_EMULATOR).and_then(emulated) {
          match answer {
             Answer::Accept(_) => {
-               let chosen = self.build.borrow().emulator(run).unwrap_or_default();
+               let chosen = self.build.borrow().emulator(target).unwrap_or_default();
                let folder = Path::new(&chosen).parent().unwrap_or(Path::new(""));
-               let id = format!("{EMULATOR_PROGRAM}{}", run.word());
-               let ask = Ask::path(&id, AskKind::OpenFile, CHOOSE_TITLE, &PROGRAMS);
+               let id = format!("{EMULATOR_PROGRAM}{}", target);
+               let programs = emulator_programs();
+               let programs: Vec<&str> = programs.iter().map(String::as_str).collect();
+               let ask = Ask::path(&id, AskKind::OpenFile, CHOOSE_TITLE, &programs);
                self.ask = Some(ask.starting(folder.to_string_lossy()));
             }
-            Answer::Other => self.build.borrow_mut().set_emulator(run, ""),
+            Answer::Other => self.build.borrow_mut().set_emulator(target, ""),
             Answer::Cancel => {}
          }
-      } else if let Some(run) = id.strip_prefix(EMULATOR_PROGRAM).and_then(run_of) {
+      } else if let Some(target) = id.strip_prefix(EMULATOR_PROGRAM).and_then(emulated) {
          if let Some(program) = answer.name("path") {
-            self.build.borrow_mut().set_emulator(run, program);
+            self.build.borrow_mut().set_emulator(target, program);
             self.status = format!("{CHOOSE_TITLE}: {}", command_of(program).join(" "));
          }
       } else {

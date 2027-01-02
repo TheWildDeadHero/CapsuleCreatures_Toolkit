@@ -49,6 +49,7 @@ The first start asks how the Studio should look and work; *Settings > Configure 
 | `core/src/assets`, `animation`, `texts`, `screens` | sprites, animations, texts, fonts, text boxes, screens |
 | `core/src/battle`, `bestiary` | battle data, its structure and logic, the bestiary |
 | `core/src/audio` | songs, instruments, samples, MIDI import, the renderer for previews |
+| `core/src/packages` | what a game can be built for: the target packages in `../peridot/targets`, built into the program |
 | `core/src/project`, `plugins` | game projects, builds, samples and templates; plugins |
 | `core/src/compilers` | the engine's compilers (`tools/*.py` there), for checks and previews |
 | `core/src/studio` | the window as data: `form.rs` (controls), `canvas.rs` (pictures), `page.rs` (a page), `window.rs`, and a folder per page |

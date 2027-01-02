@@ -9,9 +9,11 @@ name: linux-ports
 
 on:
    push:
-      paths: ["lapis/**", "carnelian/**", "editor/capsule_studio/core/**", "peridot/**", ".github/workflows/linux-ports.yml"]
+      paths: ["lapis/**", "carnelian/**", "editor/capsule_studio/core/**", "peridot/**",
+              "turquoise/Tests/parity/project_checks/**", ".github/workflows/linux-ports.yml"]
    pull_request:
-      paths: ["lapis/**", "carnelian/**", "editor/capsule_studio/core/**", "peridot/**", ".github/workflows/linux-ports.yml"]
+      paths: ["lapis/**", "carnelian/**", "editor/capsule_studio/core/**", "peridot/**",
+              "turquoise/Tests/parity/project_checks/**", ".github/workflows/linux-ports.yml"]
    workflow_dispatch:
 
 concurrency:

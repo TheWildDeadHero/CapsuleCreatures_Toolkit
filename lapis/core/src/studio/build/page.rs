@@ -2,7 +2,7 @@
 
 use super::desk::{ALL_TARGETS, BUILD, BUILD_AND_DEBUG, BuildRef, News};
 use crate::error::Outcome;
-use crate::project::game_build::{Run, Target, targets};
+use crate::project::game_build::{Target, targets};
 use crate::studio::form::{Element, Input, Kind, MenuItem, Reveal};
 use crate::studio::page::Page;
 
@@ -17,7 +17,7 @@ pub(in crate::studio) const STOP: &str = "build.stop";
 pub(in crate::studio) const SHOW_LOG: &str = "build.log";
 pub(in crate::studio) const DEBUG_PRESET: &str = "build.preset";
 
-/// Before a target's id, or a kind of run, in a command.
+/// Before a target's id in a command.
 pub(in crate::studio) const BUILD_TARGET: &str = "build.target.";
 pub(in crate::studio) const DEBUG_TARGET: &str = "build.debug_target.";
 pub(in crate::studio) const EMULATOR: &str = "build.emulator.";
@@ -36,7 +36,7 @@ const SHOW_LOG_LABEL: &str = "Show build log";
 
 /// The targets that need an emulator.
 fn emulated() -> impl Iterator<Item = &'static Target> {
-   targets().iter().filter(|target| target.run != Run::Native)
+   targets().iter().filter(|target| !target.is_native)
 }
 
 fn emulator_label(target: &Target) -> String {
@@ -48,7 +48,7 @@ fn build_choices() -> Vec<(&'static str, &'static str)> {
    let all = (ALL_TARGETS, "All targets");
    targets()
       .iter()
-      .map(|target| (target.id, target.title))
+      .map(|target| (target.id, target.title.as_str()))
       .chain([all])
       .collect()
 }
@@ -87,12 +87,11 @@ impl Commands {
       makes.extend(show_log());
       let mut starts: Vec<MenuItem> = targets()
          .iter()
-         .map(|target| entry(DEBUG_TARGET, target.id, target.title, target.id == of_debug))
+         .map(|target| entry(DEBUG_TARGET, target.id, &target.title, target.id == of_debug))
          .collect();
       starts.push(MenuItem::line());
       starts.extend(
-         emulated()
-            .map(|target| MenuItem::new(format!("{EMULATOR}{}", target.run.word()), emulator_label(target))),
+         emulated().map(|target| MenuItem::new(format!("{EMULATOR}{}", target.id), emulator_label(target))),
       );
       starts.extend(show_log());
       let preset = if desk.is_debug() { "debug" } else { "release" };
@@ -169,7 +168,7 @@ impl BuildPage {
          Element::check(PRESET, "Debug preset", desk.is_debug())
             .with_tip("Build the debug preset (gba-debug, ...) instead of the release preset"),
       ];
-      let titles = targets().iter().map(|target| (target.id, target.title));
+      let titles = targets().iter().map(|target| (target.id, target.title.as_str()));
       let mut debug = vec![
          Element::button(
             DEBUG,
@@ -180,10 +179,10 @@ impl BuildPage {
          Element::choice(DEBUG_CHOICE, "for", desk.debug_choice(), titles),
       ];
       debug.extend(emulated().map(|target| {
-         let used = desk.emulator(target.run);
+         let used = desk.emulator(target.id);
          let used = used.as_deref().unwrap_or("the first one found on this computer");
          Element::button(
-            format!("{EMULATOR}{}", target.run.word()),
+            format!("{EMULATOR}{}", target.id),
             emulator_label(target),
             format!("Emulator in use: {used}"),
          )

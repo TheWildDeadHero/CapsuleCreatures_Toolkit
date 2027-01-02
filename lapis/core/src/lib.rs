@@ -15,6 +15,7 @@ pub mod error;
 pub mod gba_memory;
 pub mod json;
 pub mod map_contents;
+pub mod packages;
 pub mod plugins;
 pub mod project;
 pub mod python_text;

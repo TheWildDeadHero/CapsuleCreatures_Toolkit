@@ -57,10 +57,19 @@ DEBUG_KEY = "F5"
 STOP_KEY = "Shift+F5"
 ## The methods a page saves everything with, tried in order (World/Scripts/Battle, Assets, Project/Audio).
 SAVE_METHODS = ("save_all", "save_file", "save")
-## Program files for the Choose emulator... dialog.
-EMULATOR_FILTER = "Programs (*.exe *.EXE mgba* mGBA* flycast* redream* lxdream*);;All files (*)"
+## Names of Windows programs in the Choose emulator... dialog.
+WINDOWS_PROGRAMS = ("*.exe", "*.EXE")
 ## Windows programs, which run in Wine off Windows (No$GBA).
 WINDOWS_PROGRAM = ".exe"
+
+
+def _emulator_filter() -> str:
+   """!The program files the Choose emulator... dialog shows: those the target packages name.
+   @return the dialog's filter
+   """
+   emulators = [e for t in game_build.targets() for e in t.package.emulators]
+   named = [f"{program}*" for e in emulators for program in e.get("programs", [])]
+   return f"Programs ({' '.join([*WINDOWS_PROGRAMS, *named])});;All files (*)"
 
 
 def _settings() -> QtCore.QSettings:
@@ -473,7 +482,7 @@ class BuildBar(QtCore.QObject):
       elif box.clickedButton() is pick:
          path, _ = QtWidgets.QFileDialog.getOpenFileName(self._window, "Choose emulator",
                                                          str(Path(chosen[-1]).parent) if chosen else "",
-                                                         EMULATOR_FILTER)
+                                                         _emulator_filter())
          if path:
             self.set_emulator(target_id, path)
 
