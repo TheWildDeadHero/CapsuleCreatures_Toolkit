@@ -125,32 +125,61 @@ jobs:
               $data = "$env:LOCALAPPDATA/CapsuleCreatures"
               New-Item -ItemType Directory -Force report, $data | Out-Null
               [System.IO.File]::WriteAllText("$data/studio.json", '{"jade/view": "native"}')
-              $keyboard = New-Object -ComObject WScript.Shell
+              Add-Type -Namespace Screenshots -Name Desktop -MemberDefinition @"
+              [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr window, int how);
+              [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+              [DllImport("user32.dll")] public static extern void mouse_event(uint what, int x, int y, uint data, UIntPtr extra);
+              "@
+              $MAXIMIZE = 3
+              $BUTTON_DOWN = 2
+              $BUTTON_UP = 4
+
+              function Push-Mouse([int]$x, [int]$y)
+              {
+                 [Screenshots.Desktop]::SetCursorPos($x, $y) | Out-Null
+                 Start-Sleep -Milliseconds 300
+                 [Screenshots.Desktop]::mouse_event($BUTTON_DOWN, 0, 0, 0, [UIntPtr]::Zero)
+                 Start-Sleep -Milliseconds 80
+                 [Screenshots.Desktop]::mouse_event($BUTTON_UP, 0, 0, 0, [UIntPtr]::Zero)
+                 Start-Sleep -Seconds 1
+              }
+
+              # The job's own console goes out of the way.
+              (New-Object -ComObject Shell.Application).MinimizeAll()
 
               function Save-Picture([string]$name, [string]$game, [string[]]$keys)
               {
                  $world = Resolve-Path "$game/reference/project.json"
-                 $studio = Start-Process app/ProjectJade.exe -ArgumentList "`"$world`"" -WindowStyle Maximized -PassThru
+                 $studio = Start-Process app/ProjectJade.exe -ArgumentList "`"$world`"" -PassThru
                  Start-Sleep -Seconds $env:START_WAIT
+                 $studio.Refresh()
+                 [Screenshots.Desktop]::ShowWindow($studio.MainWindowHandle, $MAXIMIZE) | Out-Null
+                 Start-Sleep -Seconds 3
 
-                 # Alt+Space, X: the window's own menu entry for filling the screen, if it did not start that way.
-                 foreach ($key in @("% ", "x") + $keys)
+                 # A click on the empty part of the title bar gives the window the keys.
+                 Push-Mouse 560 18
+
+                 foreach ($key in $keys)
                  {
-                    $keyboard.AppActivate($studio.Id) | Out-Null
-                    $keyboard.SendKeys($key)
-                    Start-Sleep -Seconds 3
+                    [System.Windows.Forms.SendKeys]::SendWait($key)
+                    Start-Sleep -Seconds 4
                  }
 
+                 # The mouse rests on the taskbar, where it highlights nothing in the window.
+                 [Screenshots.Desktop]::SetCursorPos(300, 1060) | Out-Null
+                 Start-Sleep -Seconds 2
                  $picture = New-Object System.Drawing.Bitmap ([int]$env:SCREEN_WIDTH), ([int]$env:SCREEN_HEIGHT)
                  $drawing = [System.Drawing.Graphics]::FromImage($picture)
                  $drawing.CopyFromScreen([System.Drawing.Point]::Empty, [System.Drawing.Point]::Empty, $picture.Size)
                  $picture.Save("$PWD/report/$name.png")
                  Stop-Process -Id $studio.Id
+                 Start-Sleep -Seconds 2
               }
 
               Save-Picture "1-map" "MapSandbox" @()
               Save-Picture "2-scripts" "MapSandbox" @("^3")
-              Save-Picture "3-battle" "StarterBattle" @("^e", "species", "{ENTER}")
+              Save-Picture "3-battle" "StarterBattle" @("^4")
+              Save-Picture "4-battle-species" "StarterBattle" @("^e", "species", "{ENTER}")
               [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
          - name: Print the pictures
            run: |
