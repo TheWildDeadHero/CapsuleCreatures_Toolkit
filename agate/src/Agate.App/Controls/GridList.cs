@@ -49,6 +49,9 @@ internal sealed unsafe class GridList : SystemControl
       cell_text = Marshal.AllocHGlobal(LONGEST_TEXT * sizeof(char));
    }
 
+   /// <summary>Gives the menu of a row, or of none (-1).</summary>
+   public Func<int, IReadOnlyList<MenuEntry>>? menu_of { get; init; }
+
    /// <summary>Shows a table. The rows keep their place on the screen.</summary>
    public void show(Table wanted)
    {
@@ -108,7 +111,7 @@ internal sealed unsafe class GridList : SystemControl
 
       if (row < 0 || row >= table.rows.Count)
       {
-         return false;
+         return base.press_key(key);
       }
 
       switch (key)
@@ -126,7 +129,7 @@ internal sealed unsafe class GridList : SystemControl
                return true;
             }
 
-            return false;
+            return base.press_key(key);
 
          case InputCode.KEY_LEFT or InputCode.KEY_RIGHT:
             current_column = Math.Clamp(current_column + (key == InputCode.KEY_LEFT ? -1 : 1), 0,
@@ -136,7 +139,7 @@ internal sealed unsafe class GridList : SystemControl
             return true;
 
          default:
-            return false;
+            return base.press_key(key);
       }
    }
 
@@ -218,7 +221,7 @@ internal sealed unsafe class GridList : SystemControl
          case CommonCode.RIGHT_CLICK:
             int row = hit_under_mouse().item;
 
-            if (table.menu?.Invoke(row >= 0 && row < table.rows.Count ? row : -1) is { Count: > 0 } entries)
+            if (menu_of?.Invoke(row >= 0 && row < table.rows.Count ? row : -1) is { Count: > 0 } entries)
             {
                Menu.of(entries).pop_up();
             }

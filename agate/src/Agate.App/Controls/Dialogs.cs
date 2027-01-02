@@ -22,6 +22,7 @@ internal static unsafe class Dialogs
    /// <summary>Shows a message.</summary>
    public static void tell(string title, string message)
    {
+      using KeyboardPlace keyboard = KeyboardPlace.keep();
       Win32.MessageBoxW(top_window, message, title, DialogCode.ICON_INFORMATION);
    }
 
@@ -39,6 +40,7 @@ internal static unsafe class Dialogs
    /// <returns>True: save, false: discard, null: cancel.</returns>
    public static bool? ask_to_save(string question)
    {
+      using KeyboardPlace keyboard = KeyboardPlace.keep();
       return Win32.MessageBoxW(top_window, $"{question}\n\nSave the changes?", "Unsaved changes",
                                DialogCode.YES_NO_CANCEL | DialogCode.ICON_WARNING) switch
       {
@@ -88,6 +90,7 @@ internal static unsafe class Dialogs
    /// <summary>Asks for a color; null when cancelled.</summary>
    public static Rgba? ask_color(Rgba start)
    {
+      using KeyboardPlace keyboard = KeyboardPlace.keep();
       fixed (uint* mixed = custom_colors)
       {
          ColorDialog dialog = new()
@@ -122,6 +125,7 @@ internal static unsafe class Dialogs
    /// <summary>Asks for a folder; null when cancelled.</summary>
    public static string? ask_folder(string title)
    {
+      using KeyboardPlace keyboard = KeyboardPlace.keep();
       const int LONGEST_FOLDER = 1024;
       char* path = stackalloc char[LONGEST_FOLDER];
 
@@ -150,7 +154,8 @@ internal static unsafe class Dialogs
    /// <summary>The system's number of a color: blue, green, red from the highest byte.</summary>
    public static uint to_system(Rgba color) => PixelSurface.pack(new Rgba(color.b, color.g, color.r));
 
-   private static Rgba from_system(uint color)
+   /// <summary>The color with a number of the system.</summary>
+   public static Rgba from_system(uint color)
    {
       byte[] channels = BitConverter.GetBytes(color);
       return new Rgba(channels[0], channels[1], channels[2]);
@@ -160,6 +165,7 @@ internal static unsafe class Dialogs
    /// <returns>What it wrote, without the zeros at its end, or null.</returns>
    private static string? ask_path(FileQuestion question, uint flags, bool is_new)
    {
+      using KeyboardPlace keyboard = KeyboardPlace.keep();
       string patterns = string.Join(';', question.extensions.Select(extension => $"*{extension}"));
       string offered = (patterns.Length > 0 ? $"{patterns}\0{patterns}\0" : "") + "All files\0*.*\0\0";
       string extension = question.extensions.Count > 0 ? question.extensions[0].TrimStart('.') : "";

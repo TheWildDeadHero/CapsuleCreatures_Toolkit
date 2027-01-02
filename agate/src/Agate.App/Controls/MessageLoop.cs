@@ -154,6 +154,9 @@ internal sealed unsafe class MessageLoop : SynchronizationContext
          case WindowMessage.KEY_DOWN when target?.press_key((int)message.w) == true:
             return;
 
+         case WindowMessage.ALT_KEY_DOWN when target?.press_key((int)message.w | InputCode.WITH_ALT) == true:
+            return;
+
          // A box of several lines keeps all keys to itself, so Escape would not reach the dialog.
          case WindowMessage.KEY_DOWN when message.w == InputCode.KEY_ESCAPE && DialogWindow.open_dialog is not null &&
                                           target is CodeBox or TextBox { is_multiline: true }:

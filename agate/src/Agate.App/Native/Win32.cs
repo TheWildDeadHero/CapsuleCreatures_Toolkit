@@ -94,6 +94,12 @@ internal static unsafe partial class Win32
    public static partial nint GetFocus();
 
    [LibraryImport(USER)]
+   public static partial int IsWindowVisible(nint window);
+
+   [LibraryImport(USER)]
+   public static partial int IsWindowEnabled(nint window);
+
+   [LibraryImport(USER)]
    public static partial nint GetNextDlgTabItem(nint window, nint control, int is_backwards);
 
    [LibraryImport(USER)]

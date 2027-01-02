@@ -31,6 +31,9 @@ internal abstract class Shown(ShownPlace place)
    /// <summary>The controls, in the order the Tab key goes. What frames others comes last.</summary>
    public abstract IEnumerable<Element> elements { get; }
 
+   /// <summary>The controls that have the node's tip.</summary>
+   protected virtual IEnumerable<Element> tipped => elements;
+
    /// <summary>Its share of the free space.</summary>
    public double weight => node.weight;
 
@@ -124,11 +127,14 @@ internal abstract class Shown(ShownPlace place)
       }
    }
 
+   /// <summary>What the control adds to the height its node asks for.</summary>
+   protected virtual int extra_height => 0;
+
    /// <summary>The height it wants at a width.</summary>
-   public int wanted_height(int w) => node.height is double h ? (int)h : natural_height(w);
+   public int wanted_height(int w) => node.height is double h ? (int)h + extra_height : natural_height(w);
 
    /// <summary>The height below which it is no longer of use, at a width.</summary>
-   public int least_height(int w) => node.height is double h ? (int)h : natural_least_height(w);
+   public int least_height(int w) => node.height is double h ? (int)h + extra_height : natural_least_height(w);
 
    /// <summary>Puts its controls somewhere in their window.</summary>
    public abstract void arrange(PixelRect at);
@@ -199,13 +205,16 @@ internal abstract class Shown(ShownPlace place)
          return;
       }
 
-      foreach (Element element in elements)
+      if (before is null || before.tip != node.tip)
       {
-         if (before is null || before.tip != node.tip)
+         foreach (Element element in tipped)
          {
             home.tips.set(element.handle, node.tip);
          }
+      }
 
+      foreach (Element element in elements)
+      {
          element.is_enabled = node.enabled;
       }
    }

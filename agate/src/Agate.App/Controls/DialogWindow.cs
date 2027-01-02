@@ -22,12 +22,14 @@ internal sealed unsafe class DialogWindow : Window, IDisposable
    private bool? answer;
 
    /// <summary>Creates the dialog in the middle of its owner, not shown yet.</summary>
-   /// <param name="owner">The window it lies over, which waits for it.</param>
+   /// <param name="owner">The window it lies over, which waits for it; 0: there is none yet.</param>
    /// <param name="title">Its title.</param>
    /// <param name="width">Its width inside the frame.</param>
    /// <param name="text">The question; may be empty.</param>
    /// <param name="action">The label of the button that goes ahead.</param>
-   public DialogWindow(nint owner, string title, int width, string text, string action = "OK") : base(
+   /// <param name="refusal">The label of the other one.</param>
+   public DialogWindow(nint owner, string title, int width, string text, string action = "OK",
+                       string refusal = "Cancel") : base(
       find(owner), title, WindowStyle.DIALOG | WindowStyle.CLIP_CHILDREN,
       WindowStyle.EX_DIALOG_FRAME | WindowStyle.EX_CONTROL_PARENT, default)
    {
@@ -39,7 +41,7 @@ internal sealed unsafe class DialogWindow : Window, IDisposable
       button_width = Math.Max(LEAST_BUTTON_WIDTH, Fonts.measure(action).w + BUTTON_PADDING);
       label = new Label(this, text, true);
       ok = new Button(this, Menu.plain(action), accept, ButtonCode.STYLE_DEFAULT, DialogCode.OK);
-      cancel = new Button(this, "Cancel", refuse, 0, DialogCode.CANCEL);
+      cancel = new Button(this, refusal, refuse, 0, DialogCode.CANCEL);
       open_dialog = this;
       resize(0);
       finish_building();
@@ -83,10 +85,20 @@ internal sealed unsafe class DialogWindow : Window, IDisposable
    /// <summary>Closes the dialog as Cancel does.</summary>
    public void refuse() => answer = false;
 
+   /// <summary>Closes the dialog as the button that goes ahead does, if it can be pressed.</summary>
+   public void go_ahead()
+   {
+      if (ok.is_enabled)
+      {
+         accept();
+      }
+   }
+
    /// <summary>Shows the dialog until the user answers.</summary>
    /// <returns>Whether to go ahead.</returns>
    public bool run()
    {
+      using KeyboardPlace keyboard = KeyboardPlace.keep();
       Win32.EnableWindow(owner, 0);
       Win32.ShowWindow(handle, ShowMode.SHOW);
       (content ?? ok).take_focus();
@@ -172,8 +184,13 @@ internal sealed unsafe class DialogWindow : Window, IDisposable
          right = width, bottom = Metrics.MARGIN + text_height + below_text + Metrics.ROW + Metrics.MARGIN,
       };
       Win32.AdjustWindowRectEx(ref inside, WindowStyle.DIALOG, 0, WindowStyle.EX_DIALOG_FRAME);
-      Win32.GetWindowRect(window, out Rect around);
       PixelRect free = Screen.work_area;
+
+      if (Win32.GetWindowRect(window, out Rect around) == 0)
+      {
+         around = new Rect { left = free.x, top = free.y, right = free.right, bottom = free.bottom };
+      }
+
       int w = Math.Min(inside.right - inside.left, free.w);
       int h = Math.Min(inside.bottom - inside.top, free.h);
 

@@ -99,6 +99,17 @@ internal abstract unsafe class Window : Element
       }
    }
 
+   /// <summary>Keeps the screen as it is, or shows again what is there: while many controls come and go.</summary>
+   public void freeze(bool is_frozen)
+   {
+      send(WindowMessage.SET_REDRAW, is_frozen ? 0 : 1);
+
+      if (!is_frozen)
+      {
+         Win32.RedrawWindow(handle, null, 0, RedrawCode.EVERYTHING);
+      }
+   }
+
    /// <summary>Lays a top window out for the first time, once its controls exist.</summary>
    protected void finish_building()
    {
@@ -219,7 +230,7 @@ internal abstract unsafe class Window : Element
             return 0;
 
          case WindowMessage.COMMAND when l != 0 && find(l) is SystemControl control:
-            control.on_command(high(w));
+            control.on_command(high(w), low(w));
             return 0;
 
          case WindowMessage.SCROLL_ACROSS or WindowMessage.SCROLL_DOWN when l != 0:

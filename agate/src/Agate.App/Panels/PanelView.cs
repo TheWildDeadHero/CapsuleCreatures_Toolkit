@@ -1,6 +1,8 @@
 using Agate.App.Controls;
 using Agate.App.Native;
+using Agate.App.Views;
 using Agate.Painting;
+using Jade.Core.Pages.Native;
 using Jade.Core.Panels;
 
 namespace Agate.App.Panels;
@@ -10,6 +12,8 @@ internal sealed class PanelView : Window
 {
    private readonly Panel panel;
    private readonly PanelView? outer;
+   private readonly Action? catch_up;
+   private readonly bool is_arranged;
    private readonly ScrollPane pane;
    private Shown? shown;
    private bool is_waiting;
@@ -22,8 +26,14 @@ internal sealed class PanelView : Window
    /// <param name="parent">The window it is in.</param>
    /// <param name="panel">The panel.</param>
    /// <param name="outer">The view this one is part of, or null.</param>
-   public PanelView(Element parent, Panel panel, PanelView? outer = null) : base(parent)
+   /// <param name="catch_up">Called before changes are shown at once, where the panel shows a part of another one: it
+   /// tells this one what changed there.</param>
+   /// <param name="is_arranged">Whether the panel's lists have their actions already.</param>
+   public PanelView(Element parent, Panel panel, PanelView? outer = null, Action? catch_up = null,
+                    bool is_arranged = false) : base(parent)
    {
+      this.catch_up = catch_up;
+      this.is_arranged = is_arranged || !View.is_native;
       this.panel = panel;
       this.outer = outer;
       pane = new ScrollPane(this);
@@ -51,12 +61,20 @@ internal sealed class PanelView : Window
       if (!is_waiting)
       {
          is_waiting = true;
-         MessageLoop.later(show_now);
+         MessageLoop.later(show_waiting);
       }
    }
 
-   /// <summary>Shows the changes that wait, if there are any.</summary>
+   /// <summary>Shows the changes that wait, if there are any, also those of the panel this one shows a part of.
+   /// </summary>
    public void show_now()
+   {
+      catch_up?.Invoke();
+      show_waiting();
+   }
+
+   /// <summary>Shows the changes of this panel that wait, if there are any.</summary>
+   public void show_waiting()
    {
       // A control that goes may still hand in what was typed, in the middle of showing: that is shown after it.
       if (is_waiting && !is_gone && !is_showing)
@@ -145,6 +163,9 @@ internal sealed class PanelView : Window
    private void update_controls(Node view)
    {
       ShownPlace place = new(pane.inside, this);
+
+      // The Windows view has a list's buttons with the list.
+      view = is_arranged ? view : PageArranger.attach_actions(view);
 
       if (shown is not null && shown.can_show(view))
       {

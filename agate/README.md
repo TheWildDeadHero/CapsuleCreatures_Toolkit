@@ -14,6 +14,24 @@ there; `../jade/README.md` lists them. The map editor is the exception: its view
 Compared with ProjectJade's map editor, the layers and the border are two tabs instead of one scrolling pane, and the
 colors come from the system's color dialog.
 
+## Two views
+
+The first start asks how the program should look and work, and Tools > Options (Studio > Settings in the Python
+editor's view) changes it at any time. What is open stays open, with its unsaved changes.
+
+| View | What it is like |
+|---|---|
+| Windows (default) | older Windows programs: a toolbar below the menus, a tree of every page at the left, panes that can be closed and resized, a list's actions as small buttons above it, on its right-click menu and on keys, and a status bar |
+| Python editor | the Python editor: the pages in a list, their parts in tabs, the buttons below each list |
+
+Both show the same pages and make the same changes. `Jade.Core/Pages/Native` arranges a page for the Windows view, as it
+does for ProjectJade. The keys of the Windows view: Ctrl+E goes to a page or command by its name, Alt+Left and Alt+Right
+go back and forward, F1 explains the page, Ctrl+, opens the options; in a list F2 renames, Delete removes,
+and Alt+Up and Alt+Down move.
+
+The choice, the closed panes and their sizes are kept in `CapsuleCreatures/studio.json` in the user's local application
+data folder.
+
 As in ProjectJade, a world with scripts or a worlds tree, the Scripts page's checks and the engine's fonts need the
 engine's files: a folder named `engine` beside the program, or the environment variable `CAPSULE_ENGINE`.
 
@@ -63,11 +81,13 @@ the user.
 
 | Folder | Holds |
 |---|---|
-| `src/Agate.Painting` | the map, border, palette and pictures drawn into memory, and how a row or column shares its space; knows nothing about windows |
+| `src/Agate.Painting` | the map, border, palette and pictures drawn into memory, the small pictures of the toolbars, and how a row, a column or panes share their space; knows nothing about windows |
 | `src/Agate.App/Native` | the Windows functions, structures and numbers used |
 | `src/Agate.App/Controls` | windows, the system's controls, lists, tables, the code box and its word list, dialogs, menus, the message loop, texts carried between controls (`Carrying`), and views that scroll a drawing |
 | `src/Agate.App/Panels` | shows the pages of `Jade.Core`: one `Shown...` class for each kind of node, `PanelView` for a whole panel, `WindowHost` for what a panel asks of its window |
 | `src/Agate.App/Maps` | the map editor |
+| `src/Agate.App/Views` | the setting for the view, the question for it, what both views have in common, and the Python editor's layout |
+| `src/Agate.App/Classic` | the Windows view: `ClassicLayout` fills the window, `PageFrame` shows a page between its panes, `DockArea` places and drags panes, `ActionBar` holds a list's actions |
 | `src/Agate.App` | `Program`, `MainWindow` |
 | `tests/Agate.Painting.Tests` | unit tests of the drawing |
 
@@ -75,6 +95,7 @@ Three habits of ReactOS shaped the controls. Windows inside windows inside windo
 once they nest too deep, so `Window` lays itself out after a move instead of waiting to be told. `PlaySound`
 ends the program after a few sounds, so `WavPlayer` plays on the sound device itself. And the program ends without a
 word when a .NET thread that has done some work ends, so `Worker` does all background work on one thread that lasts.
+ReactOS' live environment can't write to the user's folder: there the question for the view comes at every start.
 
 Windows XP shaped some more. Tips are windows of their own over the main one: made inside it, they took the keyboard
 away from it. `TextBox` draws its hints itself, because XP's own ones lose the start of the first letter. .NET does
