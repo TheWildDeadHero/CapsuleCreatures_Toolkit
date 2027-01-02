@@ -33,6 +33,7 @@ What works in another way, or not yet:
 | Record performance | times by panel, not by function |
 | Colors | typed or picked in fields, not in a dialog |
 | Battle lists | reordered with Up and Down, not by dragging; values change in place, without an Apply button |
+| Target packages of a game's own | only the built-in ones are read; a game whose `"targets"` names its own needs the Python editor |
 | Effect items of a build | sorted with a choice above the table, not by its headings |
 | Very large game blocks of a test save | above 64 KiB the form shows the bytes the save states, not the zeros after them |
 
@@ -83,6 +84,7 @@ jade dump FILE                     print every map's compiled data as JSON
 | `src/Jade.Core/Compilers` | the engine's compilers in C#: maps, worlds, assets, scripts, battles, effects, sequences, audio |
 | `src/Jade.Core/Worlds`, `Editing`, `Drawing`, `Fields`, `Bestiaries` | what the World page edits; `MapSession`, the map editor without a window |
 | `src/Jade.Core/Assets`, `Audio`, `Battles`, `Scripts` | what those pages edit; `Audio/Playback` is the engine's mixer |
+| `src/Jade.Core/Packages` | what a game can be built for: the target packages in `../peridot/targets`, built into the program |
 | `src/Jade.Core/Projects`, `Games`, `Builds`, `Saves`, `Plugins`, `Engine` | the project file, new games, builds, test saves, plugins, the engine's folder and programs that are started |
 | `src/Jade.Cli` | the `jade` command, and the functions the comparison calls (`Probes`) |
 | `src/Jade.App` | the application: `MainWindow`, `Views/` (the choice, the Python editor's layout), `Native/` (the Windows layout), `Panels/` (a control for each kind of node), `Maps/` (the map editor), `Controls/` |

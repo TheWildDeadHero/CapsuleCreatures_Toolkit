@@ -15,7 +15,8 @@ internal static class BuildProbes
 
    private static object? plans(JsonObject request)
    {
-      IReadOnlyList<string>? starter = request.array("starter")?.OfType<string>().ToList();
+      GameStarter? starter = request.array("starter") is { } given ? new GameStarter(given.OfType<string>().ToList())
+         : null;
       return new JsonArray(BuildTarget.all.Select(target =>
       {
          BuildPlan plan = BuildPlan.of(ProjectManifest.open(request.text("path")!),

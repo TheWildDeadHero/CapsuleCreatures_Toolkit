@@ -59,11 +59,7 @@ internal sealed record BuildPlan(BuildTarget target, string name, string folder,
          configure.Add($"-DFETCHCONTENT_SOURCE_DIR_SDL2={sdl}");
       }
 
-      if (target.run_kind == RunKind.Gba && BuildTools.unusual_devkitpro is string kit)
-      {
-         configure.Add($"-DDEVKITPRO={kit}");
-      }
-
+      configure.AddRange(BuildTools.definitions(target).Select(entry => $"-D{entry.Key}={entry.Value}"));
       Dictionary<string, string> environment = BuildTools.environment(target);
       return new BuildPlan(target, name, folder,
       [
@@ -96,13 +92,13 @@ internal sealed record BuildPlan(BuildTarget target, string name, string folder,
    }
 
    /// <summary>The step that starts the built program.</summary>
-   /// <param name="starter">The command it is given to; empty: it starts itself.</param>
-   public BuildStep start(IReadOnlyList<string> starter)
+   /// <param name="starter">What starts it.</param>
+   public BuildStep start(GameStarter starter)
    {
       string program = output() ?? Path.Combine(folder, PROGRAM_PREFIX + name + target.endings[0]);
-      string title = starter.Count == 0 ? "Starting the game"
-         : $"Starting {Path.GetFileName(program)} in {Path.GetFileName(starter[^1])}";
-      return new BuildStep(title, [.. starter, program], Path.GetDirectoryName(program)!,
+      string title = starter.command.Count == 0 ? "Starting the game"
+         : $"Starting {Path.GetFileName(program)} in {Path.GetFileName(starter.command[^1])}";
+      return new BuildStep(title, starter.starting(program), Path.GetDirectoryName(program)!,
                            new Dictionary<string, string>());
    }
 }

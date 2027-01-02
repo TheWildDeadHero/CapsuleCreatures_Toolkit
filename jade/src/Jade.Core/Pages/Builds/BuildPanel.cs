@@ -172,7 +172,7 @@ internal sealed class BuildPanel(UserSettings settings, Func<Document?> project,
             ticked = target.id == debug_choice,
          }),
          new MenuEntry(),
-         .. BuildTarget.all.Where(target => target.run_kind != RunKind.Native).Select(target => new MenuEntry(
+         .. BuildTarget.all.Where(target => !target.is_native).Select(target => new MenuEntry(
             $"Choose {target.title} emulator...", () => attempt(() => choose_emulator(target)))),
          new MenuEntry(),
          log_entry(),
@@ -320,8 +320,8 @@ internal sealed class BuildPanel(UserSettings settings, Func<Document?> project,
    private void start_game()
    {
       BuildTarget target = plan!.target;
-      IReadOnlyList<string>? starter = emulator_of(target) is string chosen
-         ? BuildTools.command_of(chosen)
+      GameStarter? starter = emulator_of(target) is string chosen
+         ? BuildTools.starter_of(chosen)
          : BuildTools.starter(target);
 
       if (starter is not null && plan.output() is not null)
@@ -333,7 +333,7 @@ internal sealed class BuildPanel(UserSettings settings, Func<Document?> project,
       string problem = starter is null
          ? BuildTools.emulator_advice(target)
          : $"the build made no {BuildPlan.PROGRAM_PREFIX}{plan.name}{target.endings[0]} to start";
-      string hint = target.run_kind == RunKind.Native ? ""
+      string hint = target.is_native ? ""
          : $"\n\nBuild and Debug's drop-down has Choose {target.title} emulator...";
       add($"error: {problem}");
       failed.Add(target.title);

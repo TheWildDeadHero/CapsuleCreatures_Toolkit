@@ -1,8 +1,11 @@
+using System.Collections.Concurrent;
 using Jade.Core.Json;
+using Jade.Core.Packages;
 
 namespace Jade.Core.Compilers.Battles;
 
-/// <summary>What the engine holds on a platform.</summary>
+/// <summary>What the engine holds on a platform: what its target packages say, and the numbers here for one without a
+/// package.</summary>
 internal sealed record PlatformLimits
 {
    /// <summary>The platform that counts when none is named: the strictest.</summary>
@@ -62,16 +65,10 @@ internal sealed record PlatformLimits
    /// <summary>Most contacts.</summary>
    public int max_contacts { get; init; } = 512;
 
-   private static readonly PlatformLimits handheld = new()
-   {
-      max_stats = 10, max_record_bytes = 100, max_party_size = 6, max_battler_resources = 4, max_move_resources = 2,
-      max_passive_slots = 4, max_pockets = 8, max_bag_slots = 256, max_save_bytes = 65536, max_boxes = 16,
-      max_box_slots = 512, max_storage_bytes = 36864, max_combine_inputs = 4, max_nursery_slots = 4,
-      max_nurseries = 4, max_call_lists = 4, max_call_methods = 16, max_contacts = 128,
-   };
-
    /// <summary>The platforms a build may name.</summary>
    public static readonly IReadOnlyList<string> PLATFORMS = ["desktop", "headless", "gba", "dreamcast", "default"];
+
+   private static readonly ConcurrentDictionary<string, PlatformLimits> known = new();
 
    /// <summary>The limits of a platform, or of the strictest one for null.</summary>
    public static PlatformLimits of(string? platform)
@@ -80,6 +77,39 @@ internal sealed record PlatformLimits
       return !PLATFORMS.Contains(name)
          ? throw new ManifestError($"unknown platform {JsonText.repr(name)} (platforms: " +
                                    $"{string.Join(", ", PLATFORMS)})")
-         : name == DEFAULT_PLATFORM ? handheld : new PlatformLimits();
+         : known.GetOrAdd(name, read);
+   }
+
+   private static PlatformLimits read(string platform)
+   {
+      // The engine's own test build is no target, so no package describes it.
+      if (!TargetPackages.has(platform))
+      {
+         return new PlatformLimits();
+      }
+
+      int limit(string key) => TargetPackages.limit(platform, key);
+
+      return new PlatformLimits
+      {
+         max_stats = limit(nameof(max_stats)),
+         max_record_bytes = limit(nameof(max_record_bytes)),
+         max_party_size = limit(nameof(max_party_size)),
+         max_battler_resources = limit(nameof(max_battler_resources)),
+         max_move_resources = limit(nameof(max_move_resources)),
+         max_passive_slots = limit(nameof(max_passive_slots)),
+         max_pockets = limit(nameof(max_pockets)),
+         max_bag_slots = limit(nameof(max_bag_slots)),
+         max_save_bytes = limit(nameof(max_save_bytes)),
+         max_boxes = limit(nameof(max_boxes)),
+         max_box_slots = limit(nameof(max_box_slots)),
+         max_storage_bytes = limit(nameof(max_storage_bytes)),
+         max_combine_inputs = limit(nameof(max_combine_inputs)),
+         max_nursery_slots = limit(nameof(max_nursery_slots)),
+         max_nurseries = limit(nameof(max_nurseries)),
+         max_call_lists = limit(nameof(max_call_lists)),
+         max_call_methods = limit(nameof(max_call_methods)),
+         max_contacts = limit(nameof(max_contacts)),
+      };
    }
 }

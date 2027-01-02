@@ -6,10 +6,10 @@ name: jade
 
 on:
    push:
-      paths: ["jade/**", "editor/capsule_studio/core/**", "peridot/**",
+      paths: ["jade/**", "editor/capsule_studio/core/**", "peridot/**", "turquoise/Tests/parity/project_checks/**",
               "packaging/complete_editor.py", "packaging/notices/python/**", ".github/workflows/jade.yml"]
    pull_request:
-      paths: ["jade/**", "editor/capsule_studio/core/**", "peridot/**",
+      paths: ["jade/**", "editor/capsule_studio/core/**", "peridot/**", "turquoise/Tests/parity/project_checks/**",
               "packaging/complete_editor.py", "packaging/notices/python/**", ".github/workflows/jade.yml"]
    workflow_dispatch:
 
