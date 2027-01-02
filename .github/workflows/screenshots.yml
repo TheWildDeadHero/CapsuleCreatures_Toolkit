@@ -28,8 +28,8 @@ jobs:
       strategy:
          fail-fast: false
          matrix:
-            # GitHub's Macs with Apple processors had no free place, so Intel ones too.
-            system: [macos-26-intel, macos-15-intel, macos-26]
+            # Macs with Apple processors can be busy for hours, so Intel ones too.
+            system: [macos-26, macos-15, macos-26-intel, macos-15-intel]
       steps:
          - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
            with:
@@ -46,15 +46,97 @@ jobs:
          # In a bundle, so that the menu bar and the Dock show the application's own name.
          - name: Application
            run: |
-              swift build --package-path toolkit/turquoise -c release --product ProjectTurquoise
+              swift build --package-path toolkit/turquoise --product ProjectTurquoise
               contents="$PWD/CapsuleCreatures Studio.app/Contents"
               mkdir -p "$contents/MacOS"
               cp toolkit/turquoise/packaging/Info.plist "$contents/"
-              cp toolkit/turquoise/.build/release/ProjectTurquoise "$contents/MacOS/"
+              cp toolkit/turquoise/.build/debug/ProjectTurquoise "$contents/MacOS/"
               codesign --force --sign - "$PWD/CapsuleCreatures Studio.app"
-         # The Dock hides, so that the window can have the whole screen below the menu bar.
+         # The machine's screen starts at 1024x768. It gets a mode of the wanted size when it has one; otherwise a virtual
+         # display of that size becomes the main one, which lasts as long as the program that made it.
          - name: Screen
            run: |
+              cat > screen.m <<'END'
+              #import <AppKit/AppKit.h>
+
+              // Not in the SDK's headers: CoreGraphics' own classes for displays without a monitor.
+              @interface CGVirtualDisplayMode : NSObject
+              - (instancetype)initWithWidth:(unsigned)width height:(unsigned)height refreshRate:(double)rate;
+              @end
+              @interface CGVirtualDisplaySettings : NSObject
+              @property unsigned hiDPI;
+              @property(strong) NSArray* modes;
+              @end
+              @interface CGVirtualDisplayDescriptor : NSObject
+              @property(strong) NSString* name;
+              @property unsigned maxPixelsWide, maxPixelsHigh, productID, vendorID, serialNum;
+              @property CGSize sizeInMillimeters;
+              @property(strong) dispatch_queue_t queue;
+              @end
+              @interface CGVirtualDisplay : NSObject
+              @property(readonly) unsigned displayID;
+              - (instancetype)initWithDescriptor:(CGVirtualDisplayDescriptor*)descriptor;
+              - (BOOL)applySettings:(CGVirtualDisplaySettings*)settings;
+              @end
+
+              static const double REFRESH_RATE = 60.0;
+              static const double MILLIMETERS_PER_PIXEL = 0.27;
+
+              int main(int count, const char** words)
+              {
+                 const size_t width = (size_t)atoi(words[1]);
+                 const size_t height = (size_t)atoi(words[2]);
+                 const CGDirectDisplayID screen = CGMainDisplayID();
+                 NSDictionary* all = @{(__bridge NSString*)kCGDisplayShowDuplicateLowResolutionModes: @YES};
+                 NSArray* modes = CFBridgingRelease(CGDisplayCopyAllDisplayModes(screen, (__bridge CFDictionaryRef)all));
+
+                 for (id entry in modes)
+                 {
+                    CGDisplayModeRef mode = (__bridge CGDisplayModeRef)entry;
+                    printf("mode %zux%zu, %zu pixels wide\n", CGDisplayModeGetWidth(mode), CGDisplayModeGetHeight(mode),
+                           CGDisplayModeGetPixelWidth(mode));
+
+                    if (CGDisplayModeGetWidth(mode) == width && CGDisplayModeGetHeight(mode) == height &&
+                        CGDisplayModeGetPixelWidth(mode) == width)
+                    {
+                       CGDisplayConfigRef change;
+                       CGBeginDisplayConfiguration(&change);
+                       CGConfigureDisplayWithDisplayMode(change, screen, mode, NULL);
+                       printf("own mode: %d\n", CGCompleteDisplayConfiguration(change, kCGConfigureForSession));
+                       return 0;
+                    }
+                 }
+
+                 CGVirtualDisplayDescriptor* descriptor = [CGVirtualDisplayDescriptor new];
+                 descriptor.name = @"Screenshots";
+                 descriptor.maxPixelsWide = (unsigned)width;
+                 descriptor.maxPixelsHigh = (unsigned)height;
+                 descriptor.sizeInMillimeters = CGSizeMake(width * MILLIMETERS_PER_PIXEL, height * MILLIMETERS_PER_PIXEL);
+                 descriptor.productID = descriptor.vendorID = descriptor.serialNum = 1;
+                 descriptor.queue = dispatch_get_main_queue();
+                 CGVirtualDisplay* made = [[CGVirtualDisplay alloc] initWithDescriptor:descriptor];
+                 CGVirtualDisplaySettings* settings = [CGVirtualDisplaySettings new];
+                 settings.hiDPI = 0;
+                 settings.modes = @[[[CGVirtualDisplayMode alloc] initWithWidth:(unsigned)width height:(unsigned)height
+                                                                    refreshRate:REFRESH_RATE]];
+                 printf("virtual display: %d\n", [made applySettings:settings]);
+                 [NSThread sleepForTimeInterval:2];
+
+                 // The display at the origin is the main one.
+                 CGDisplayConfigRef change;
+                 CGBeginDisplayConfiguration(&change);
+                 CGConfigureDisplayOrigin(change, made.displayID, 0, 0);
+                 CGConfigureDisplayOrigin(change, screen, (int32_t)width, 0);
+                 printf("made main: %d\n", CGCompleteDisplayConfiguration(change, kCGConfigureForSession));
+                 fflush(stdout);
+                 dispatch_main();
+              }
+              END
+              clang -fobjc-arc -framework AppKit -framework CoreGraphics screen.m -o screen
+              RUNNER_TRACKING_ID="" nohup ./screen "$SCREEN_WIDTH" "$SCREEN_HEIGHT" > screen.log 2>&1 &
+              sleep 8
+              cat screen.log
+              # The Dock hides, so that the window can have the whole screen below the menu bar.
               defaults write com.apple.dock autohide -bool true
               killall Dock
               system_profiler SPDisplaysDataType
