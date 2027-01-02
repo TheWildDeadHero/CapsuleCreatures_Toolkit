@@ -15,9 +15,10 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
 - **Native panels** (plugin API 4): a plugin can describe a panel as data
   (`ctx.add_native_panel()`, `capsule_studio.plugins.native`) instead of
   building it with PySide6. Each editor can then draw it with its own
-  system's controls; the Python editor does so now, on every page that shows
-  plugin panels. The native editors still open plugin panels in a Python
-  editor window. Plugins for API 1 to 3 load as before.
+  system's controls. The Python editor, ProjectLapis and ProjectCarnelian do
+  so now, on every page that shows plugin panels; the other native editors
+  don't yet. Panels built with PySide6 still open in a Python editor window
+  there, and plugins for API 1 to 3 load as before.
   `examples/plugins/opponents_sample` shows one.
 - **ProjectLapis and ProjectCarnelian** (`lapis/`, `carnelian/`): the Studio
   as native Linux applications for KDE and GNOME, with every page and

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """!Native panels without Qt (plugin API 4, plugins/native.py): the forms check_form() takes and refuses, how a
-plugin registers one, and the sample examples/plugins/opponents_sample with its commands. The drawing is tested in
-test_qt_native_panels.py.
+plugin registers one, the sample examples/plugins/opponents_sample with its commands, and what an editor in another
+language gets from plugins/native_remote.py. The drawing is tested in test_qt_native_panels.py.
 """
 from __future__ import annotations
 
@@ -15,14 +15,17 @@ import tempfile
 import textwrap
 import unittest
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from capsule_studio.cli.main import main as cli  # noqa: E402
 from capsule_studio.core import project as project_core  # noqa: E402
+from capsule_studio.core.document import DocumentError  # noqa: E402
 from capsule_studio.plugins import loader, registry  # noqa: E402
 from capsule_studio.plugins import native as n  # noqa: E402
+from capsule_studio.plugins import native_remote  # noqa: E402
 from sample_data import copy_engine_apps  # noqa: E402
 
 ## The sample plugin.
@@ -115,7 +118,7 @@ class FormTests(unittest.TestCase):
       """!The module a plugin uses imports no Qt, so an editor of another system can run the plugin.
       @return None
       """
-      code = ("import sys\nfrom capsule_studio.plugins import native, registry\n"
+      code = ("import sys\nfrom capsule_studio.plugins import native, native_remote, registry\n"
               "sys.exit(any(m.startswith('PySide6') for m in sys.modules))")
       self.assertEqual(subprocess.run([sys.executable, "-c", code], cwd=EDITOR, check=False).returncode, 0)
 
@@ -165,8 +168,8 @@ class RegistrationTests(unittest.TestCase):
          self.assertIn(message, reg.errors[0][1])
 
 
-class SampleTests(unittest.TestCase):
-   """!The sample plugin's commands on a copy of the map sandbox game."""
+class SampleCase(unittest.TestCase):
+   """!A copy of the map sandbox game with the sample plugin."""
 
    def setUp(self) -> None:
       """!Copies the game and lists the sample in it.
@@ -186,6 +189,16 @@ class SampleTests(unittest.TestCase):
       ## The game's battle data.
       self.battle = project_core.game_files(project_core.open_project(self.project))["battle"]
 
+   def rewards(self) -> dict[str, int]:
+      """!The saved rewards.
+      @return {party: reward}
+      """
+      return {p["name"]: p["reward"] for p in json.loads(self.battle.read_text(encoding="utf-8"))["parties"]}
+
+
+class SampleTests(SampleCase):
+   """!The sample plugin's commands."""
+
    def run_cli(self, *args: object) -> tuple[int, str]:
       """!Runs one of the sample's commands.
       @param args  its arguments after the plugin's id
@@ -195,12 +208,6 @@ class SampleTests(unittest.TestCase):
       with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
          status = cli(["--project", str(self.project), SAMPLE_ID, *map(str, args)])
       return status, out.getvalue()
-
-   def rewards(self) -> dict[str, int]:
-      """!The saved rewards.
-      @return {party: reward}
-      """
-      return {p["name"]: p["reward"] for p in json.loads(self.battle.read_text(encoding="utf-8"))["parties"]}
 
    def test_commands(self) -> None:
       """!The commands list what the panel lists and change what its button changes.
@@ -216,6 +223,98 @@ class SampleTests(unittest.TestCase):
       self.assertEqual(self.rewards(), {"Novice Kit": 22, "Scholar Wen": 33, "Duo Ash & Bly": 28})
       status, out = self.run_cli("raise", self.project, 0)
       self.assertNotEqual(status, 0)
+
+
+class RemoteTests(SampleCase):
+   """!native_remote.Panels: what an editor written in another language sends and gets."""
+
+   def setUp(self) -> None:
+      """!Loads the sample.
+      @return None
+      """
+      super().setUp()
+      reg = registry.Registry()
+      loader.load_folders(reg, [self.project.parent.parent / "plugins" / "opponents_sample"])
+      self.assertEqual(reg.errors, [])
+      ## The panels of the editor that asks.
+      self.panels = native_remote.Panels(self.project, reg)
+
+   def ask(self, event: dict[str, Any] | None = None, sources: dict[str, Any] | None = None) -> dict[str, Any]:
+      """!Asks about the sample's panel.
+      @param event    what the user did
+      @param sources  {path: data} of the files with unsaved changes
+      @return the answer, as the editor reads it
+      """
+      request = {"view": 1, "panel": "opponents", "sources": sources or {}, "event": event}
+      return json.loads(json.dumps(self.panels.answer(request)))
+
+   def table(self, form: n.Node) -> n.Node:
+      """!The table of opponents.
+      @param form  the panel's form
+      @return its Node
+      """
+      pending = [form]
+      while pending:
+         node = pending.pop()
+         if node["kind"] == "table" and "Reward" in node["columns"]:
+            return node
+         pending += node.get("children", [])
+      self.fail("the form has no table of rewards")
+
+   def shown(self, answer: dict[str, Any]) -> dict[str, str]:
+      """!The rewards in an answer's form.
+      @param answer  the answer
+      @return {party: reward}
+      """
+      table = self.table(answer["form"])
+      reward = table["columns"].index("Reward")
+      return {row["cells"][0]: row["cells"][reward] for row in table["rows"]}
+
+   def test_steps(self) -> None:
+      """!An action answers the changed file and the new form, and writes nothing itself.
+      @return None
+      """
+      first = self.ask()
+      self.assertEqual((first["steps"], first["problems"]), ([], []))
+      self.assertIn([str(self.battle.resolve()), "capsule.battle/1"], first["opened"])
+      answer = self.ask({"id": "raise", "do": "press"})
+      (_label, files), = answer["steps"]
+      (path, schema, data), = files
+      self.assertEqual((path, schema), (str(self.battle.resolve()), "capsule.battle/1"))
+      self.assertEqual([p["reward"] for p in data["parties"]], [22, 33, 28])
+      self.assertEqual(self.shown(answer)["Scholar Wen"], "33")
+      self.assertEqual(self.rewards()["Scholar Wen"], 30)
+
+   def test_follows(self) -> None:
+      """!The form shows the editor's unsaved data, then the file again, also when that changed on disk.
+      @return None
+      """
+      data = json.loads(self.battle.read_text(encoding="utf-8"))
+      data["parties"][1]["reward"] = 501
+      self.assertEqual(self.shown(self.ask(sources={str(self.battle): data}))["Scholar Wen"], "501")
+      self.assertEqual(self.shown(self.ask())["Scholar Wen"], "30")
+      data["parties"][1]["reward"] = 50200
+      self.battle.write_text(json.dumps(data), encoding="utf-8")
+      self.assertEqual(self.shown(self.ask())["Scholar Wen"], "50200")
+
+   def test_problems(self) -> None:
+      """!A refused value is a problem and no step; a broken file shows why there is no form; a panel that the game
+      does not have is refused.
+      @return None
+      """
+      table = self.table(self.ask()["form"])
+      row = table["rows"][1]["key"]
+      answer = self.ask({"id": table["id"], "do": "edit", "value": "abc", "row": row,
+                         "column": table["columns"].index("Reward")})
+      self.assertEqual(answer["steps"], [])
+      self.assertIn("not 'abc'", answer["problems"][0][1])
+      self.battle.write_text("{", encoding="utf-8")
+      with contextlib.redirect_stderr(io.StringIO()) as log:
+         form = self.ask()["form"]
+      self.assertIn("Opponents cannot be shown: form()", form["children"][0]["label"])
+      self.assertIn("Opponents cannot be shown", log.getvalue())
+      with self.assertRaisesRegex(DocumentError, "no native panel 'other'"):
+         self.panels.answer({"view": 2, "panel": "other", "sources": {}, "event": None})
 
 
 if __name__ == "__main__":
