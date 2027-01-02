@@ -2,7 +2,7 @@
 # Builds "CapsuleCreatures Studio.app" for Intel and Apple processors. Needs macOS with Xcode.
 # Usage: packaging/make_app.sh [OUTPUT_FOLDER]   (default: dist, beside this folder)
 # The engine goes into the application too: the checkout CAPSULE_ENGINE names, or the one beside the toolkit. So does a
-# Python of its own, which is downloaded. That needs Python 3.12 or later here.
+# Python of its own, which is downloaded.
 set -eu
 
 cd "$(dirname "$0")/.."

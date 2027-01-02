@@ -177,7 +177,9 @@ def unpack(data: bytes, build: Download, dest: Path) -> Path:
          packed.extractall(dest)
    else:
       with tarfile.open(fileobj=io.BytesIO(data)) as packed:
-         packed.extractall(dest, filter="data")
+         # Python before 3.10.12 has no filters; the archive is the one whose hash is known there too.
+         packed.extraction_filter = getattr(tarfile, "data_filter", None)
+         packed.extractall(dest)
    return dest / build.root
 
 
