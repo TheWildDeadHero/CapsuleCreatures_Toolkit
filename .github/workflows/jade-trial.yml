@@ -1,0 +1,112 @@
+# Starts ProjectJade on Windows and photographs it. Only for this trial branch: nothing here is to be merged.
+# The pictures are printed as text (base64), for whoever can read a job's log but not fetch its artifacts.
+# Actions are pinned to full commit SHAs; the comment names the release tag.
+name: jade-trial
+
+on:
+   push:
+      branches: ["claude/project-thread-umh8wk-trial"]
+
+permissions:
+   contents: read
+
+env:
+   ENGINE_REPO: TheWildDeadHero/CapsuleCreatures_Engine
+   SCREEN_WIDTH: "1920"
+   SCREEN_HEIGHT: "1080"
+   # Seconds until a window shows its game.
+   START_WAIT: "20"
+
+jobs:
+   windows:
+      name: ProjectJade
+      runs-on: windows-2025
+      timeout-minutes: 30
+      defaults:
+         run:
+            shell: pwsh
+      steps:
+         - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+           with:
+              path: toolkit
+         - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+           with:
+              repository: ${{ env.ENGINE_REPO }}
+              path: engine
+         - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73   # v6.1.0
+           with:
+              dotnet-version: "10.0.x"
+         - name: Sample games of their own
+           run: |
+              $env:CAPSULE_ENGINE = "$PWD/engine"
+              $env:PYTHONPATH = "$PWD/toolkit/editor"
+              python toolkit/toolkit/env.py run capsule-studio sample copy sandbox_map "$PWD/MapSandbox"
+              python toolkit/toolkit/env.py run capsule-studio sample copy starter_battle "$PWD/StarterBattle"
+         - name: Application
+           run: dotnet publish toolkit/jade/src/Jade.App -c Release -p:Platform=x64 -o app
+         - name: Pictures
+           run: |
+              $env:CAPSULE_ENGINE = "$PWD/engine"
+              Set-DisplayResolution -Width $env:SCREEN_WIDTH -Height $env:SCREEN_HEIGHT -Force
+              Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+              Add-Type -Namespace Trial -Name Mouse -MemberDefinition '
+              [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+              [DllImport("user32.dll")] public static extern void mouse_event(uint what, int x, int y, int data, int extra);'
+              $data = "$env:LOCALAPPDATA/CapsuleCreatures"
+              New-Item -ItemType Directory -Force report, $data | Out-Null
+              $keyboard = New-Object -ComObject WScript.Shell
+
+              # Steps: "click X Y", "right X Y", "wheel X Y AMOUNT", "picture NAME", or keys.
+              function Run-Studio([string]$view, [string]$game, [string[]]$steps)
+              {
+                 [System.IO.File]::WriteAllText("$data/studio.json", "{`"jade/view`": `"$view`"}")
+                 $world = Resolve-Path "$game/reference/project.json"
+                 $studio = Start-Process app/ProjectJade.exe -ArgumentList "`"$world`"" -PassThru
+                 Start-Sleep -Seconds $env:START_WAIT
+                 $keyboard.AppActivate($studio.Id) | Out-Null
+
+                 foreach ($step in $steps)
+                 {
+                    $words = $step -split " "
+
+                    if ($words[0] -in "click", "right", "wheel")
+                    {
+                       [Trial.Mouse]::SetCursorPos([int]$words[1], [int]$words[2]) | Out-Null
+                       Start-Sleep -Milliseconds 300
+                       if ($words[0] -eq "click") { [Trial.Mouse]::mouse_event(2, 0, 0, 0, 0); [Trial.Mouse]::mouse_event(4, 0, 0, 0, 0) }
+                       if ($words[0] -eq "right") { [Trial.Mouse]::mouse_event(8, 0, 0, 0, 0); [Trial.Mouse]::mouse_event(16, 0, 0, 0, 0) }
+                       if ($words[0] -eq "wheel") { [Trial.Mouse]::mouse_event(2048, 0, 0, [int]$words[3], 0) }
+                    }
+                    elseif ($words[0] -eq "picture")
+                    {
+                       $picture = New-Object System.Drawing.Bitmap ([int]$env:SCREEN_WIDTH), ([int]$env:SCREEN_HEIGHT)
+                       $drawing = [System.Drawing.Graphics]::FromImage($picture)
+                       $drawing.CopyFromScreen([System.Drawing.Point]::Empty, [System.Drawing.Point]::Empty, $picture.Size)
+                       $picture.Save("$PWD/report/$($words[1]).png")
+                       continue
+                    }
+                    else { $keyboard.SendKeys($step) }
+
+                    Start-Sleep -Seconds 2
+                 }
+
+                 if ($studio.HasExited) { "ENDED $view $game with code $($studio.ExitCode)" }
+                 else { Stop-Process -Id $studio.Id }
+              }
+
+              $maximize = @("% ", "x")
+              Run-Studio native MapSandbox ($maximize + @("picture 1-map", "^3", "picture 2-scripts",
+                 "wheel 400 500 -1200", "picture 3-outline-down", "wheel 400 500 1200", "picture 4-outline-up",
+                 "click 1100 500", "^{END}", "picture 5-script-end"))
+              Run-Studio native StarterBattle ($maximize + @("^e", "species", "{ENTER}", "click 380 412",
+                 "right 380 316", "picture 6-species"))
+              Run-Studio python MapSandbox ($maximize + @("picture 7-python-map", "^3", "picture 8-python-scripts"))
+              if (Test-Path "$data/jade-errors.log") { "LOG"; Get-Content "$data/jade-errors.log" }
+         - name: Print the pictures
+           run: |
+              foreach ($picture in Get-ChildItem report/*.png)
+              {
+                 "picture $($picture.Name)"
+                 [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($picture)) -split "(.{1000})" -ne ""
+                 "end $($picture.Name)"
+              }
