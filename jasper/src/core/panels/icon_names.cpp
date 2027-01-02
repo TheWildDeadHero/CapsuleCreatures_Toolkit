@@ -75,12 +75,12 @@ constexpr auto kButtonIcons = std::to_array<IconWords>({
    {"check", "check"},
    {"play", "play"},
    {"run", "play"},
+   {"start", "play"},
    {"pause", "pause"},
    {"stop", "stop"},
    {"record", "record"},
    {"render", "audio"},
    {"build", "build"},
-   {"build and debug", "debug"},
    {"show build log", "listing"},
 
    // The map editor's tools beside the painting ones.

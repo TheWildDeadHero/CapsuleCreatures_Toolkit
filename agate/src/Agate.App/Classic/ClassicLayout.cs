@@ -4,6 +4,7 @@ using Agate.App.Panels;
 using Agate.App.Views;
 using Agate.Painting;
 using Jade.Core.Pages;
+using Jade.Core.Pages.Builds;
 using Jade.Core.Pages.Native;
 using Jade.Core.Panels;
 using Button = Jade.Core.Panels.Button;
@@ -30,11 +31,6 @@ internal sealed class ClassicLayout : StudioLayout
    private const string HELP_MENU = "Help";
    private const string OPEN_KEYS = "Ctrl+O";
    private const string SETTINGS_KEYS = "Ctrl+,";
-
-   /// <summary>The Studio's build buttons: where each is among them. The menu of its arrow comes after it.</summary>
-   private const int BUILD = 0;
-   private const int RUN = 2;
-   private const int STOP = 4;
 
    private readonly Studio studio;
    private readonly PaneMemory memory;
@@ -251,7 +247,7 @@ internal sealed class ClassicLayout : StudioLayout
    private void show_tools()
    {
       IReadOnlyList<(ActionRole role, MenuEntry entry)> quick = studio.quick_commands;
-      IReadOnlyList<Node> builds = studio.build_buttons;
+      BuildControls builds = studio.build_controls;
       tools.show(
       [
          new ToolItem(Glyph.Back, "Back (Alt+Left)", studio.go_back) { is_enabled = studio.can_go_back },
@@ -264,30 +260,45 @@ internal sealed class ClassicLayout : StudioLayout
             is_enabled = command.entry.enabled,
          }),
          null,
-         build_item(Glyph.Build, builds, BUILD), build_item(Glyph.Run, builds, RUN),
-         new ToolItem(Glyph.Stop, "Stop the build or the game (Shift+F5)", () => press(STOP))
-         {
-            is_enabled = builds[STOP].enabled,
-         },
+         list_item(Glyph.Build, builds.type, controls => controls.type),
+         list_item(Glyph.Target, builds.target, controls => controls.target),
+         build_item(Glyph.Run, builds.start, controls => controls.start),
+         build_item(Glyph.Stop, builds.stop, controls => controls.stop),
          null,
          new ToolItem(Glyph.Find, "Go to a page or command (Ctrl+E)", go_to),
          new ToolItem(Glyph.Help, "About this page (F1)", show_help) { is_enabled = help.Length > 0 },
       ]);
    }
 
-   private ToolItem build_item(Glyph glyph, IReadOnlyList<Node> builds, int index)
+   private ToolItem build_item(Glyph glyph, Button button, Func<BuildControls, Button> read)
    {
-      Button button = (Button)builds[index];
-      return new ToolItem(glyph, button.tip ?? button.label, () => press(index))
+      return new ToolItem(glyph, $"{button.label}: {button.tip}", () => press(read(studio.build_controls)))
       {
-         label = button.label, is_enabled = button.enabled,
-         open = place => Controls.Menu.of(((MenuButton)studio.build_buttons[index + 1]).entries).pop_up(place),
+         is_enabled = button.enabled,
       };
    }
 
-   private void press(int index)
+   /// <summary>A list as a button that shows what is chosen and drops down the others.</summary>
+   private ToolItem list_item(Glyph glyph, Choice list, Func<BuildControls, Choice> read)
    {
-      if (studio.build_buttons[index] is Button { enabled: true } button)
+      return new ToolItem(glyph, list.tip ?? "", null)
+      {
+         label = list.options[list.selected], is_enabled = list.enabled,
+         open = place => Controls.Menu.of(entries_of(read(studio.build_controls))).pop_up(place),
+      };
+   }
+
+   private static List<MenuEntry> entries_of(Choice list)
+   {
+      return list.options.Select((option, i) => new MenuEntry(option, () => list.select(i))
+      {
+         ticked = i == list.selected,
+      }).ToList();
+   }
+
+   private static void press(Button button)
+   {
+      if (button.enabled)
       {
          button.click();
       }

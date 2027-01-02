@@ -13,7 +13,7 @@ TEST(the_first_words_of_a_button_choose_its_icon)
    CHECK_EQUAL("add", icon_of_button("Add layer..."));
    CHECK_EQUAL("remove", icon_of_button("Remove"));
    CHECK_EQUAL("build", icon_of_button("Build starter_game"));
-   CHECK_EQUAL("debug", icon_of_button("Build and Debug starter_game"));
+   CHECK_EQUAL("play", icon_of_button("Start"));
    CHECK_EQUAL("play", icon_of_button("Run part"));
    CHECK_EQUAL("open", icon_of_button("Browse\u2026"));
 }

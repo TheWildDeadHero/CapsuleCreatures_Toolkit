@@ -1,4 +1,4 @@
-/// Builds the open game and starts it: the buttons above the pages, the Build menu, and the log of the builds.
+/// Builds the open game and starts it: the controls above the pages, the Build menu, and the log of the builds.
 ///
 /// Every page is saved first. What to build is remembered for each game, the emulators for all of them.
 public final class BuildPanel: Panel
@@ -7,9 +7,10 @@ public final class BuildPanel: Panel
    static let LOG = "build log"
 
    private static let BUILD = "Build"
-   private static let BUILD_AND_DEBUG = "Build and Debug"
+   private static let START = "Start"
+   private static let STOP = "Stop"
    private static let ALL = "all"
-   private static let ALL_TITLE = "All systems"
+   private static let ALL_TITLE = "All targets"
    private static let CHOOSE_EMULATOR = "Choose emulator"
    private static let CHOOSE_PROGRAM = "Choose program..."
    private static let LOOK = "Look for one"
@@ -17,8 +18,10 @@ public final class BuildPanel: Panel
    /// What is remembered: for a game and a name, and for a system's emulator.
    private static let CHOICES = "build/game/"
    private static let EMULATORS = "build/emulator/"
-   private static let ON = "1"
-   private static let OFF = "0"
+
+   /// The names of a game's choices.
+   private static let TYPE_CHOICE = "build_type"
+   private static let TARGET_CHOICE = "build"
 
    private let settings: UserSettings
 
@@ -44,7 +47,7 @@ public final class BuildPanel: Panel
       super.init()
 
       runner.on_change = { [weak self] in self?.refresh() }
-      runner.on_not_started = { [weak self] in self?.host.tell(BuildPanel.BUILD_AND_DEBUG, $0) }
+      runner.on_not_started = { [weak self] in self?.host.tell(BuildType.test.title, $0) }
       runner.on_finish = { [weak self] is_built, state in
          self?.is_log_shown = self?.is_log_shown == true || !is_built
          self?.say("Build: " + (is_built ? state.lowercased() : state))
@@ -79,21 +82,21 @@ public final class BuildPanel: Panel
       }
    }
 
-   private static func known(_ id: String?) -> String?
+   /// The kind of build chosen.
+   private var type: BuildType
    {
-      return id.flatMap { id in BuildTarget.ALL.contains { $0.id == id } ? id : nil }
+      return recall(BuildPanel.TYPE_CHOICE).flatMap(BuildType.init(rawValue:)) ?? .build
    }
 
-   /// What Build builds: a system's id, or all of them.
-   private var build_choice: String
+   /// What this kind of build can be made for: the systems' ids, and all of them where it takes that.
+   private var offered: [String] { BuildTarget.ALL.map(\.id) + (type.takes_all ? [BuildPanel.ALL] : []) }
+
+   /// The target chosen last, or the first when this kind of build can't be made for it.
+   private var target_choice: String
    {
-      let choice = recall("build")
-      return choice == BuildPanel.ALL ? BuildPanel.ALL : BuildPanel.known(choice) ?? BuildTarget.ALL[0].id
+      let offered = offered
+      return recall(BuildPanel.TARGET_CHOICE).flatMap { offered.contains($0) ? $0 : nil } ?? offered[0]
    }
-
-   private var debug_choice: String { BuildPanel.known(recall("debug")) ?? BuildTarget.ALL[0].id }
-
-   private var is_debug: Bool { recall("build_debug") == BuildPanel.ON }
 
    private func title(_ choice: String) -> String
    {
@@ -123,22 +126,24 @@ public final class BuildPanel: Panel
 
    // -- building -----------------------------------------------------------------------------------------------------
 
-   /// Builds the game for the systems chosen for Build.
+   /// Starts the chosen kind of build for the chosen target.
    public func build()
    {
-      let targets = BuildTarget.ALL.filter { build_choice == BuildPanel.ALL || $0.id == build_choice }
-      start(BuildPanel.BUILD, targets, is_debug: is_debug, is_run: false)
+      let choice = target_choice
+      start(type, BuildTarget.ALL.filter { choice == BuildPanel.ALL || $0.id == choice })
    }
 
-   /// Builds the game to find errors in it, then starts it.
-   public func build_and_debug()
+   /// Chooses Build and test, and starts it.
+   public func build_and_test()
    {
-      let targets = BuildTarget.ALL.filter { $0.id == debug_choice }
-      start(BuildPanel.BUILD_AND_DEBUG, targets, is_debug: true, is_run: true)
+      remember(BuildPanel.TYPE_CHOICE, BuildType.test.rawValue)
+      build()
    }
 
-   private func start(_ title: String, _ targets: [BuildTarget], is_debug: Bool, is_run: Bool)
+   private func start(_ type: BuildType, _ targets: [BuildTarget])
    {
+      let title = type.title
+
       guard let project = project() else
       {
          return host.tell(title, "Open a game first.")
@@ -163,7 +168,7 @@ public final class BuildPanel: Panel
          let engine = try self.engine(project)
          let plans = try targets.map
          {
-            chosen(try BuildPlan.make(project, for: $0, is_debug: is_debug, is_run: is_run, engine: engine,
+            chosen(try BuildPlan.make(project, for: $0, is_debug: type.is_debug, is_run: type.is_run, engine: engine,
                                       host: computer))
          }
          is_log_shown = true
@@ -195,24 +200,22 @@ public final class BuildPanel: Panel
 
    // -- what it shows ------------------------------------------------------------------------------------------------
 
-   private var build_entries: [MenuEntry]
+   private var type_entries: [MenuEntry]
    {
-      let systems = BuildTarget.ALL.map { ($0.id, $0.title) } + [(BuildPanel.ALL, BuildPanel.ALL_TITLE)]
-      let choice = build_choice
-      let is_debug = is_debug
-      return systems.map { id, title in
-         MenuEntry(title, ticked: id == choice) { [weak self] in self?.remember("build", id) }
-      } + [MenuEntry(), MenuEntry("Debug preset", ticked: is_debug)
-      { [weak self] in
-         self?.remember("build_debug", is_debug ? BuildPanel.OFF : BuildPanel.ON)
-      }]
+      let chosen = type
+      return BuildType.allCases.map { type in
+         MenuEntry(type.title, ticked: type == chosen)
+         { [weak self] in
+            self?.remember(BuildPanel.TYPE_CHOICE, type.rawValue)
+         }
+      }
    }
 
-   private var debug_entries: [MenuEntry]
+   private var target_entries: [MenuEntry]
    {
-      let choice = debug_choice
-      return BuildTarget.ALL.map { target in
-         MenuEntry(target.title, ticked: target.id == choice) { [weak self] in self?.remember("debug", target.id) }
+      let chosen = target_choice
+      return offered.map { id in
+         MenuEntry(title(id), ticked: id == chosen) { [weak self] in self?.remember(BuildPanel.TARGET_CHOICE, id) }
       }
    }
 
@@ -242,49 +245,56 @@ public final class BuildPanel: Panel
    {
       let choices = project() != nil
       return PageMenu(BuildPanel.BUILD, [
-         MenuEntry(BuildPanel.BUILD, enabled: can_build, shortcut: "b") { [weak self] in self?.build() },
-         MenuEntry("Build for", enabled: choices, entries: build_entries),
+         MenuEntry(BuildPanel.START, enabled: can_build, shortcut: "b") { [weak self] in self?.build() },
+         MenuEntry(BuildType.test.title, enabled: can_build, shortcut: "F5") { [weak self] in self?.build_and_test() },
+         MenuEntry(BuildPanel.STOP, enabled: is_running, shortcut: "shift+F5") { [weak self] in self?.stop() },
          MenuEntry(),
-         MenuEntry(BuildPanel.BUILD_AND_DEBUG, enabled: can_build, shortcut: "F5")
-         { [weak self] in
-            self?.build_and_debug()
-         },
-         MenuEntry("Build and Debug for", enabled: choices, entries: debug_entries),
-         MenuEntry("Stop", enabled: is_running, shortcut: "shift+F5") { [weak self] in self?.stop() },
-         MenuEntry()] + emulator_entries + [MenuEntry(), log_entry])
+         MenuEntry("Build type", enabled: choices, entries: type_entries),
+         MenuEntry("Target", enabled: choices, entries: target_entries),
+         MenuEntry("Emulators", entries: emulator_entries),
+         MenuEntry(),
+         log_entry])
    }
 
-   /// The buttons above the pages.
+   /// The controls above the pages.
    public var bar: Node
    {
-      let choices = project() != nil
+      let list = { (list: List) in
+         Node(.menu_button(self.title(of: list), self.entries(of: list))).with(tip: self.tip(of: list),
+                                                                               enabled: self.can_choose)
+      }
       let button = { (tool: Tool) in
          Node.button(tool.title) { [weak self] in self?.run(tool) }.with(tip: self.tip(of: tool),
                                                                           enabled: self.can_run(tool))
       }
-      return .row(
-         button(.build),
-         Node(.menu_button(title(build_choice), entries(of: .build))).with(tip: "What Build builds", enabled: choices),
-         button(.debug),
-         Node(.menu_button(title(debug_choice), entries(of: .debug)))
-            .with(tip: "What Build and Debug builds and starts", enabled: choices),
-         button(.stop))
+      return .row(list(.type), list(.target), button(.start), button(.stop))
    }
+
+   /// The lists of the build, for a window that shows them in its own way.
+   public enum List: String, CaseIterable
+   {
+      case type = "build type", target = "build target"
+
+      public var title: String { self == .type ? "Build Type" : "Target" }
+   }
+
+   /// Whether there is a game to choose for.
+   public var can_choose: Bool { project() != nil }
+
+   /// What is chosen in a list.
+   public func title(of list: List) -> String { list == .type ? type.title : title(target_choice) }
+
+   public func tip(of list: List) -> String { list == .type ? type.tip : "What the game is built for" }
+
+   /// What a list offers; the entry chosen is ticked.
+   public func entries(of list: List) -> [MenuEntry] { list == .type ? type_entries : target_entries }
 
    /// What the build's buttons do, for a window that shows them in its own way.
    public enum Tool: String, CaseIterable
    {
-      case build, debug, stop
+      case start, stop
 
-      public var title: String
-      {
-         switch self
-         {
-            case .build: return BuildPanel.BUILD
-            case .debug: return BuildPanel.BUILD_AND_DEBUG
-            case .stop: return "Stop"
-         }
-      }
+      public var title: String { self == .start ? BuildPanel.START : BuildPanel.STOP }
    }
 
    public func can_run(_ tool: Tool) -> Bool { tool == .stop ? is_running : can_build }
@@ -293,8 +303,7 @@ public final class BuildPanel: Panel
    {
       switch tool
       {
-         case .build: build()
-         case .debug: build_and_debug()
+         case .start: build()
          case .stop: stop()
       }
    }
@@ -303,25 +312,8 @@ public final class BuildPanel: Panel
    {
       switch tool
       {
-         case .build:
-            return "Build the game for \(title(build_choice)) (\(is_debug ? "debug" : "release") preset; ⌘B)"
-
-         case .debug:
-            return "Build the debug preset for \(title(debug_choice)) and start it (F5)"
-
-         case .stop:
-            return "Stop the build, or the game it started (⇧F5)"
-      }
-   }
-
-   /// What a button builds, to choose from; empty: there is nothing to choose.
-   public func entries(of tool: Tool) -> [MenuEntry]
-   {
-      switch tool
-      {
-         case .build: return build_entries
-         case .debug: return debug_entries + [MenuEntry()] + emulator_entries
-         case .stop: return []
+         case .start: return "\(type.tip) for \(title(target_choice)) (⌘B)"
+         case .stop: return "Stop the build, or the game it started (⇧F5)"
       }
    }
 

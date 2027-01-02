@@ -1,14 +1,18 @@
-"""!The Studio's Build and Build and Debug buttons, their Build menu and the Build log (core.game_build).
+"""!The Studio's build controls, their Build menu and the Build log (core.game_build).
 
-  - **Build** (Ctrl+B) builds the open game for the target chosen in its drop-down: this computer (the preset
-    family of the system the Studio runs on), the Game Boy Advance, the Dreamcast (not on Windows), or every one of
-    them; with the release preset unless the drop-down's Debug preset is ticked.
-  - **Build and Debug** (F5) builds the debug preset of the target chosen in its own drop-down and starts the
-    result: the executable, the ROM in mGBA (No$GBA when mGBA is not found), the disc image in Flycast. Its
-    drop-down's Choose emulator... names a program instead of looking for one.
-  - **Stop** (Shift+F5) stops the build, or the game it started.
+Two lists say what is built, and one button starts it:
 
-Both first save every page with unsaved changes (a page that fails to save stops the build). The steps are the
+  - The **build type**: Build makes the debug preset; Release build makes the release preset; Build and test makes the
+    debug preset and starts the result: the executable, the ROM in mGBA (No$GBA when mGBA is not found), the disc
+    image in Flycast.
+  - The **target**: one of those the packages describe (core.targets), this computer first. A release build can also
+    be made for all of them at once.
+  - **Start** (Ctrl+B) builds that. **Stop** (Shift+F5) stops the build, or the game it started.
+
+The Build menu has the same choices, Build and test at once (F5), and Choose emulator..., which names a program instead
+of looking for one.
+
+A build first saves every page with unsaved changes (a page that fails to save stops the build). The steps are the
 same as ./build PRESET --game FOLDER and `capsule-studio build`; their output goes to the Build log at the bottom
 of the window, which opens with the build. A target the game brings along ("target_packages") is listed too; the
 first build with one asks. The choices are remembered per game; the emulators for every game.
@@ -18,6 +22,7 @@ from __future__ import annotations
 import hashlib
 import sys
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -35,12 +40,45 @@ EMULATOR_KEY = "build/emulator/"
 PACKAGE_KEY = "build/package/"
 ## Title of the question about such a package.
 OWN_PACKAGE = "Target of this game"
-## The Build drop-down's choice that builds every target.
+## The target choice that builds every target (release builds only).
 ALL_TARGETS = "all"
-## Title of the Build button, its menu and its messages.
+## Title of that choice.
+ALL_TITLE = "All targets"
+## Title of the toolbar and of the Build menu.
 BUILD = "Build"
-## Title of the Build and Debug button, its menu and its messages.
-BUILD_AND_DEBUG = "Build and Debug"
+## Title of the button that starts the chosen build.
+START = "Start"
+
+
+@dataclass(frozen=True)
+class BuildType:
+   """!One entry of the build type list."""
+
+   ## Its name in the settings.
+   type_id: str
+   ## Shown in the list and in messages.
+   title: str
+   ## What it does, as a hint.
+   tip: str
+   ## Whether it makes the debug preset, and not the release preset.
+   debug: bool
+   ## Whether it starts the result.
+   run: bool
+   ## Whether it can be made for all targets at once.
+   all_targets: bool
+
+
+## Build: the debug preset, not started.
+BUILD_ONLY = BuildType("build", "Build", "Build the debug preset", True, False, False)
+## Release build: the release preset, for one target or all.
+RELEASE_BUILD = BuildType("release", "Release build", "Build the release preset", False, False, True)
+## Build and test: the debug preset, then the game.
+BUILD_AND_TEST = BuildType("test", "Build and test", "Build the debug preset and start it", True, True, False)
+## The build types in the order the list shows them; the first is the default.
+BUILD_TYPES = (BUILD_ONLY, RELEASE_BUILD, BUILD_AND_TEST)
+## The names of a game's remembered choices.
+TYPE_CHOICE, TARGET_CHOICE = "build_type", "build"
+
 ## Title of the Build log.
 LOG_TITLE = "Build log"
 ## Lines the Build log keeps (older ones are dropped).
@@ -49,10 +87,10 @@ LOG_LINES = 20000
 LOG_HEIGHT = 220
 ## Space around the Build log's row of buttons, pixels.
 LOG_MARGIN = 4
-## Build's shortcut.
+## Start's shortcut.
 BUILD_KEY = "Ctrl+B"
-## Build and Debug's shortcut.
-DEBUG_KEY = "F5"
+## Build and test's shortcut.
+TEST_KEY = "F5"
 ## Stop's shortcut.
 STOP_KEY = "Shift+F5"
 ## The methods a page saves everything with, tried in order (World/Scripts/Battle, Assets, Project/Audio).
@@ -160,15 +198,12 @@ class BuildBar(QtCore.QObject):
       ## Saves every page with unsaved changes.
       self._save_pages = save_pages
       targets = game_build.targets()
-      first = targets[0].target_id   # this computer's own target
       ## Every target this computer builds.
       self.targets = targets
-      ## The Build drop-down's choice (a target id or ALL_TARGETS).
-      self.build_choice = first
-      ## Whether Build uses the debug preset.
-      self.build_debug = False
-      ## The Build and Debug drop-down's choice.
-      self.debug_choice = first
+      ## The build type chosen.
+      self.build_type = BUILD_TYPES[0]
+      ## The target picked last (a target id or ALL_TARGETS); target_choice() is what the build type makes of it.
+      self._picked_target = targets[0].target_id   # this computer's own target
       ## Plans still to run.
       self._plans = []
       ## The steps still to run of the plan running.
@@ -194,101 +229,108 @@ class BuildBar(QtCore.QObject):
    # -- toolbar and menus -------------------------------------------------------------------------------------------
 
    def _build_actions(self) -> None:
-      """!The two drop-down buttons, Stop, and the Build menu holding the same actions.
+      """!The two lists, Start and Stop, and the Build menu holding the same choices.
       @return None
       """
       w = self._window
-      ## Build (the Build button's own action).
-      self.build_action = QtGui.QAction(BUILD, w)
+      ## Starts the chosen build.
+      self.build_action = QtGui.QAction(START, w)
       self.build_action.setShortcut(QtGui.QKeySequence(BUILD_KEY))
       self.build_action.triggered.connect(lambda _c=False: self.build())
-      ## Build and Debug.
-      self.debug_action = QtGui.QAction(BUILD_AND_DEBUG, w)
-      self.debug_action.setShortcut(QtGui.QKeySequence(DEBUG_KEY))
-      self.debug_action.triggered.connect(lambda _c=False: self.build_and_debug())
+      ## Chooses Build and test, and starts it.
+      self.test_action = QtGui.QAction(BUILD_AND_TEST.title, w)
+      self.test_action.setShortcut(QtGui.QKeySequence(TEST_KEY))
+      self.test_action.triggered.connect(lambda _c=False: self.build_and_test())
       ## Stop.
       self.stop_action = QtGui.QAction("Stop", w)
       self.stop_action.setShortcut(QtGui.QKeySequence(STOP_KEY))
+      self.stop_action.setToolTip(f"Stop the build, or the game it started ({STOP_KEY})")
       self.stop_action.setEnabled(False)
       self.stop_action.triggered.connect(lambda _c=False: self.stop())
       ## Show build log.
       self.log_action = self.log.toggleViewAction()
       self.log_action.setText("Show build &log")
 
-      ## The Build button's drop-down: what to build, and the preset.
-      self.build_menu = QtWidgets.QMenu(BUILD, w)
-      ## Debug preset instead of release.
-      self.debug_preset_action = QtGui.QAction("Debug preset", w)
-      self.debug_preset_action.setCheckable(True)
-      self.debug_preset_action.setToolTip("Build the debug preset (gba-debug, ...) instead of the release preset")
-      self.debug_preset_action.toggled.connect(lambda on: self._set_build_debug(on))
-      ## The Build and Debug button's drop-down: what to build and start, and the emulators.
-      self.debug_menu = QtWidgets.QMenu(BUILD_AND_DEBUG, w)
-      ## Target id (or ALL_TARGETS) -> its action in the Build drop-down.
-      self.build_choices = {}
-      ## Target id -> its action in the Build and Debug drop-down.
-      self.debug_choices = {}
-      ## Target id -> Choose emulator... action.
-      self.emulator_actions = {}
-      self._fill_menus()
+      ## The build type list.
+      self.type_list = self._list("Build type", lambda choice: self.choose_type(choice))
+      for t in BUILD_TYPES:
+         self.type_list.addItem(t.title, t.type_id)
+         self.type_list.setItemData(self.type_list.count() - 1, t.tip, QtCore.Qt.ItemDataRole.ToolTipRole)
+      ## The target list.
+      self.target_list = self._list("Target", lambda choice: self.choose_target(choice))
 
       ## The Build toolbar.
       self.toolbar = QtWidgets.QToolBar(BUILD, w)
       self.toolbar.setObjectName("build_toolbar")
       self.toolbar.setMovable(False)
-      ## The Build button (click: build; arrow: the drop-down).
-      self.build_button = self._menu_button(self.build_action, self.build_menu)
-      ## The Build and Debug button.
-      self.debug_button = self._menu_button(self.debug_action, self.debug_menu)
-      self.toolbar.addWidget(self.build_button)
-      self.toolbar.addWidget(self.debug_button)
+      self.toolbar.addWidget(self.type_list)
+      self.toolbar.addWidget(self.target_list)
+      self.toolbar.addAction(self.build_action)
       self.toolbar.addAction(self.stop_action)
       w.addToolBar(QtCore.Qt.ToolBarArea.TopToolBarArea, self.toolbar)
 
+      ## The Build menu's build types.
+      self.type_menu = QtWidgets.QMenu("Build t&ype", w)
+      group = QtGui.QActionGroup(self.type_menu)
+      ## Build type's name -> its action in the Build menu.
+      self.type_choices = {t.type_id: self._choice(self.type_menu, group, t.title, t.type_id, self.choose_type)
+                           for t in BUILD_TYPES}
+      ## The Build menu's targets.
+      self.target_menu = QtWidgets.QMenu("&Target", w)
+      ## Target id (or ALL_TARGETS) -> its action in the Build menu.
+      self.target_choices: dict[str, QtGui.QAction] = {}
+      ## The Build menu's emulators.
+      self.emulator_menu = QtWidgets.QMenu("&Emulators", w)
+      ## Target id -> Choose emulator... action.
+      self.emulator_actions: dict[str, QtGui.QAction] = {}
       ## The window's Build menu (the menu bar's; the Studio places it).
       self.menu = QtWidgets.QMenu("&Build", w)
       self.menu.addAction(self.build_action)
-      self.menu.addMenu(self.build_menu).setText("Build &target")
-      self.menu.addAction(self.debug_action)
-      self.menu.addMenu(self.debug_menu).setText("Build and Debug t&arget")
+      self.menu.addAction(self.test_action)
       self.menu.addAction(self.stop_action)
       self.menu.addSeparator()
+      self.menu.addMenu(self.type_menu)
+      self.menu.addMenu(self.target_menu)
+      self.menu.addMenu(self.emulator_menu)
+      self.menu.addSeparator()
       self.menu.addAction(self.log_action)
+      self._fill_targets()
       self.game_changed()
 
-   def _fill_menus(self) -> None:
-      """!Lists the targets in both drop-downs (again when a game with targets of its own opens or closes).
+   def _list(self, name: str, chosen: Callable[[str], None]) -> QtWidgets.QComboBox:
+      """!A drop-down list of the toolbar.
+      @param name    what it chooses, for screen readers
+      @param chosen  called with the data of the entry the user picks
+      @return the list
+      """
+      box = QtWidgets.QComboBox()
+      box.setAccessibleName(name)
+      box.setSizeAdjustPolicy(QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToContents)
+      box.activated.connect(lambda _index: chosen(box.currentData()))   # not when the program changes it
+      return box
+
+   def _fill_targets(self) -> None:
+      """!Lists the targets and their emulators in the Build menu (again when a game with targets of its own opens or
+      closes).
       @return None
       """
-      # Not QMenu.clear(): it also ends the actions that stay (PySide6 drops its hold on them).
-      kept = (self.debug_preset_action, self.log_action)
-      for menu in (self.build_menu, self.debug_menu):
+      for menu in (self.target_menu, self.emulator_menu):
          for action in menu.actions():
             menu.removeAction(action)
-            if action not in kept:
-               action.deleteLater()
-      group = QtGui.QActionGroup(self.build_menu)
-      self.build_choices = {t.target_id: self._choice(self.build_menu, group, t.title, t.target_id, True)
-                            for t in self.targets}
-      self.build_choices[ALL_TARGETS] = self._choice(self.build_menu, group, "All targets", ALL_TARGETS, True)
-      self.build_menu.addSeparator()
-      self.build_menu.addAction(self.debug_preset_action)
-      self.build_menu.addSeparator()
-      self.build_menu.addAction(self.log_action)
-      group = QtGui.QActionGroup(self.debug_menu)
-      self.debug_choices = {t.target_id: self._choice(self.debug_menu, group, t.title, t.target_id, False)
-                            for t in self.targets}
-      self.debug_menu.addSeparator()
-      self.emulator_actions = {}
+            action.deleteLater()
+      group = QtGui.QActionGroup(self.target_menu)
+      titles = [(t.target_id, t.title) for t in self.targets] + [(ALL_TARGETS, ALL_TITLE)]
+      self.target_choices.clear()
+      for i, title in titles:
+         self.target_choices[i] = self._choice(self.target_menu, group, title, i, self.choose_target)
+      self.emulator_actions.clear()
       for t in self.targets:
          if t.native:
             continue
-         a = QtGui.QAction(f"Choose {t.title} emulator...", self.debug_menu)
+         a = QtGui.QAction(f"Choose {t.title} emulator...", self.emulator_menu)
          a.triggered.connect(lambda _c=False, target_id=t.target_id: self.choose_emulator(target_id))
-         self.debug_menu.addAction(a)
+         self.emulator_menu.addAction(a)
          self.emulator_actions[t.target_id] = a
-      self.debug_menu.addSeparator()
-      self.debug_menu.addAction(self.log_action)
 
    def _targets_of_game(self) -> list[game_build.BuildTarget]:
       """!The targets for the open game. A package of the game that does not fit is reported in the Build log, and the
@@ -303,35 +345,22 @@ class BuildBar(QtCore.QObject):
          return game_build.targets()
 
    def _choice(self, menu: QtWidgets.QMenu, group: QtGui.QActionGroup, title: str, choice: str,
-               build: bool) -> QtGui.QAction:
-      """!One exclusive choice of a drop-down.
-      @param menu    the drop-down
+               chosen: Callable[[str], None]) -> QtGui.QAction:
+      """!One exclusive choice of a menu.
+      @param menu    the menu
       @param group   its exclusive group
       @param title   shown
-      @param choice  target id or ALL_TARGETS
-      @param build   True in the Build drop-down, False in Build and Debug's
+      @param choice  what it chooses
+      @param chosen  called with that
       @return the action
       """
       a = QtGui.QAction(title, menu)
       a.setCheckable(True)
       a.setData(choice)
       group.addAction(a)
-      a.triggered.connect(lambda _c=False, c=choice, b=build: self.choose(c, b))
+      a.triggered.connect(lambda _c=False: chosen(choice))
       menu.addAction(a)
       return a
-
-   def _menu_button(self, action: QtGui.QAction, menu: QtWidgets.QMenu) -> QtWidgets.QToolButton:
-      """!A toolbar button that runs an action and drops down a menu.
-      @param action  what a click does
-      @param menu    the drop-down
-      @return the button
-      """
-      b = QtWidgets.QToolButton()
-      b.setDefaultAction(action)
-      b.setMenu(menu)
-      b.setPopupMode(QtWidgets.QToolButton.ToolButtonPopupMode.MenuButtonPopup)
-      b.setToolButtonStyle(QtCore.Qt.ToolButtonStyle.ToolButtonTextOnly)
-      return b
 
    # -- choices -----------------------------------------------------------------------------------------------------
 
@@ -366,53 +395,57 @@ class BuildBar(QtCore.QObject):
       value = _settings().value(key, default) if key is not None else default
       return value if isinstance(value, str) else default
 
-   def choose(self, choice: str, build: bool) -> None:
-      """!Picks what a button builds.
-      @param choice  target id, or ALL_TARGETS (Build only)
-      @param build   True for the Build button, False for Build and Debug
+   def target_choice(self) -> str:
+      """!The target that is built: the one picked last, or this computer when the game has no such target or the
+      build type cannot build all of them.
+      @return a target id, or ALL_TARGETS
+      """
+      picked = self._picked_target
+      if picked == ALL_TARGETS and self.build_type.all_targets:
+         return picked
+      ids = [t.target_id for t in self.targets]
+      return picked if picked in ids else ids[0]
+
+   def choose_type(self, choice: str) -> None:
+      """!Picks the build type.
+      @param choice  a BuildType's type_id (another is ignored)
       @return None
       """
-      ids = {t.target_id for t in self.targets}
-      if build and (choice in ids or choice == ALL_TARGETS):
-         self.build_choice = choice
-         self._remember("build", choice)
-      elif not build and choice in ids:
-         self.debug_choice = choice
-         self._remember("debug", choice)
+      found = next((t for t in BUILD_TYPES if t.type_id == choice), None)
+      if found is not None:
+         self.build_type = found
+         self._remember(TYPE_CHOICE, choice)
       self._sync_choices()
 
-   def _set_build_debug(self, on: bool) -> None:
-      """!Build's preset: debug or release.
-      @param on  True for the debug preset
+   def choose_target(self, choice: str) -> None:
+      """!Picks what is built.
+      @param choice  a target id, or ALL_TARGETS for a release build (another is ignored)
       @return None
       """
-      self.build_debug = on
-      self._remember("build_debug", "1" if on else "0")
+      if choice in {t.target_id for t in self.targets} or (choice == ALL_TARGETS and self.build_type.all_targets):
+         self._picked_target = choice
+         self._remember(TARGET_CHOICE, choice)
       self._sync_choices()
-
-   def _title(self, choice: str) -> str:
-      """!What a choice is called.
-      @param choice  target id or ALL_TARGETS
-      @return its title
-      """
-      if choice == ALL_TARGETS:
-         return "All targets"
-      return next((t.title for t in self.targets if t.target_id == choice), choice)
 
    def _sync_choices(self) -> None:
-      """!Ticks the choices and names them in the buttons' tooltips.
+      """!Shows the choices in the lists and the menu, and names them in the tooltips.
       @return None
       """
-      self.build_choices[self.build_choice].setChecked(True)
-      self.debug_choices[self.debug_choice].setChecked(True)
-      self.debug_preset_action.blockSignals(True)
-      self.debug_preset_action.setChecked(self.build_debug)
-      self.debug_preset_action.blockSignals(False)
-      preset = "debug" if self.build_debug else "release"
-      self.build_action.setToolTip(f"Build the game for {self._title(self.build_choice)} ({preset} preset; "
-                                   f"{BUILD_KEY}). The arrow picks what to build.")
-      self.debug_action.setToolTip(f"Build the debug preset for {self._title(self.debug_choice)} and start it "
-                                   f"({DEBUG_KEY}). The arrow picks what to build and start.")
+      kind, choice = self.build_type, self.target_choice()
+      offered = [(t.target_id, t.title) for t in self.targets]
+      if kind.all_targets:
+         offered.append((ALL_TARGETS, ALL_TITLE))
+      self.type_list.setCurrentIndex(self.type_list.findData(kind.type_id))
+      self.target_list.clear()
+      for target_id, title in offered:
+         self.target_list.addItem(title, target_id)
+      self.target_list.setCurrentIndex(self.target_list.findData(choice))
+      self.type_choices[kind.type_id].setChecked(True)
+      self.target_choices[choice].setChecked(True)
+      self.target_choices[ALL_TARGETS].setVisible(kind.all_targets)
+      self.type_list.setToolTip(kind.tip)
+      self.target_list.setToolTip("What the game is built for")
+      self.build_action.setToolTip(f"{kind.tip} for {dict(offered)[choice]} ({BUILD_KEY})")
 
    def game_changed(self) -> None:
       """!Takes up the open game's remembered choices (the Studio calls it when a game opens).
@@ -421,14 +454,10 @@ class BuildBar(QtCore.QObject):
       found = self._targets_of_game()
       if [t.package for t in found] != [t.package for t in self.targets]:
          self.targets = found
-         self._fill_menus()
-      ids = {t.target_id for t in found}
-      first = found[0].target_id
-      choice = self._recall("build", first)
-      self.build_choice = choice if choice in ids or choice == ALL_TARGETS else first
-      choice = self._recall("debug", first)
-      self.debug_choice = choice if choice in ids else first
-      self.build_debug = self._recall("build_debug", "0") == "1"
+         self._fill_targets()
+      kind = self._recall(TYPE_CHOICE, BUILD_TYPES[0].type_id)
+      self.build_type = next((t for t in BUILD_TYPES if t.type_id == kind), BUILD_TYPES[0])
+      self._picked_target = self._recall(TARGET_CHOICE, found[0].target_id)
       self._sync_choices()
       self._sync_enabled()
 
@@ -439,7 +468,7 @@ class BuildBar(QtCore.QObject):
       has_game = self._project_path() is not None
       building = self.process is not None and not self.running_game
       self.build_action.setEnabled(has_game and not building)
-      self.debug_action.setEnabled(has_game and not building)
+      self.test_action.setEnabled(has_game and not building)
       self.stop_action.setEnabled(self.process is not None)
       self.log.stop_button.setEnabled(self.process is not None)
 
@@ -489,27 +518,13 @@ class BuildBar(QtCore.QObject):
    # -- building ----------------------------------------------------------------------------------------------------
 
    def build(self) -> bool:
-      """!Build: the Build drop-down's choice and preset.
+      """!Starts the chosen build type for the chosen target: saves every page, plans the builds and starts the first.
       @return True when the build started
       """
-      ids = None if self.build_choice == ALL_TARGETS else [self.build_choice]
-      return self._start(ids, self.build_debug, False)
-
-   def build_and_debug(self) -> bool:
-      """!Build and Debug: the debug preset of the drop-down's choice, then the game.
-      @return True when the build started
-      """
-      return self._start([self.debug_choice], True, True)
-
-   def _start(self, ids: list[str] | None, debug: bool, run: bool) -> bool:
-      """!Saves every page, plans the builds and starts the first.
-      @param ids    target ids, or None for every target
-      @param debug  True for debug presets
-      @param run    True to start the result
-      @return True when the build started
-      """
+      kind, choice = self.build_type, self.target_choice()
+      ids = None if choice == ALL_TARGETS else [choice]
       path = self._project_path()
-      title = BUILD_AND_DEBUG if run else BUILD
+      title = kind.title
       if path is None:
          report_failure(self._window, title, "Open a game first.")
          return False
@@ -523,11 +538,11 @@ class BuildBar(QtCore.QObject):
       try:
          if not self._own_packages_allowed(path, ids):
             return False
-         builds = game_build.plans(path, ids, debug, run)
+         builds = game_build.plans(path, ids, kind.debug, kind.run)
       except (ValueError, KeyError) as e:
          report_failure(self._window, title, str(e))
          return False
-      if run:   # an emulator chosen in Build and Debug's drop-down comes before the ones found
+      if kind.run:   # an emulator chosen in the Build menu comes before the ones found
          for b in builds:
             command = None if b.target.native else self.emulator(b.target.target_id)
             if command is not None:
@@ -547,6 +562,13 @@ class BuildBar(QtCore.QObject):
       self._failed = []
       self._next_plan()
       return True
+
+   def build_and_test(self) -> bool:
+      """!Chooses Build and test, and starts it.
+      @return True when the build started
+      """
+      self.choose_type(BUILD_AND_TEST.type_id)
+      return self.build()
 
    def _own_packages_allowed(self, path: Path, ids: list[str] | None) -> bool:
       """!Asks before the first build with a package the game brings along; the answer Yes is remembered for the
@@ -588,7 +610,7 @@ class BuildBar(QtCore.QObject):
       self._finish()
 
    def _next_step(self) -> None:
-      """!Starts the plan's next step; after the last, the game (Build and Debug) or the next plan.
+      """!Starts the plan's next step; after the last, the game (Build and test) or the next plan.
       @return None
       """
       plan = self._plan
@@ -604,7 +626,7 @@ class BuildBar(QtCore.QObject):
       self._launch(self._steps.pop(0), False)
 
    def _start_game(self, plan: game_build.BuildPlan, output: Path | None) -> None:
-      """!Starts the built game (Build and Debug).
+      """!Starts the built game (Build and test).
       @param plan    the plan just built
       @param output  what it made, or None
       @return None
@@ -616,8 +638,8 @@ class BuildBar(QtCore.QObject):
          self.log.add(f"error: {problem}")
          self._failed.append(plan.target.title)
          hint = "" if plan.target.native else \
-            f"\n\nBuild and Debug's drop-down has Choose {plan.target.title} emulator..."
-         report_failure(self._window, BUILD_AND_DEBUG, f"Built, but not started: {problem}.{hint}")
+            f"\n\nThe Build menu has Choose {plan.target.title} emulator... under Emulators."
+         report_failure(self._window, BUILD_AND_TEST.title, f"Built, but not started: {problem}.{hint}")
          self._next_plan()
          return
       assert plan.starter is not None
@@ -626,7 +648,7 @@ class BuildBar(QtCore.QObject):
    def _launch(self, step: game_build.Step, game: bool) -> None:
       """!Runs one step's program.
       @param step  the step
-      @param game  True for the game (Build and Debug's last step)
+      @param game  True for the game (Build and test's last step)
       @return None
       """
       self.log.add(f"== {step.title}")

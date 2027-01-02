@@ -1,6 +1,7 @@
 //! The Build page: what to build and start, and the log.
 
-use super::desk::{ALL_TARGETS, BUILD, BUILD_AND_DEBUG, BuildRef, News};
+use super::desk::{ALL_TARGETS, BUILD, BuildDesk, BuildRef, News};
+use super::kind::{BUILD_AND_TEST, BUILD_TYPES};
 use crate::error::Outcome;
 use crate::project::game_build::{Target, targets};
 use crate::studio::form::{Element, Input, Kind, MenuItem, Reveal};
@@ -12,20 +13,18 @@ pub const BUILD_PAGE: &str = "build";
 /// The commands of the Build menu and the page; each starts with [`COMMANDS`].
 pub(in crate::studio) const COMMANDS: &str = "build.";
 pub(in crate::studio) const START: &str = "build.start";
-pub(in crate::studio) const DEBUG: &str = "build.debug";
+pub(in crate::studio) const TEST: &str = "build.test";
 pub(in crate::studio) const STOP: &str = "build.stop";
 pub(in crate::studio) const SHOW_LOG: &str = "build.log";
-pub(in crate::studio) const DEBUG_PRESET: &str = "build.preset";
 
-/// Before a target's id in a command.
+/// Before the id of a build type or a target in a command.
+pub(in crate::studio) const BUILD_TYPE: &str = "build.type.";
 pub(in crate::studio) const BUILD_TARGET: &str = "build.target.";
-pub(in crate::studio) const DEBUG_TARGET: &str = "build.debug_target.";
 pub(in crate::studio) const EMULATOR: &str = "build.emulator.";
 
 /// The page's own elements.
-const BUILD_CHOICE: &str = "build_choice";
-const DEBUG_CHOICE: &str = "debug_choice";
-const PRESET: &str = "debug_preset";
+const TYPE_CHOICE: &str = "type_choice";
+const TARGET_CHOICE: &str = "target_choice";
 const CLEAR: &str = "clear";
 const COPY: &str = "copy";
 const FOLLOW: &str = "follow";
@@ -33,6 +32,11 @@ const LOG: &str = "log";
 
 /// What opens the page with the log.
 const SHOW_LOG_LABEL: &str = "Show build log";
+
+/// The button that starts the chosen build, and what the lists are called.
+const START_LABEL: &str = "Start";
+const TYPE_LABEL: &str = "Build type";
+const TARGET_LABEL: &str = "Target";
 
 /// The targets that need an emulator.
 fn emulated() -> impl Iterator<Item = &'static Target> {
@@ -43,73 +47,59 @@ fn emulator_label(target: &Target) -> String {
    format!("Choose {} emulator...", target.title)
 }
 
-/// What Build can make: the choice and its title.
-fn build_choices() -> Vec<(&'static str, &'static str)> {
-   let all = (ALL_TARGETS, "All targets");
+/// What the chosen build type can be made for: the choice and its title.
+fn target_choices(desk: &BuildDesk) -> Vec<(&'static str, &'static str)> {
+   let all = desk
+      .build_type()
+      .takes_all_targets
+      .then_some((ALL_TARGETS, "All targets"));
    targets()
       .iter()
       .map(|target| (target.id, target.title.as_str()))
-      .chain([all])
+      .chain(all)
       .collect()
+}
+
+/// What a click on Start does.
+fn start_tip(desk: &BuildDesk) -> String {
+   let choice = desk.target_choice();
+   let known = target_choices(desk).into_iter().find(|(id, _)| *id == choice);
+   let target = known.map_or(choice, |(_, title)| title);
+   format!("{} for {target} (Ctrl+B)", desk.build_type().tip)
 }
 
 /// The commands of a build.
 struct Commands {
-   build: MenuItem,
-   debug: MenuItem,
+   start: MenuItem,
+   test: MenuItem,
    stop: MenuItem,
-   /// What Build makes.
-   build_choices: Vec<MenuItem>,
-   /// What Build and Debug makes and starts.
-   debug_choices: Vec<MenuItem>,
+   types: Vec<MenuItem>,
+   targets: Vec<MenuItem>,
+   emulators: Vec<MenuItem>,
 }
 
 impl Commands {
    fn of(build: &BuildRef) -> Self {
       let desk = build.borrow();
       let can_build = desk.has_game() && !desk.is_building();
-      let entry = |prefix: &str, id: &str, title: &str, is_chosen: bool| {
-         MenuItem::new(format!("{prefix}{id}"), title).marked(is_chosen)
-      };
-      let show_log = || [MenuItem::line(), MenuItem::new(SHOW_LOG, SHOW_LOG_LABEL)];
-      let choices = build_choices();
-      let title_of = |id: &str| {
-         let known = choices.iter().find(|(known, _)| *known == id);
-         known.map_or(id.to_string(), |(_, title)| title.to_string())
-      };
-      let (of_build, of_debug) = (desk.build_choice(), desk.debug_choice());
-      let mut makes: Vec<MenuItem> = choices
-         .iter()
-         .map(|(id, title)| entry(BUILD_TARGET, id, title, *id == of_build))
-         .collect();
-      makes.push(MenuItem::line());
-      makes.push(entry(DEBUG_PRESET, "", "Debug preset", desk.is_debug()));
-      makes.extend(show_log());
-      let mut starts: Vec<MenuItem> = targets()
-         .iter()
-         .map(|target| entry(DEBUG_TARGET, target.id, &target.title, target.id == of_debug))
-         .collect();
-      starts.push(MenuItem::line());
-      starts.extend(
-         emulated().map(|target| MenuItem::new(format!("{EMULATOR}{}", target.id), emulator_label(target))),
-      );
-      starts.extend(show_log());
-      let preset = if desk.is_debug() { "debug" } else { "release" };
-      let build_tip = format!(
-         "Build the game for {} ({preset} preset; Ctrl+B). The arrow picks what to build.",
-         title_of(of_build)
-      );
-      let debug_tip = format!(
-         "Build the debug preset for {} and start it (F5). The arrow picks what to build and start.",
-         title_of(of_debug)
-      );
+      let types = BUILD_TYPES.iter().map(|known| {
+         MenuItem::new(format!("{BUILD_TYPE}{}", known.id), known.title)
+            .with_tip(known.tip)
+            .marked(known == desk.build_type())
+      });
+      let targets = target_choices(&desk).into_iter().map(|(id, title)| {
+         MenuItem::new(format!("{BUILD_TARGET}{id}"), title).marked(id == desk.target_choice())
+      });
+      let emulators =
+         emulated().map(|target| MenuItem::new(format!("{EMULATOR}{}", target.id), emulator_label(target)));
       Self {
-         build: MenuItem::command(START, BUILD, "Ctrl+B", can_build).with_tip(build_tip),
-         debug: MenuItem::command(DEBUG, BUILD_AND_DEBUG, "F5", can_build).with_tip(debug_tip),
+         start: MenuItem::command(START, START_LABEL, "Ctrl+B", can_build).with_tip(start_tip(&desk)),
+         test: MenuItem::command(TEST, BUILD_AND_TEST.title, "F5", can_build).with_tip(BUILD_AND_TEST.tip),
          stop: MenuItem::command(STOP, "Stop", "Shift+F5", desk.is_running())
             .with_tip("Stop the build or the game (Shift+F5)"),
-         build_choices: makes,
-         debug_choices: starts,
+         types: types.collect(),
+         targets: targets.collect(),
+         emulators: emulators.collect(),
       }
    }
 }
@@ -120,23 +110,26 @@ pub(in crate::studio) fn build_menu(build: &BuildRef) -> MenuItem {
    MenuItem::submenu(
       BUILD,
       vec![
-         commands.build,
-         MenuItem::submenu("Build target", commands.build_choices),
-         commands.debug,
-         MenuItem::submenu("Build and Debug target", commands.debug_choices),
+         commands.start,
+         commands.test,
          commands.stop,
+         MenuItem::line(),
+         MenuItem::submenu(TYPE_LABEL, commands.types),
+         MenuItem::submenu(TARGET_LABEL, commands.targets),
+         MenuItem::submenu("Emulators", commands.emulators),
          MenuItem::line(),
          MenuItem::new(SHOW_LOG, SHOW_LOG_LABEL),
       ],
    )
 }
 
-/// The build's part of the tool bar: each entry's own choices are beside it.
+/// The build's part of the tool bar: an entry with others inside is a list of which one is chosen, the rest are buttons.
 pub(in crate::studio) fn build_tools(build: &BuildRef) -> Vec<MenuItem> {
    let commands = Commands::of(build);
    vec![
-      commands.build.with_items(commands.build_choices),
-      commands.debug.with_items(commands.debug_choices),
+      MenuItem::new(TYPE_CHOICE, TYPE_LABEL).with_items(commands.types),
+      MenuItem::new(TARGET_CHOICE, TARGET_LABEL).with_items(commands.targets),
+      commands.start,
       commands.stop,
    ]
 }
@@ -162,23 +155,19 @@ impl BuildPage {
    fn controls(&self) -> Vec<Element> {
       let desk = self.build.borrow();
       let can_build = desk.has_game() && !desk.is_building();
+      let types = BUILD_TYPES.iter().map(|known| (known.id, known.title));
       let build = vec![
-         Element::button(START, BUILD, "Build the game (Ctrl+B)").when(can_build),
-         Element::choice(BUILD_CHOICE, "for", desk.build_choice(), build_choices()),
-         Element::check(PRESET, "Debug preset", desk.is_debug())
-            .with_tip("Build the debug preset (gba-debug, ...) instead of the release preset"),
+         Element::choice(TYPE_CHOICE, TYPE_LABEL, desk.build_type().id, types)
+            .with_tip(desk.build_type().tip),
+         Element::choice(
+            TARGET_CHOICE,
+            TARGET_LABEL,
+            desk.target_choice(),
+            target_choices(&desk),
+         ),
+         Element::button(START, START_LABEL, start_tip(&desk)).when(can_build),
       ];
-      let titles = targets().iter().map(|target| (target.id, target.title.as_str()));
-      let mut debug = vec![
-         Element::button(
-            DEBUG,
-            BUILD_AND_DEBUG,
-            "Build the debug preset and start the game (F5)",
-         )
-         .when(can_build),
-         Element::choice(DEBUG_CHOICE, "for", desk.debug_choice(), titles),
-      ];
-      debug.extend(emulated().map(|target| {
+      let emulators = emulated().map(|target| {
          let used = desk.emulator(target.id);
          let used = used.as_deref().unwrap_or("the first one found on this computer");
          Element::button(
@@ -186,7 +175,7 @@ impl BuildPage {
             emulator_label(target),
             format!("Emulator in use: {used}"),
          )
-      }));
+      });
       let log = vec![
          Element::text("state", desk.state()).growing(),
          Element::button(STOP, "Stop", "Stop the build or the game (Shift+F5)").when(desk.is_running()),
@@ -197,7 +186,7 @@ impl BuildPage {
       let row = |id: &str, children| Element::group(Kind::Row, id, children);
       vec![
          row("build_row", build),
-         row("debug_row", debug),
+         row("emulator_row", emulators.collect()),
          row("log_row", log),
       ]
    }
@@ -246,9 +235,8 @@ impl Page for BuildPage {
       let mut desk = self.build.borrow_mut();
 
       match (id, &input) {
-         (BUILD_CHOICE, Input::Value(choice)) => desk.choose_build(choice),
-         (DEBUG_CHOICE, Input::Value(choice)) => desk.choose_debug(choice),
-         (PRESET, _) => desk.set_debug(input.flag()),
+         (TYPE_CHOICE, Input::Value(choice)) => desk.choose_type(choice),
+         (TARGET_CHOICE, Input::Value(choice)) => desk.choose_target(choice),
          (CLEAR, _) => desk.clear_log(),
          (COPY, _) => {
             let lines: Vec<&str> = desk.log().lines().collect();

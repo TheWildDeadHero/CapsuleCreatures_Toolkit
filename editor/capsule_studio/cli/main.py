@@ -45,7 +45,7 @@ COMMAND_MODULES = ["assets_cmds", "sprite_cmds", "text_cmds", "world_cmds", "fie
                    "usage_cmds",
                    # D-36 package 3 step 3C: a game's build usage and its exclusion manifest
                    "exclude_cmds",
-                   # the Studio's Build and Build and Debug buttons (core.game_build)
+                   # the Studio's build types (core.game_build)
                    "build_cmds",
                    # the engine's bestiary module: a game's bestiary (core.bestiary, the Bestiary page)
                    "bestiary_cmds",

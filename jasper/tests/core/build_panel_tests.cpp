@@ -117,21 +117,21 @@ TEST(build_runs_the_steps_and_shows_the_log)
 {
    Workshop shop;
    CHECK(!shop.panel().is_shown());
-   press(shop.panel().buttons(), "Build");
+   press(shop.panel().buttons(), "Start");
    CHECK(shop.panel().is_busy());
    CHECK(shop.panel().is_shown());
-   CHECK(tests::throws<DocumentError>([&] { press(shop.panel().buttons(), "Build"); }));
+   CHECK(tests::throws<DocumentError>([&] { press(shop.panel().buttons(), "Start"); }));
    shop.finish();
-   CHECK(shop.has_line("configured desktop-release"));
+   CHECK(shop.has_line("configured desktop-debug"));
    CHECK(shop.has_line("built quest for"));
    CHECK_EQUAL(shop.panel().lines().back(), "==== Done");
    CHECK_EQUAL(code_of(shop.panel().view(), "log").color("a\nx error: b\n").size(), size_t{1});
 }
 
-TEST(build_and_debug_starts_the_game)
+TEST(build_and_test_starts_the_game)
 {
    Workshop shop;
-   press(shop.panel().buttons(), "Build and Debug");
+   shop.panel().build_and_test();
    shop.finish();
    CHECK(shop.has_line("configured desktop-debug"));
    CHECK(shop.has_line("playing"));
@@ -142,29 +142,48 @@ TEST(build_failure_and_missing_programs_are_told)
 {
    Workshop shop;
    shop.files.write("engine/BROKEN", "");
-   press(shop.panel().buttons(), "Build");
+   press(shop.panel().buttons(), "Start");
    shop.finish();
    CHECK(shop.has_line("failed (exit status 3)"));
    CHECK(shop.panel().lines().back().starts_with("==== Failed: "));
 
    shop.program("cmake", "#!/bin/sh\necho cmake version 3.10.0\n");
-   press(shop.panel().buttons(), "Build");
+   press(shop.panel().buttons(), "Start");
    CHECK(shop.host.asked().back().find("CMake 3.24 or newer (found 3.10)") != std::string::npos);
 }
 
 TEST(build_choices_are_remembered)
 {
    Workshop shop;
-   auto choose = [&](const std::string& label)
+   auto entries = [&](const std::string& menu)
    {
-      std::vector<MenuEntry> entries = shop.panel().menu().entries.at(1).entries;
-      std::ranges::find(entries, label, &MenuEntry::label)->click();
+      std::vector<MenuEntry> shown = shop.panel().menu().entries;
+      return std::ranges::find(shown, menu, &MenuEntry::label)->entries;
    };
-   choose("All targets");
-   choose("Debug preset");
-   press(shop.panel().buttons(), "Build");
+   auto choose = [&](const std::string& menu, const std::string& label)
+   {
+      std::vector<MenuEntry> offered = entries(menu);
+      std::ranges::find(offered, label, &MenuEntry::label)->click();
+   };
+   auto takes_all = [&]
+   {
+      return entries("Target").back().label == "All targets";
+   };
+
+   // Only a release build is offered for all targets.
+   CHECK(!takes_all());
+   choose("Build type", "Release build");
+   CHECK(takes_all());
+   choose("Target", "All targets");
+   CHECK(entries("Target").back().is_ticked);
+   choose("Build type", "Build and test");
+   CHECK(!takes_all());
+   CHECK(entries("Target").front().is_ticked);
+   choose("Build type", "Release build");
+
+   press(shop.panel().buttons(), "Start");
    shop.finish();
-   CHECK(shop.has_line("configured desktop-debug"));
+   CHECK(shop.has_line("configured desktop-release"));
    CHECK(shop.has_line("error: Dreamcast: missing KallistiOS"));
    CHECK(shop.panel().lines().back().find("Dreamcast") != std::string::npos);
 }
@@ -173,7 +192,7 @@ TEST(build_is_stopped)
 {
    Workshop shop;
    shop.program("cmake", "#!/bin/sh\n[ \"$1\" = --version ] && echo version 3.30 || sleep 60\n");
-   press(shop.panel().buttons(), "Build");
+   press(shop.panel().buttons(), "Start");
    CHECK(shop.panel().is_busy());
    press(shop.panel().buttons(), "stop build");
    CHECK(!shop.panel().is_busy());

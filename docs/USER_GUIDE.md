@@ -105,8 +105,8 @@ The first scene makes the game run as soon as it is built:
 
 The game's `"name"` keeps letters, digits and `_` (`My Game` becomes
 `My_Game`): the engine builds it as `capsule_<name>`. Build and run it with
-the Studio's **Build** and **Build and Debug** buttons ([Building and
-running a game](#building-and-running-a-game)), or with the umbrella's
+the Studio's **Build** toolbar ([Building and running a
+game](#building-and-running-a-game)), or with the umbrella's
 `./build PRESET --game FOLDER` (`./build gba-release --game
 ~/Games/MyGame`: `MyGame/build/gba-release/capsule_MyGame.gba`); the
 umbrella's getting-started guide (B7) has every step. The **GBA memory**
@@ -362,23 +362,27 @@ unsaved changes. The Studio's World page holds them all in one window.
 
 ### Building and running a game
 
-The **Build** toolbar at the top of the Studio builds the open game:
+The **Build** toolbar at the top of the Studio builds the open game. Two
+lists say what to build, and **Start** (Ctrl+B) builds it:
 
-- **Build** (Ctrl+B) builds the target picked in its drop-down (the arrow
-  beside it): **This PC** (the system the Studio runs on: Linux, macOS or
-  Windows), **Game Boy Advance**, **Dreamcast** (not on Windows), or **All
-  targets**. It uses the release preset unless the drop-down's **Debug
-  preset** is ticked.
-- **Build and Debug** (F5) builds the debug preset of the target picked in
-  its own drop-down, then starts it: the program on this PC, the ROM in mGBA
-  (No$GBA when mGBA is not found; in Wine off Windows), the disc image in
-  Flycast (Redream or lxdream otherwise). **Choose ... emulator...** in the
-  drop-down names the emulator's program instead; **Look for one** goes back
-  to the one found.
-- **Stop** (Shift+F5) stops the build, or the game it started. Building
-  again while the game runs stops the game first.
+- The **build type**:
+  - **Build** makes the debug preset.
+  - **Release build** makes the release preset, the one to give to players.
+  - **Build and test** makes the debug preset, then starts it: the program on
+    this PC, the ROM in mGBA (No$GBA when mGBA is not found; in Wine off
+    Windows), the disc image in Flycast (Redream or lxdream otherwise). F5
+    picks this type and starts it at once.
+- The **target**: **This PC** (the system the Studio runs on: Linux, macOS or
+  Windows), **Game Boy Advance**, **Dreamcast** (not on Windows), and the
+  targets the game brings along. For a release build the list also has **All
+  targets**.
 
-Both save every page with unsaved changes first; a page that cannot be
+**Stop** (Shift+F5) stops the build, or the game it started. Building again
+while the game runs stops the game first. The **Build** menu has the same
+choices. Its **Emulators** menu has **Choose ... emulator...**, which names an
+emulator's program; **Look for one** goes back to the one found.
+
+Every page with unsaved changes is saved first; a page that cannot be
 saved stops the build. The build is the same as the umbrella's `./build
 PRESET --game FOLDER`: the result goes to the game's `build/PRESET/`
 folder (`build/gba-debug/capsule_MyGame.gba`). Every command and its output
@@ -412,8 +416,8 @@ capsule-studio regions label MyGame/data/world.json region north "North Shore"  
 capsule-studio regions advanced MyGame/data/world.json --duplicate-display-names on   # shown names may repeat
 capsule-studio regions map-set MyGame/data/world.json cave flight_menu subregion    # a map's own (advanced)
 capsule-studio usage MyGame --build build/gba-release          # what the game's data uses (its usage report)
-capsule-studio build MyGame --target gba                       # the Build button (release; --debug for debug)
-capsule-studio build MyGame --target gba --run                 # Build and Debug: build, then start it in mGBA
+capsule-studio build MyGame --target gba                       # Release build (--debug for Build)
+capsule-studio build MyGame --target gba --run                 # Build and test: build, then start it in mGBA
 capsule-studio build MyGame --list                             # the targets this computer builds, and what is missing
 ```
 

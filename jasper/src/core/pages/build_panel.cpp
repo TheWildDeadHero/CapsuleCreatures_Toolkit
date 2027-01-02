@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "builds/build_tools.h"
+#include "builds/build_type.h"
 #include "builds/command_text.h"
 #include "collections.h"
 #include "errors.h"
@@ -21,7 +22,7 @@ namespace
 {
 
 constexpr const char* kBuild = "Build";
-constexpr const char* kBuildAndDebug = "Build and Debug";
+constexpr const char* kStart = "Start";
 constexpr const char* kAllTargets = "all";
 
 /// @name What the user's choices are remembered as
@@ -29,9 +30,7 @@ constexpr const char* kAllTargets = "all";
 constexpr const char* kGameChoices = "build/game/";
 constexpr const char* kEmulators = "build/emulator/";
 constexpr const char* kTarget = "build";
-constexpr const char* kDebugTarget = "debug";
-constexpr const char* kWithDebug = "build_debug";
-constexpr const char* kYes = "true";
+constexpr const char* kType = "build_type";
 ///@}
 
 constexpr const char* kPoints = "\u2026";
@@ -125,75 +124,68 @@ Node BuildPanel::view()
 
 Node BuildPanel::buttons()
 {
+   std::vector<std::string> types = mapped(kBuildTypes, [](const BuildType& type) { return std::string(type.title); });
+   std::vector<std::string> targets = offered_targets();
+   std::string target = target_choice();
+   int chosen = static_cast<int>(std::ranges::find(targets, target) - targets.begin());
+   bool has_game = game_().has_value();
    return nodes::row({
-      nodes::button(kBuild, [this] { build(); }).with({
-         .tip = message("Build the game for ", title_of(build_choice()), " (", builds_debug() ? "debug" : "release",
-                        " preset). The menu beside it picks what to build."),
-         .enabled = can_build()}),
-      nodes::menu_button(title_of(build_choice()), build_choices())
-         .with({.key = "build choices", .tip = "What to build"}),
-      nodes::button(kBuildAndDebug, [this] { build_and_debug(); }).with({
-         .tip = message("Build the debug preset for ", title_of(debug_choice()), " and start it (F5). The menu beside "
-                        "it picks what to build and start."),
-         .enabled = can_build()}),
-      nodes::menu_button(title_of(debug_choice()), debug_choices())
-         .with({.key = "debug choices", .tip = "What to build and start"}),
-      nodes::button("Stop", [this] { stop_build(); }).with({.key = "stop build", .enabled = is_busy()}),
+      nodes::choice_at("", types, type_index(), [this](int index) { remember(kType, kBuildTypes.at(index).id); })
+         .with({.key = "build type", .tip = type().tip, .enabled = has_game}),
+      nodes::choice_at("", mapped(targets, title_of), chosen, [this, targets](int index)
+      {
+         remember(kTarget, targets.at(index));
+      }).with({.key = "build target", .tip = "What the game is built for", .enabled = has_game}),
+      nodes::button(kStart, [this] { build(); }).with({
+         .tip = message(type().tip, " for ", title_of(target)), .enabled = can_build()}),
+      nodes::button("Stop", [this] { stop_build(); }).with({
+         .key = "stop build", .tip = "Stop the build, or the game it started", .enabled = is_busy()}),
    }).with({.key = "build"});
 }
 
 PageMenu BuildPanel::menu()
 {
-   return {kBuild, {
-      {.label = kBuild, .click = [this] { build(); }, .is_enabled = can_build(), .shortcut = 'b'},
-      {.label = "Build target", .click = {}, .entries = build_choices()},
-      {.label = kBuildAndDebug, .click = [this] { build_and_debug(); }, .is_enabled = can_build(), .shortcut = 'r'},
-      {.label = "Build and Debug target", .click = {}, .entries = debug_choices()},
-      {.label = "Stop", .click = [this] { stop_build(); }, .is_enabled = is_busy(), .shortcut = '.'},
-      {},
-      log_entry(),
-   }};
-}
-
-std::vector<MenuEntry> BuildPanel::build_choices()
-{
-   std::vector<std::string> targets = target_ids();
-   targets.emplace_back(kAllTargets);
-   std::vector<MenuEntry> entries = mapped(targets, [this](const std::string& target)
-   {
-      return MenuEntry{.label = title_of(target), .click = [this, target] { remember(kTarget, target); },
-                       .is_ticked = target == build_choice()};
-   });
-   append(entries, std::vector<MenuEntry>
-   {
-      {},
-      {.label = "Debug preset", .click = [this] { remember(kWithDebug, builds_debug() ? "" : kYes); },
-       .is_ticked = builds_debug()},
-      {},
-      log_entry(),
-   });
-   return entries;
-}
-
-std::vector<MenuEntry> BuildPanel::debug_choices()
-{
-   std::vector<MenuEntry> entries = mapped(BuildTarget::all(), [this](const BuildTarget& target)
-   {
-      return MenuEntry{.label = target.title, .click = [this, id = target.id] { remember(kDebugTarget, id); },
-                       .is_ticked = target.id == debug_choice()};
-   });
-   entries.emplace_back();
+   bool has_game = game_().has_value();
+   std::vector<MenuEntry> emulators;
 
    for (const BuildTarget& target : BuildTarget::all())
    {
       if (target.run_kind != RunKind::Native)
       {
-         entries.push_back(emulator_menu(target));
+         emulators.push_back(emulator_menu(target));
       }
    }
 
-   append(entries, std::vector<MenuEntry>{{}, log_entry()});
-   return entries;
+   return {kBuild, {
+      {.label = kStart, .click = [this] { build(); }, .is_enabled = can_build(), .shortcut = 'b'},
+      {.label = kBuildAndTest.title, .click = [this] { build_and_test(); }, .is_enabled = can_build(),
+       .shortcut = 'r'},
+      {.label = "Stop", .click = [this] { stop_build(); }, .is_enabled = is_busy(), .shortcut = '.'},
+      {},
+      {.label = "Build type", .click = {}, .is_enabled = has_game, .entries = type_entries()},
+      {.label = "Target", .click = {}, .is_enabled = has_game, .entries = target_entries()},
+      {.label = "Emulators", .click = {}, .entries = emulators},
+      {},
+      {.label = "Show build log", .click = [this] { show_log(!is_shown_); }, .is_ticked = is_shown_},
+   }};
+}
+
+std::vector<MenuEntry> BuildPanel::type_entries()
+{
+   return mapped(kBuildTypes, [this](const BuildType& known)
+   {
+      return MenuEntry{.label = known.title, .click = [this, id = known.id] { remember(kType, id); },
+                       .is_ticked = known.id == std::string(type().id)};
+   });
+}
+
+std::vector<MenuEntry> BuildPanel::target_entries()
+{
+   return mapped(offered_targets(), [this](const std::string& target)
+   {
+      return MenuEntry{.label = title_of(target), .click = [this, target] { remember(kTarget, target); },
+                       .is_ticked = target == target_choice()};
+   });
 }
 
 MenuEntry BuildPanel::emulator_menu(const BuildTarget& target)
@@ -224,28 +216,35 @@ MenuEntry BuildPanel::emulator_menu(const BuildTarget& target)
    return {.label = target.title + " emulator", .click = {}, .entries = entries};
 }
 
-MenuEntry BuildPanel::log_entry()
-{
-   return {.label = "Show build log", .click = [this] { show_log(!is_shown_); }, .is_ticked = is_shown_};
-}
-
 // -- choices ----------------------------------------------------------------------------------------------------------
 
-std::string BuildPanel::build_choice() const
+int BuildPanel::type_index() const
 {
-   std::vector<std::string> known = target_ids();
-   known.emplace_back(kAllTargets);
-   return recall(kTarget, known);
+   std::string chosen = game_() ? settings_.text(key_of(kType)) : "";
+   auto known = std::ranges::find(kBuildTypes, chosen, [](const BuildType& type) { return std::string(type.id); });
+   return known != kBuildTypes.end() ? static_cast<int>(known - kBuildTypes.begin()) : 0;
 }
 
-std::string BuildPanel::debug_choice() const
+const BuildType& BuildPanel::type() const
 {
-   return recall(kDebugTarget, target_ids());
+   return kBuildTypes.at(type_index());
 }
 
-bool BuildPanel::builds_debug() const
+std::vector<std::string> BuildPanel::offered_targets() const
 {
-   return game_() && settings_.text(key_of(kWithDebug)) == kYes;
+   std::vector<std::string> offered = target_ids();
+
+   if (type().takes_all_targets)
+   {
+      offered.emplace_back(kAllTargets);
+   }
+
+   return offered;
+}
+
+std::string BuildPanel::target_choice() const
+{
+   return recall(kTarget, offered_targets());
 }
 
 std::string BuildPanel::key_of(const std::string& name) const
@@ -272,21 +271,27 @@ void BuildPanel::remember(const std::string& name, const std::string& value)
 
 void BuildPanel::build()
 {
-   std::string chosen = build_choice();
+   std::string chosen = target_choice();
    std::vector<BuildTarget> targets = kept(BuildTarget::all(), [&](const BuildTarget& target)
    {
       return chosen == kAllTargets || target.id == chosen;
    });
-   start(kBuild, targets, builds_debug(), false);
+   start(type(), targets);
 }
 
-void BuildPanel::build_and_debug()
+void BuildPanel::build_and_test()
 {
-   start(kBuildAndDebug, {*BuildTarget::find(debug_choice())}, true, true);
+   // While a build runs there is nothing to start, so its choice stays too.
+   if (can_build())
+   {
+      remember(kType, kBuildAndTest.id);
+      build();
+   }
 }
 
-void BuildPanel::start(const std::string& action, const std::vector<BuildTarget>& targets, bool is_debug, bool runs)
+void BuildPanel::start(const BuildType& type, const std::vector<BuildTarget>& targets)
 {
+   std::string action = type.title;
    std::optional<std::filesystem::path> game = game_();
 
    if (!game)
@@ -326,7 +331,10 @@ void BuildPanel::start(const std::string& action, const std::vector<BuildTarget>
          engine_.clear();
       }
 
-      wanted = mapped(targets, [&](const BuildTarget& target) { return Plan::of(*game, target, is_debug, engine_); });
+      wanted = mapped(targets, [&](const BuildTarget& target)
+      {
+         return Plan::of(*game, target, type.is_debug, engine_);
+      });
    });
 
    if (!is_planned)
@@ -358,7 +366,7 @@ void BuildPanel::start(const std::string& action, const std::vector<BuildTarget>
       return;
    }
 
-   starts_game_ = runs;
+   starts_game_ = type.starts_game;
    failed_.clear();
    plans_.assign(wanted.begin(), wanted.end());
    next_plan();
@@ -433,10 +441,10 @@ void BuildPanel::start_game()
                                   : message("the build made no ", Plan::kProgramPrefix, plan_->name,
                                             target.endings.front(), " to start");
    std::string hint = target.run_kind == RunKind::Native ? ""
-                    : message("\n\nThe menu beside Build and Debug has an entry for the ", target.title, " emulator.");
+                    : message("\n\nThe Build menu has an entry for the ", target.title, " emulator under Emulators.");
    add(message(kErrorMark, " ", problem));
    failed_.push_back(target.title);
-   tell(kBuildAndDebug, message("Built, but not started: ", problem, ".", hint));
+   tell(kBuildAndTest.title, message("Built, but not started: ", problem, ".", hint));
    next_plan();
 }
 

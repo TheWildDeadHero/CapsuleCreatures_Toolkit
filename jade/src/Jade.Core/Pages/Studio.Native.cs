@@ -1,3 +1,4 @@
+using Jade.Core.Pages.Builds;
 using Jade.Core.Pages.Native;
 using Jade.Core.Panels;
 
@@ -61,8 +62,9 @@ public sealed partial class Studio
    /// <summary>Hides the build's log.</summary>
    public void hide_log() => build.show_log(false);
 
-   /// <summary>The buttons that build the game, each followed by the menu of its arrow.</summary>
-   public IReadOnlyList<Node> build_buttons => build.buttons().children.ToList();
+   /// <summary>The build's controls: the lists of build types and of targets, and the buttons that start and stop a
+   /// build.</summary>
+   public BuildControls build_controls => build.controls();
 
    /// <summary>The commands a window keeps at hand: Save, Undo and Redo.</summary>
    public IReadOnlyList<(ActionRole role, MenuEntry entry)> quick_commands

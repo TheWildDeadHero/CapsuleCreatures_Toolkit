@@ -47,15 +47,44 @@ public sealed class BuildPanelTests : IDisposable
 
    private string log => panel.view().find<CodeField>("log").text;
 
-   [Fact]
-   public void targets_are_remembered_for_the_game()
+   private static MenuEntry entry_of(IReadOnlyList<MenuEntry> entries, string label)
    {
-      MenuEntry target = panel.menu().entries.First(entry => entry.label == "Build target");
-      Assert.True(target.entries[0].ticked);
-      target.entries.First(entry => entry.label == "Game Boy Advance").click!();
-      Assert.Contains("Game Boy Advance (release preset", panel.buttons().find<Button>("Build").tip);
-      target.entries.First(entry => entry.label == "Debug preset").click!();
-      Assert.Contains("Game Boy Advance (debug preset", panel.buttons().find<Button>("Build").tip);
+      return entries.First(entry => entry.label == label);
+   }
+
+   [Fact]
+   public void choices_are_remembered_for_the_game()
+   {
+      Assert.True(entry_of(panel.menu().entries, "Target").entries[0].ticked);
+      entry_of(entry_of(panel.menu().entries, "Target").entries, "Game Boy Advance").click!();
+      Assert.Contains("debug preset for Game Boy Advance", panel.buttons().find<Button>("Start").tip);
+      entry_of(entry_of(panel.menu().entries, "Build type").entries, "Release build").click!();
+      Assert.Contains("release preset for Game Boy Advance", panel.buttons().find<Button>("Start").tip);
+
+      BuildControls again = new BuildPanel(settings, () => project, () => true) { host = host }.controls();
+      Assert.Equal("Release build", again.type.options[again.type.selected]);
+      Assert.Equal("Game Boy Advance", again.target.options[again.target.selected]);
+   }
+
+   [Fact]
+   public void only_a_release_build_is_offered_for_all_targets()
+   {
+      const string ALL = "All targets";
+      Assert.Equal(["Build", "Release build", "Build and test"], panel.controls().type.options);
+      Assert.DoesNotContain(ALL, panel.controls().target.options);
+
+      panel.controls().type.select(1);
+      Choice targets = panel.controls().target;
+      Assert.Equal(ALL, targets.options[^1]);
+      targets.select(targets.options.Count - 1);
+      Assert.Contains($"for {ALL}", panel.controls().start.tip);
+
+      // Another type goes back to this computer, and a release build to all of them.
+      panel.controls().type.select(2);
+      Assert.Equal(0, panel.controls().target.selected);
+      Assert.DoesNotContain(ALL, panel.controls().target.options);
+      panel.controls().type.select(1);
+      Assert.Equal(ALL, panel.controls().target.options[panel.controls().target.selected]);
    }
 
    [CompilerFact]

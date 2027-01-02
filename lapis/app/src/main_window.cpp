@@ -20,6 +20,7 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QCloseEvent>
+#include <QComboBox>
 #include <QDragEnterEvent>
 #include <QDesktopServices>
 #include <QDir>
@@ -78,7 +79,7 @@ const QHash<QString, QString>& icons()
       {QStringLiteral("edit.undo"), QStringLiteral("edit-undo")},
       {QStringLiteral("edit.redo"), QStringLiteral("edit-redo")},
       {QStringLiteral("build.start"), QStringLiteral("run-build")},
-      {QStringLiteral("build.debug"), QStringLiteral("debug-run")},
+      {QStringLiteral("build.test"), QStringLiteral("debug-run")},
       {QStringLiteral("build.stop"), QStringLiteral("process-stop")},
    };
    return names;
@@ -579,6 +580,7 @@ void MainWindow::show_build_tools()
    {
       tool_structure = structure;
       build_tools->clear();
+      tool_lists.clear();
       tool_actions.clear();
 
       const auto make = [this](const MenuData& entry, QObject* parent)
@@ -596,29 +598,53 @@ void MainWindow::show_build_tools()
       for (size_t at = 0; at < entries.size();)
       {
          const MenuData& top = entries[at++];
-         auto* const button = new QToolButton(build_tools);
-         button->setDefaultAction(make(top, button));
-         build_tools->addWidget(button);
 
          if (top.child_count == 0)
          {
+            auto* const button = new QToolButton(build_tools);
+            button->setDefaultAction(make(top, button));
+            button->setToolButtonStyle(build_tools->toolButtonStyle());
+            build_tools->addWidget(button);
             continue;
          }
 
-         auto* const choices = new QMenu(button);
+         // An entry with others inside is a list of which one is chosen.
+         auto* const list = new QComboBox(build_tools);
+         list->setAccessibleName(top.label);
+         list->setSizeAdjustPolicy(QComboBox::AdjustToContents);
 
          for (int i = 0; i < top.child_count; i++)
          {
             const MenuData& entry = entries[at++];
-            choices->addAction(entry.id.isEmpty() ? separator(choices) : make(entry, choices));
+            list->addItem(entry.label, entry.id);
+            list->setItemData(i, entry.tip, Qt::ToolTipRole);
          }
 
-         button->setMenu(choices);
-         button->setPopupMode(QToolButton::MenuButtonPopup);
+         connect(list, &QComboBox::activated, this, [this, list]
+         {
+            commit();
+            studio.command(list->currentData().toString());
+         });
+         build_tools->addWidget(list);
+         tool_lists.append(list);
       }
    }
 
    build_tools->setVisible(!structure.isEmpty());
+
+   for (QComboBox* const list : std::as_const(tool_lists))
+   {
+      const auto chosen = std::find_if(entries.begin(), entries.end(), [list](const MenuData& entry)
+      {
+         return entry.checked && list->findData(entry.id) >= 0;
+      });
+
+      if (chosen != entries.end())
+      {
+         list->setCurrentIndex(list->findData(chosen->id));
+         list->setToolTip(chosen->tip.isEmpty() ? list->accessibleName() : chosen->tip);
+      }
+   }
 
    for (const MenuData& entry : entries)
    {

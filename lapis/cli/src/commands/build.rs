@@ -37,7 +37,7 @@ pub fn register(top: &mut Parser) {
       .argument("--run")
       .dest("start")
       .flag()
-      .help("Build and Debug: the debug preset, then start the result");
+      .help("Build and test: the debug preset, then start the result");
    command
       .argument("--emulator")
       .metavar("CMD")

@@ -5,6 +5,7 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use super::kind::{BUILD_AND_TEST, BUILD_TYPES, BuildType, build_type};
 use super::log::BuildLog;
 use crate::error::Outcome;
 use crate::project::game_build::{
@@ -12,20 +13,15 @@ use crate::project::game_build::{
 };
 use crate::studio::GameRef;
 
-/// The choice that builds every target.
+/// The target choice that builds every target, for a build type that can.
 pub const ALL_TARGETS: &str = "all";
 
-/// What is said about a build, and about one that starts its result.
+/// What the menu, the page and the end of a build are called.
 pub const BUILD: &str = "Build";
-pub const BUILD_AND_DEBUG: &str = "Build and Debug";
 
-/// The settings of the game's choices: what Build makes, whether with the debug preset, and what Build and Debug makes.
-const BUILD_SETTING: &str = "build";
-const DEBUG_PRESET_SETTING: &str = "build_debug";
-const DEBUG_SETTING: &str = "debug";
-
-/// A setting that is on.
-const ON: &str = "1";
+/// The settings of the game's choices: the build type and the target.
+const TYPE_SETTING: &str = "build_type";
+const TARGET_SETTING: &str = "build";
 
 /// Before a target's id in the setting of its emulator.
 const EMULATOR_SETTING: &str = "emulator:";
@@ -62,12 +58,9 @@ struct Running {
 /// The build's state.
 pub struct BuildDesk {
    game: Option<GameRef>,
-   /// What Build makes: a target's id, or [`ALL_TARGETS`].
-   build_choice: String,
-   /// Whether Build uses the debug preset.
-   is_debug: bool,
-   /// What Build and Debug makes.
-   debug_choice: String,
+   build_type: &'static BuildType,
+   /// The target chosen last: its id, or [`ALL_TARGETS`]; see [`BuildDesk::target_choice`].
+   picked_target: String,
    plans: VecDeque<BuildPlan>,
    plan: Option<BuildPlan>,
    steps: VecDeque<Step>,
@@ -87,9 +80,8 @@ impl Default for BuildDesk {
    fn default() -> Self {
       Self {
          game: None,
-         build_choice: own_target().id.to_string(),
-         is_debug: false,
-         debug_choice: own_target().id.to_string(),
+         build_type: &BUILD_TYPES[0],
+         picked_target: own_target().id.to_string(),
          plans: VecDeque::new(),
          plan: None,
          steps: VecDeque::new(),
@@ -113,14 +105,10 @@ impl BuildDesk {
    /// Takes up the choices remembered for a game.
    pub fn set_game(&mut self, game: &GameRef) {
       let recall = |name: &str| game.settings().text(&game.own_setting(name));
-      let own = || own_target().id.to_string();
-      self.build_choice = recall(BUILD_SETTING)
-         .filter(|choice| is_target(choice) || choice == ALL_TARGETS)
-         .unwrap_or_else(own);
-      self.debug_choice = recall(DEBUG_SETTING)
-         .filter(|choice| is_target(choice))
-         .unwrap_or_else(own);
-      self.is_debug = recall(DEBUG_PRESET_SETTING).as_deref() == Some(ON);
+      self.build_type = recall(TYPE_SETTING)
+         .and_then(|id| build_type(&id))
+         .unwrap_or(&BUILD_TYPES[0]);
+      self.picked_target = recall(TARGET_SETTING).unwrap_or_else(|| own_target().id.to_string());
       self.game = Some(game.clone());
       self.changes += 1;
    }
@@ -133,41 +121,39 @@ impl BuildDesk {
       self.changes += 1;
    }
 
-   /// What Build makes: a target's id, or [`ALL_TARGETS`].
-   pub fn build_choice(&self) -> &str {
-      &self.build_choice
+   /// The build type chosen.
+   pub fn build_type(&self) -> &'static BuildType {
+      self.build_type
    }
 
-   /// Chooses what Build makes.
-   pub fn choose_build(&mut self, choice: &str) {
-      if is_target(choice) || choice == ALL_TARGETS {
-         self.build_choice = choice.to_string();
-         self.remember(BUILD_SETTING, choice);
+   /// Chooses the build type; an unknown one changes nothing.
+   pub fn choose_type(&mut self, id: &str) {
+      if let Some(known) = build_type(id) {
+         self.build_type = known;
+         self.remember(TYPE_SETTING, id);
       }
    }
 
-   /// What Build and Debug makes.
-   pub fn debug_choice(&self) -> &str {
-      &self.debug_choice
+   /// Whether the chosen build type can be made for a target, or for [`ALL_TARGETS`].
+   fn can_make(&self, choice: &str) -> bool {
+      is_target(choice) || (choice == ALL_TARGETS && self.build_type.takes_all_targets)
    }
 
-   /// Chooses what Build and Debug makes and starts.
-   pub fn choose_debug(&mut self, choice: &str) {
-      if is_target(choice) {
-         self.debug_choice = choice.to_string();
-         self.remember(DEBUG_SETTING, choice);
+   /// What is built: the target chosen last, or this computer when the build type can't be made for that.
+   pub fn target_choice(&self) -> &str {
+      if self.can_make(&self.picked_target) {
+         &self.picked_target
+      } else {
+         own_target().id
       }
    }
 
-   /// Whether Build uses the debug preset.
-   pub fn is_debug(&self) -> bool {
-      self.is_debug
-   }
-
-   /// Chooses the preset of Build.
-   pub fn set_debug(&mut self, is_debug: bool) {
-      self.is_debug = is_debug;
-      self.remember(DEBUG_PRESET_SETTING, if is_debug { ON } else { "0" });
+   /// Chooses the target: its id, or [`ALL_TARGETS`] where the build type takes them.
+   pub fn choose_target(&mut self, choice: &str) {
+      if self.can_make(choice) {
+         self.picked_target = choice.to_string();
+         self.remember(TARGET_SETTING, choice);
+      }
    }
 
    fn emulator_setting(target: &str) -> String {
@@ -251,29 +237,26 @@ impl BuildDesk {
 
    // -- building -----------------------------------------------------------------------------------------------------
 
-   fn plans_for(&self, game: &GameRef, starts: bool) -> Outcome<Vec<BuildPlan>> {
-      let choice = if starts {
-         &self.debug_choice
-      } else {
-         &self.build_choice
-      };
-      let named = (choice != ALL_TARGETS).then(|| vec![choice.clone()]);
+   fn plans_for(&self, game: &GameRef) -> Outcome<Vec<BuildPlan>> {
+      let kind = self.build_type;
+      let choice = self.target_choice();
+      let named = (choice != ALL_TARGETS).then(|| vec![choice.to_string()]);
       let target = targets().iter().find(|target| target.id == choice);
       let emulator = target
-         .filter(|target| starts && !target.is_native)
+         .filter(|target| kind.starts && !target.is_native)
          .and_then(|target| self.emulator(target.id))
          .map(|program| command_of(&program));
       let wish = Wish {
-         is_debug: starts || self.is_debug,
-         starts,
+         is_debug: kind.is_debug,
+         starts: kind.starts,
          emulator: emulator.as_deref(),
       };
       game_build::plans(&game.file().to_string_lossy(), named.as_deref(), wish)
    }
 
-   /// Starts a build, of the debug preset with the game after it or of what Build makes. Everything must be saved.
-   pub fn start(&mut self, starts: bool) {
-      let title = if starts { BUILD_AND_DEBUG } else { BUILD };
+   /// Starts the chosen build type for the chosen target. Everything must be saved.
+   pub fn start(&mut self) {
+      let title = self.build_type.title;
       let Some(game) = self.game.clone().filter(|game| game.project().is_some()) else {
          self.warn(title, "Open a game first.");
          return;
@@ -285,7 +268,7 @@ impl BuildDesk {
 
       // The game it started: the new build replaces its files.
       self.stop();
-      let plans = match self.plans_for(&game, starts) {
+      let plans = match self.plans_for(&game) {
          Ok(plans) => plans,
          Err(problem) => {
             self.warn(title, problem.message());
@@ -386,7 +369,7 @@ impl BuildDesk {
       self.log.add(format!("error: {problem}"));
       self.failed.push(&plan.target.title);
       self.warn(
-         BUILD_AND_DEBUG,
+         BUILD_AND_TEST.title,
          format!(
             "Built, but not started: {problem}.{}",
             Self::emulator_hint(plan.target)
@@ -400,7 +383,10 @@ impl BuildDesk {
          return String::new();
       }
 
-      format!("\n\nThe Build menu has Choose {} emulator...", target.title)
+      format!(
+         "\n\nThe Build menu has Choose {} emulator... under Emulators.",
+         target.title
+      )
    }
 
    fn launch(&mut self, step: &Step, is_game: bool) {

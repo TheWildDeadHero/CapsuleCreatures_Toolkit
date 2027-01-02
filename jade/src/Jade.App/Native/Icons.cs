@@ -20,7 +20,6 @@ internal static class Icons
    public const string CLOSE = "\uE8BB";
    public const string HELP = "\uE897";
    public const string START = "\uE80F";
-   public const string BUILD = "\uE7B8";
    public const string RUN = "\uE768";
    public const string STOP = "\uE71A";
 

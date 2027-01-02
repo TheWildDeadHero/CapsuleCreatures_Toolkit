@@ -5,15 +5,20 @@ using Jade.Core.Panels;
 
 namespace Jade.Core.Pages.Builds;
 
-/// <summary>Builds the open game with the engine and starts it: the buttons, the Build menu and the log.</summary>
+/// <summary>Builds the open game and starts it: the build controls, the Build menu and the log.</summary>
 /// <param name="settings">What is remembered for the user.</param>
 /// <param name="project">Gives the open game, or null.</param>
 /// <param name="save_all">Saves every document; false when one could not be saved.</param>
 internal sealed class BuildPanel(UserSettings settings, Func<Document?> project, Func<bool> save_all) : Panel
 {
    private const string BUILD = "Build";
-   private const string BUILD_AND_DEBUG = "Build and Debug";
+   private const string START = "Start";
    private const string ALL_TARGETS = "all";
+
+   /// <summary>What a game's choices are remembered as.</summary>
+   private const string TYPE_CHOICE = "build_type";
+   private const string TARGET_CHOICE = "build";
+
    private const string GAME_CHOICES = "build/game/";
    private const string EMULATORS = "build/emulator/";
    private const int LINES_KEPT = 20000;
@@ -45,11 +50,28 @@ internal sealed class BuildPanel(UserSettings settings, Func<Document?> project,
 
    private bool can_build => project() is not null && (!is_busy || is_game);
 
-   private string build_choice => choice("build", [.. BuildTarget.all.Select(target => target.id), ALL_TARGETS]);
+   private BuildType type => BuildType.all.FirstOrDefault(known => known.id == recall(TYPE_CHOICE) as string) ??
+                             BuildType.all[0];
 
-   private string debug_choice => choice("debug", BuildTarget.all.Select(target => target.id).ToList());
+   /// <summary>The targets the build type can be made for.</summary>
+   private List<string> offered_targets
+   {
+      get
+      {
+         IEnumerable<string> known = BuildTarget.all.Select(target => target.id);
+         return [.. type.takes_all_targets ? known.Append(ALL_TARGETS) : known];
+      }
+   }
 
-   private bool builds_debug => recall("build_debug") is true;
+   /// <summary>The target chosen last, or the first when this build type can't be made for it.</summary>
+   private string target_choice
+   {
+      get
+      {
+         List<string> offered = offered_targets;
+         return recall(TARGET_CHOICE) is string chosen && offered.Contains(chosen) ? chosen : offered[0];
+      }
+   }
 
    public override Node view()
    {
@@ -68,41 +90,26 @@ internal sealed class BuildPanel(UserSettings settings, Func<Document?> project,
          });
    }
 
-   /// <summary>The buttons over the page.</summary>
-   public Row buttons()
-   {
-      return new Row(
-         new Button(BUILD, () => attempt(build))
-         {
-            enabled = can_build,
-            tip = $"Build the game for {title_of(build_choice)} ({(builds_debug ? "debug" : "release")} preset; " +
-                  "Ctrl+B). The arrow picks what to build.",
-         },
-         new MenuButton("", build_choices()) { key = "build_choices", tip = "What to build" },
-         new Button(BUILD_AND_DEBUG, () => attempt(build_and_debug))
-         {
-            enabled = can_build,
-            tip = $"Build the debug preset for {title_of(debug_choice)} and start it (F5). The arrow picks what to " +
-                  "build and start.",
-         },
-         new MenuButton("", debug_choices()) { key = "debug_choices", tip = "What to build and start" },
-         new Button("Stop", stop_build) { enabled = is_busy, key = "stop_build" })
-      {
-         key = "build",
-      };
-   }
+   /// <summary>The build controls over the page: the build type, the target, Start and Stop, in this order.</summary>
+   public Row buttons() => new(type_list(), target_list(), start_button(), stop_button()) { key = "build" };
+
+   /// <summary>The same controls, for a view that places them itself.</summary>
+   public BuildControls controls() => new(type_list(), target_list(), start_button(), stop_button());
 
    public Menu menu()
    {
+      bool has_game = project() is not null;
       return new Menu(BUILD,
       [
-         new MenuEntry(BUILD, () => attempt(build)) { shortcut = "Ctrl+B", enabled = can_build },
-         new MenuEntry("Build target") { entries = build_choices() },
-         new MenuEntry(BUILD_AND_DEBUG, () => attempt(build_and_debug)) { shortcut = "F5", enabled = can_build },
-         new MenuEntry("Build and Debug target") { entries = debug_choices() },
+         new MenuEntry(START, () => attempt(build)) { shortcut = "Ctrl+B", enabled = can_build },
+         new MenuEntry(BuildType.test.title, () => attempt(build_and_test)) { shortcut = "F5", enabled = can_build },
          new MenuEntry("Stop", stop_build) { shortcut = "Shift+F5", enabled = is_busy },
          new MenuEntry(),
-         log_entry(),
+         new MenuEntry("Build type") { entries = type_entries(), enabled = has_game },
+         new MenuEntry("Target") { entries = target_entries(), enabled = has_game },
+         new MenuEntry("Emulators") { entries = emulator_entries() },
+         new MenuEntry(),
+         new MenuEntry("Show build log", () => show_log(!is_shown)) { ticked = is_shown },
       ]);
    }
 
@@ -129,66 +136,84 @@ internal sealed class BuildPanel(UserSettings settings, Func<Document?> project,
       finish();
    }
 
+   /// <summary>Starts the chosen build type for the chosen target.</summary>
    public Task build()
    {
-      IReadOnlyList<BuildTarget> targets = build_choice == ALL_TARGETS
-         ? BuildTarget.all
-         : [BuildTarget.all.First(target => target.id == build_choice)];
-      return start(BUILD, targets, builds_debug, false);
+      string chosen = target_choice;
+      return start(type, BuildTarget.all.Where(target => chosen == ALL_TARGETS || target.id == chosen).ToList());
    }
 
-   public Task build_and_debug()
+   /// <summary>Chooses Build and test, and starts it.</summary>
+   public Task build_and_test()
    {
-      return start(BUILD_AND_DEBUG, [BuildTarget.all.First(target => target.id == debug_choice)], true, true);
+      remember(TYPE_CHOICE, BuildType.test.id);
+      return build();
+   }
+
+   // -- controls --------------------------------------------------------------------------------------------------
+
+   private Choice type_list()
+   {
+      return new Choice(null, BuildType.all.Select(known => known.title).ToList(), BuildType.all.ToList().IndexOf(type),
+                        i => remember(TYPE_CHOICE, BuildType.all[i].id))
+      {
+         key = "build_type", tip = type.tip, enabled = project() is not null,
+      };
+   }
+
+   private Choice target_list()
+   {
+      List<string> offered = offered_targets;
+      return new Choice(null, offered.Select(title_of).ToList(), offered.IndexOf(target_choice),
+                        i => remember(TARGET_CHOICE, offered[i]))
+      {
+         key = "build_target", tip = "What the game is built for", enabled = project() is not null,
+      };
+   }
+
+   private Button start_button()
+   {
+      return new Button(START, () => attempt(build))
+      {
+         enabled = can_build, tip = $"{type.tip} for {title_of(target_choice)} (Ctrl+B)",
+      };
+   }
+
+   private Button stop_button()
+   {
+      return new Button("Stop", stop_build)
+      {
+         enabled = is_busy, key = "stop_build", tip = "Stop the build, or the game it started (Shift+F5)",
+      };
    }
 
    // -- choices ---------------------------------------------------------------------------------------------------
 
-   private List<MenuEntry> build_choices()
+   private List<MenuEntry> type_entries()
    {
-      return
-      [
-         .. BuildTarget.all.Select(target => target.id).Append(ALL_TARGETS).Select(
-            target => new MenuEntry(title_of(target), () => remember("build", target))
-            {
-               ticked = target == build_choice,
-            }),
-         new MenuEntry(),
-         new MenuEntry("Debug preset", () => remember("build_debug", !builds_debug))
-         {
-            ticked = builds_debug, tip = "Build the debug preset (gba-debug, ...) instead of the release preset",
-         },
-         new MenuEntry(),
-         log_entry(),
-      ];
+      return BuildType.all.Select(known => new MenuEntry(known.title, () => remember(TYPE_CHOICE, known.id))
+      {
+         ticked = known == type, tip = known.tip,
+      }).ToList();
    }
 
-   private List<MenuEntry> debug_choices()
+   private List<MenuEntry> target_entries()
    {
-      return
-      [
-         .. BuildTarget.all.Select(target => new MenuEntry(target.title, () => remember("debug", target.id))
-         {
-            ticked = target.id == debug_choice,
-         }),
-         new MenuEntry(),
-         .. BuildTarget.all.Where(target => !target.is_native).Select(target => new MenuEntry(
-            $"Choose {target.title} emulator...", () => attempt(() => choose_emulator(target)))),
-         new MenuEntry(),
-         log_entry(),
-      ];
+      return offered_targets.Select(target => new MenuEntry(title_of(target), () => remember(TARGET_CHOICE, target))
+      {
+         ticked = target == target_choice,
+      }).ToList();
    }
 
-   private MenuEntry log_entry() => new("Show build log", () => show_log(!is_shown)) { ticked = is_shown };
+   private List<MenuEntry> emulator_entries()
+   {
+      return BuildTarget.all.Where(target => !target.is_native).Select(target => new MenuEntry(
+         $"Choose {target.title} emulator...", () => attempt(() => choose_emulator(target)))).ToList();
+   }
 
    private static string title_of(string target)
    {
       return BuildTarget.all.FirstOrDefault(known => known.id == target)?.title ?? "All targets";
-   }
-
-   private string choice(string name, List<string> known)
-   {
-      return recall(name) is string chosen && known.Contains(chosen) ? chosen : known[0];
    }
 
    private object? recall(string name) => project() is Document game ? settings.get(key_of(game, name)) : null;
@@ -224,8 +249,10 @@ internal sealed class BuildPanel(UserSettings settings, Func<Document?> project,
 
    // -- building --------------------------------------------------------------------------------------------------
 
-   private async Task start(string action, IReadOnlyList<BuildTarget> targets, bool is_debug, bool runs)
+   private async Task start(BuildType wanted_type, IReadOnlyList<BuildTarget> targets)
    {
+      string action = wanted_type.title;
+
       if (project() is not Document game)
       {
          await host.tell(action, "Open a game first.");
@@ -246,7 +273,7 @@ internal sealed class BuildPanel(UserSettings settings, Func<Document?> project,
          return;
       }
 
-      List<BuildPlan> wanted = targets.Select(target => BuildPlan.of(game, target, is_debug)).ToList();
+      List<BuildPlan> wanted = targets.Select(target => BuildPlan.of(game, target, wanted_type.is_debug)).ToList();
       show_log(true);
       add($"==== {action}: {wanted[0].name} for {string.Join(", ", wanted.Select(plan => plan.target.title))}");
 
@@ -261,7 +288,7 @@ internal sealed class BuildPanel(UserSettings settings, Func<Document?> project,
          return;
       }
 
-      starts_game = runs;
+      starts_game = wanted_type.runs;
       failed.Clear();
       plans.Clear();
       wanted.ForEach(plans.Enqueue);
@@ -334,10 +361,10 @@ internal sealed class BuildPanel(UserSettings settings, Func<Document?> project,
          ? BuildTools.emulator_advice(target)
          : $"the build made no {BuildPlan.PROGRAM_PREFIX}{plan.name}{target.endings[0]} to start";
       string hint = target.is_native ? ""
-         : $"\n\nBuild and Debug's drop-down has Choose {target.title} emulator...";
+         : $"\n\nThe Build menu has Choose {target.title} emulator... under Emulators.";
       add($"error: {problem}");
       failed.Add(target.title);
-      _ = host.tell(BUILD_AND_DEBUG, $"Built, but not started: {problem}.{hint}");
+      _ = host.tell(BuildType.test.title, $"Built, but not started: {problem}.{hint}");
       next_plan();
    }
 

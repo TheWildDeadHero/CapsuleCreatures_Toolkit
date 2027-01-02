@@ -127,7 +127,7 @@ void PageWindow::DispatchMessage(BMessage* message, BHandler* target)
    if (message->what == B_KEY_DOWN && message->GetInt32("key", 0) == B_F5_KEY)
    {
       bool is_stop = (message->GetInt32("modifiers", 0) & B_SHIFT_KEY) != 0;
-      after_entries([&build = studio_.build(), is_stop] { is_stop ? build.stop_build() : build.build_and_debug(); });
+      after_entries([&build = studio_.build(), is_stop] { is_stop ? build.stop_build() : build.build_and_test(); });
       return;
    }
 

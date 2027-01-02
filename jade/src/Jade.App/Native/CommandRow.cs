@@ -1,31 +1,28 @@
 using Jade.App.Controls;
 using Jade.App.Panels;
 using Jade.Core.Pages;
+using Jade.Core.Pages.Builds;
 using Jade.Core.Panels;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Button = Microsoft.UI.Xaml.Controls.Button;
 using CoreButton = Jade.Core.Panels.Button;
 
 namespace Jade.App.Native;
 
-/// <summary>The row below the title bar: the menus, Save, Undo and Redo, and the buttons that build and start the
-/// game.</summary>
+/// <summary>The row below the title bar: the menus, Save, Undo and Redo, and the lists and buttons that build the game.
+/// </summary>
 internal sealed class CommandRow
 {
-   /// <summary>The Studio's build buttons: where each is among them.</summary>
-   private const int BUILD = 0;
-   private const int RUN = 2;
-   private const int STOP = 4;
-
-   private const double DISABLED_OPACITY = .5;
-
    private readonly Studio studio;
    private readonly StudioMenuBar menus;
    private readonly List<Button> quick = [];
-   private readonly SplitButton build;
-   private readonly SplitButton run;
+   private readonly ComboBox type;
+   private readonly ComboBox target;
+   private readonly Button start;
    private readonly Button stop;
+   private bool is_showing;
 
    /// <summary>Creates it.</summary>
    /// <param name="studio">The Studio.</param>
@@ -44,10 +41,11 @@ internal sealed class CommandRow
          left.Children.Add(made);
       }
 
-      build = split(Icons.BUILD, BUILD);
-      run = split(Icons.RUN, RUN);
-      stop = Icons.button(Icons.STOP, "Stop the build or the game (Shift+F5)", () => press(STOP));
-      StackPanel right = Build.row(stop, build, run);
+      type = list("Build type", controls => controls.type);
+      target = list("Build target", controls => controls.target);
+      start = Icons.button(Icons.RUN, "", () => press(studio.build_controls.start));
+      stop = Icons.button(Icons.STOP, "", () => press(studio.build_controls.stop));
+      StackPanel right = Build.row(type, target, start, stop);
       Grid.SetColumn(right, 1);
       bar.ColumnDefinitions.Add(new ColumnDefinition { Width = Build.share() });
       bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -72,37 +70,54 @@ internal sealed class CommandRow
          Icons.describe(quick[i], $"{entry.label} ({entry.shortcut})");
       }
 
-      IReadOnlyList<Node> buttons = studio.build_buttons;
-      show(build, (CoreButton)buttons[BUILD]);
-      show(run, (CoreButton)buttons[RUN]);
-      stop.Visibility = buttons[STOP].enabled ? Visibility.Visible : Visibility.Collapsed;
+      BuildControls controls = studio.build_controls;
+      is_showing = true;
+      show(type, controls.type);
+      show(target, controls.target);
+      is_showing = false;
+      show(start, controls.start);
+      show(stop, controls.stop);
    }
 
-   private static void show(SplitButton button, CoreButton shown)
+   private static void show(Button button, CoreButton shown)
    {
-      ((TextBlock)((StackPanel)button.Content).Children[1]).Text = shown.label;
-      ToolTipService.SetToolTip(button, shown.tip);
-
-      // Its arrow stays usable: what to build can be chosen while a build runs.
-      button.Opacity = shown.enabled ? 1 : DISABLED_OPACITY;
+      button.IsEnabled = shown.enabled;
+      Icons.describe(button, $"{shown.label}: {shown.tip}");
    }
 
-   private SplitButton split(string glyph, int index)
+   private static void show(ComboBox box, Choice shown)
    {
-      MenuFlyout menu = new();
-      menu.Opening += (_, _) =>
+      if (box.ItemsSource is not IReadOnlyList<string> options || !options.SequenceEqual(shown.options))
       {
-         menu.Items.Clear();
-         Looks.fill(menu.Items, ((MenuButton)studio.build_buttons[index + 1]).entries);
+         box.ItemsSource = shown.options.ToList();
+      }
+
+      box.SelectedIndex = shown.selected;
+      box.IsEnabled = shown.enabled;
+      ToolTipService.SetToolTip(box, shown.tip);
+   }
+
+   /// <summary>A drop-down list of the build.</summary>
+   /// <param name="name">What it chooses, for screen readers.</param>
+   /// <param name="read">Finds it among the controls as they are now.</param>
+   private ComboBox list(string name, Func<BuildControls, Choice> read)
+   {
+      ComboBox made = new() { VerticalAlignment = VerticalAlignment.Center };
+      AutomationProperties.SetName(made, name);
+      made.SelectionChanged += (_, _) =>
+      {
+         // Only what the user chooses counts, not what refresh() shows.
+         if (!is_showing && made.SelectedIndex >= 0)
+         {
+            read(studio.build_controls).select(made.SelectedIndex);
+         }
       };
-      SplitButton made = new() { Content = Icons.labelled(glyph, ""), Flyout = menu };
-      made.Click += (_, _) => press(index);
       return made;
    }
 
-   private void press(int index)
+   private static void press(CoreButton button)
    {
-      if (studio.build_buttons[index] is CoreButton { enabled: true } button)
+      if (button.enabled)
       {
          button.click();
       }

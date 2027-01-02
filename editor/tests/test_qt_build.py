@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""!Smoke test of the Studio's Build and Build and Debug buttons (ui/build_bar.py): their drop-downs, the choices
+"""!Smoke test of the Studio's build controls (ui/build_bar.py): the build type and target lists, the choices
 remembered per game, saving every page first, and a build whose steps run through QProcess into the Build log.
 The steps are small Python programs (no CMake). Skipped when PySide6 is missing; uses Qt's offscreen platform.
 """
@@ -95,7 +95,7 @@ class QtBuildTests(QtTestCase):
 
    def wait(self, bar: BuildBar) -> bool:
       """!Waits until the build finishes; fails the test, saying what the build was doing, when it hangs.
-      @param bar  the BuildBar, just after build() or build_and_debug()
+      @param bar  the BuildBar, just after build() or build_and_test()
       @return whether the build succeeded
       """
       result: list[bool] = []
@@ -132,10 +132,56 @@ class QtBuildTests(QtTestCase):
             doing += f", but had ended with exit status {proc.exitCode()}: the event loop did not handle it in time"
       return f"the build did not finish within {BUILD_HANG_MS // MS_PER_SECOND} s: {doing}. Build log:\n{log}"
 
-   def test_buttons_choices_and_build(self) -> None:
-      """!Drop-downs list this computer's targets; choices are remembered per game; a build saves, logs and runs.
+   def titles(self, box: QtWidgets.QComboBox) -> list[str]:
+      """!What a list of the toolbar offers.
+      @param box  the list
+      @return the entries' texts
+      """
+      return [box.itemText(i) for i in range(box.count())]
+
+   def pick(self, box: QtWidgets.QComboBox, data: str) -> None:
+      """!Picks an entry as the user does.
+      @param box   the list
+      @param data  the entry's data
       @return None
       """
+      index = box.findData(data)
+      self.assertGreaterEqual(index, 0, data)
+      box.setCurrentIndex(index)
+      box.activated.emit(index)
+
+   def test_all_targets_only_for_a_release_build(self) -> None:
+      """!The target list offers All targets for a release build only, and comes back to it with that type.
+      @return None
+      """
+      from capsule_studio.ui.studio_shell import StudioWindow
+      w = StudioWindow(str(self.manifest))
+      bar = w.build_bar
+      own = game_build.host_target().target_id
+      self.assertEqual(self.titles(bar.type_list), ["Build", "Release build", "Build and test"])
+      self.assertEqual(self.titles(bar.target_list), [t.title for t in bar.targets])
+      self.assertFalse(bar.target_choices["all"].isVisible())
+      bar.choose_target("all")   # not for this build type
+      self.assertEqual(bar.target_choice(), own)
+      self.pick(bar.type_list, "release")
+      self.assertEqual(self.titles(bar.target_list)[-1], "All targets")
+      self.assertTrue(bar.target_choices["all"].isVisible())
+      self.pick(bar.target_list, "all")
+      for choice, debug, run, ids in (("release", False, False, None), ("build", True, False, [own]),
+                                      ("test", True, True, [own])):
+         self.pick(bar.type_list, choice)
+         with mock.patch.object(game_build, "plans", side_effect=ValueError("planned")) as plans:
+            self.assertFalse(bar.build())
+            self.assertEqual(plans.call_args.args[1:], (ids, debug, run))
+      self.pick(bar.type_list, "release")
+      self.assertEqual(bar.target_list.currentData(), "all")
+      w.close()
+
+   def test_choices_and_build(self) -> None:
+      """!The lists offer this computer's targets; choices are remembered per game; a build saves, logs and runs.
+      @return None
+      """
+      from capsule_studio.ui.build_bar import BUILD_TYPES
       from capsule_studio.ui.studio_shell import StudioWindow
       w = StudioWindow()
       bar = w.build_bar
@@ -143,22 +189,17 @@ class QtBuildTests(QtTestCase):
       self.assertTrue(w.open_game(self.manifest))
       w.show()
       self.assertTrue(bar.build_action.isEnabled())
-      titles = [a.text() for a in bar.build_menu.actions() if a.isCheckable()]
-      self.assertEqual(titles[0], game_build.host_target().title)
-      self.assertIn("All targets", titles)
-      self.assertNotIn("All targets", [a.text() for a in bar.debug_menu.actions()])
-      self.assertEqual(bar.build_button.popupMode(), QtWidgets.QToolButton.ToolButtonPopupMode.MenuButtonPopup)
+      self.assertEqual(bar.target_list.currentText(), game_build.host_target().title)
       self.assertIn("&Build", [a.text() for a in w.menuBar().actions()])
       self.assertEqual(w.menuBar().actions()[-1], w.help_action)
-      # Choices are the game's.
-      bar.build_choices["gba"].trigger()
-      bar.debug_choices["gba"].trigger()
-      bar.debug_preset_action.setChecked(True)
-      bar.choose(game_build.host_target().target_id, True)
-      bar.choose("gba", True)
-      bar.build_choice = bar.debug_choice = "desktop"
+      # Choices are the game's; the menu and the lists show the same.
+      bar.type_choices["release"].trigger()
+      bar.target_choices["gba"].trigger()
+      self.assertEqual((bar.type_list.currentData(), bar.target_list.currentData()), ("release", "gba"))
+      bar.build_type, bar._picked_target = BUILD_TYPES[0], "desktop"   # as in a new window
       bar.game_changed()
-      self.assertEqual((bar.build_choice, bar.debug_choice, bar.build_debug), ("gba", "gba", True))
+      self.assertEqual((bar.build_type.type_id, bar.target_choice()), ("release", "gba"))
+      self.assertTrue(bar.type_choices["release"].isChecked() and bar.target_choices["gba"].isChecked())
       # Every page with changes is saved first; a page that cannot be saved stops the build.
       with mock.patch.object(w, "save_all_pages", return_value=False) as save:
          self.assertFalse(bar.build())
@@ -173,17 +214,18 @@ class QtBuildTests(QtTestCase):
       self.assertIn("compiled ok", lines)
       self.assertEqual(lines[-1], "==== Done")
       self.assertTrue(bar.build_action.isEnabled())
-      # Build and Debug: the game runs after the build.
+      # Build and test: the game runs after the build.
       with mock.patch.object(game_build, "plans", self.fake_plans()):
-         self.assertTrue(bar.build_and_debug())
+         self.assertTrue(bar.build_and_test())
          self.assertTrue(self.wait(bar))
       self.assertIn("game running", bar.log.lines())
+      self.assertEqual(bar.type_list.currentData(), "test")   # the list shows what F5 started
       # A failing step stops the build.
       with mock.patch.object(game_build, "plans", self.fake_plans(fail=True)):
          self.assertTrue(bar.build())
          self.assertFalse(self.wait(bar))
       self.assertTrue(bar.log.lines()[-1].startswith("==== Failed"))
-      # Emulators chosen in the drop-down are remembered; a Windows program runs in Wine off Windows.
+      # Emulators chosen in the menu are remembered; a Windows program runs in Wine off Windows.
       bar.set_emulator("gba", "/x/NO$GBA.EXE")
       expected = ["/x/NO$GBA.EXE"] if sys.platform == "win32" else ["wine", "/x/NO$GBA.EXE"]
       self.assertEqual(bar.emulator("gba"), expected)
@@ -192,7 +234,7 @@ class QtBuildTests(QtTestCase):
       w.close()
 
    def test_a_target_of_the_game_asks_first(self) -> None:
-      """!A game's own package is in the drop-downs while that game is open; its first build asks, once for Yes.
+      """!A game's own package is in the lists while that game is open; its first build asks, once for Yes.
       @return None
       """
       from capsule_studio.ui import build_bar
@@ -205,11 +247,12 @@ class QtBuildTests(QtTestCase):
       self.manifest.write_text(json.dumps({**project, "target_packages": ["my_target"]}), encoding="utf-8")
       w = StudioWindow()
       bar = w.build_bar
-      self.assertNotIn("mine", bar.build_choices)
+      self.assertNotIn("mine", bar.target_choices)
       self.assertTrue(w.open_game(self.manifest))
-      self.assertIn("mine", bar.build_choices)
+      self.assertIn("mine", bar.target_choices)
+      self.assertGreaterEqual(bar.target_list.findData("mine"), 0)
       self.assertIn("mine", bar.emulator_actions)
-      bar.choose("mine", True)
+      bar.choose_target("mine")
       yes, no = QtWidgets.QMessageBox.StandardButton.Yes, QtWidgets.QMessageBox.StandardButton.No
       with mock.patch.object(game_build, "plans", side_effect=ValueError("planned")) as plans:
          with mock.patch.object(build_bar, "ask", return_value=no) as ask:
@@ -231,7 +274,7 @@ class QtBuildTests(QtTestCase):
       w = StudioWindow(str(self.manifest))
       bar = w.build_bar
       with mock.patch.object(game_build, "build_problems", return_value=["devkitARM"]):
-         bar.choose("gba", True)
+         bar.choose_target("gba")
          self.assertFalse(bar.build())
       self.assertFalse(bar.busy())
       self.assertTrue(any("missing devkitARM" in line for line in bar.log.lines()))
