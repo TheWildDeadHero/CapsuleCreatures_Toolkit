@@ -38,6 +38,8 @@ class Jade:
       """!Starts it.
       @param command  command line that starts Jade
       """
+      ## The command line that starts it.
+      self.command = command
       ## The process.
       self.process = subprocess.Popen([*shlex.split(command), "serve"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                       text=True, encoding="utf-8")

@@ -2295,8 +2295,8 @@ How to use it: find the file here, run `python3 toolkit/code_map.py find NAME` f
    - function: `compare, compare_menus, compare_typing, digest, font_of, hashes, make_folder, operations, random_codes, random_style, step`
    - constant: `DRAWN_FRAMES, FONTS, KEYS, MENUS, MOST_FRAMES, STEPS, TYPED`
 - **`compare_build.py`**: Compares how a game is built with core/game_build.py (see parity.py for how to run it).
-   - function: `compare`
-   - constant: `COMMANDS`
+   - function: `compare, compare_computers, plans, step`
+   - constant: `COMMANDS, COMPUTERS, GAME, KEPT`
 - **`compare_doors.py`**: Compares Jade's door editor with the Python editor's core module doors (see parity.py for how to run it).
    - type alias: `Json`
    - function: `compare, look, operations, random_steps, with_sheet`

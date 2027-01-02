@@ -13,6 +13,10 @@
                         LogicalName="templates/$([System.String]::Copy('%(RecursiveDir)').Replace('\', '/'))%(Filename)%(Extension)"/>
       <!-- Runs a game's plugins, which are Python code. -->
       <EmbeddedResource Include="Plugins/plugin_host.py" LogicalName="plugins/plugin_host.py"/>
+      <!-- What games can be built for: the toolkit's target packages. -->
+      <EmbeddedResource Include="../../../peridot/targets/**/target.json"
+                        LogicalName="packages/$([System.String]::Copy('%(RecursiveDir)').Replace('\', '/'))%(Filename)%(Extension)"/>
+      <EmbeddedResource Include="../../../peridot/limits.json" LogicalName="packages/limits.json"/>
       <PackageReference Include="System.IO.Hashing" Version="10.0.16"/>
    </ItemGroup>
 </Project>

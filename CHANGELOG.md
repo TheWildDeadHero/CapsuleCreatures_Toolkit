@@ -14,7 +14,9 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
   them, and checks a game's data against their limits; it has no build list of
   its own any more. A game can bring packages of its own (`"target_packages"` in
   its `project.json`); the Python editor asks before it first builds with one.
-  The native editors still have their built-in lists.
+  ProjectJade and ProjectAgate have the packages built in and take their
+  targets, emulators and limits from them; the other native editors still have
+  their own lists.
 - **Extensions use the Extension API only** (plugin API 4): a plugin
   describes its panels, its Bestiary tabs and the settings of its map tools
   as data (`ctx.add_native_panel()`, `ctx.add_bestiary_tab()`,

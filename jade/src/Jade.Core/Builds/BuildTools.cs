@@ -1,39 +1,54 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using Jade.Core.Documents;
 using Jade.Core.Engine;
+using Jade.Core.Json;
+using Jade.Core.Packages;
 
 namespace Jade.Core.Builds;
 
-/// <summary>Finds the programs a build needs, and the emulators that start its result.</summary>
+/// <summary>What starts a built game.</summary>
+/// <param name="command">The program and its arguments; empty: the game starts itself.</param>
+/// <param name="arguments">What follows; <see cref="FILE"/> stands for the game.</param>
+internal sealed record GameStarter(IReadOnlyList<string> command, IReadOnlyList<string> arguments)
+{
+   /// <summary>Stands for the built game in the arguments.</summary>
+   public const string FILE = "{file}";
+
+   /// <summary>A command the game comes last in.</summary>
+   public GameStarter(IReadOnlyList<string> command) : this(command, [FILE])
+   {
+   }
+
+   /// <summary>The whole command that starts a game.</summary>
+   public IReadOnlyList<string> starting(string game)
+   {
+      return [.. command, .. arguments.Select(word => word.Replace(FILE, game, StringComparison.Ordinal))];
+   }
+}
+
+/// <summary>
+/// Finds what a target package needs on this computer: the programs of its toolchain, and the emulators that start its
+/// result. The Python editor does the same in peridot/target_packages/hosts.py.
+/// </summary>
 internal static partial class BuildTools
 {
    /// <summary>The variable that says how many files CMake compiles at once.</summary>
    private const string JOBS = "CMAKE_BUILD_PARALLEL_LEVEL";
 
    private const string PATH = "PATH";
-   private const string DEVKITPRO = "DEVKITPRO";
-   private const string DEVKITPRO_FOLDER = "/opt/devkitpro";
-   private const string DEVKITPRO_ON_WINDOWS = "C:/devkitPro";
-   private const string MSYS2 = "C:/msys64";
-   private const string KOS_SCRIPT = "/opt/toolchains/dc/kos/environ.sh";
-   private const string GBA_EMULATOR = "CAPSULE_GBA_EMULATOR";
-   private const string DREAMCAST_EMULATOR = "CAPSULE_DC_EMULATOR";
-   private const string NOCASH = "NO$GBA.EXE";
+   private const string FLATPAK = "flatpak";
+   private const string WINE = "wine";
+   private const string EXE = ".exe";
 
-   private static readonly Version oldest_cmake = new(3, 24);
    private static readonly TimeSpan version_limit = TimeSpan.FromSeconds(20);
-   private static readonly string[] compilers = ["c++", "g++", "clang++", "cl"];
-   private static readonly string[] nocash_folders = ["no$gba", "nocash", "NO$GBA"];
+   private static readonly string[] flatpak_folders = ["/var/lib/flatpak/app", "{home}/.local/share/flatpak/app"];
 
-   private static readonly string[] mgba_places =
-   [
-      "/Applications/mGBA.app/Contents/MacOS/mGBA", "C:/Program Files/mGBA/mGBA.exe",
-      "C:/Program Files (x86)/mGBA/mGBA.exe",
-   ];
-
-   private static readonly string[] mgba_builds =
-      ["mgba/build/qt/mgba-qt", "mgba/build/mgba-qt", "mgba/build/qt/mGBA.exe", "mgba/build/mGBA.exe"];
+   /// <summary>An emulator of a package that this computer has.</summary>
+   /// <param name="starter">How it starts a game.</param>
+   /// <param name="missing_files">What the user still has to name for it, such as a console's BIOS.</param>
+   private sealed record FoundEmulator(GameStarter starter, IReadOnlyList<string> missing_files);
 
    /// <summary>What a build needs in its environment, besides this program's own.</summary>
    public static Dictionary<string, string> environment(BuildTarget target)
@@ -45,12 +60,13 @@ internal static partial class BuildTools
          found[JOBS] = Environment.ProcessorCount.ToString(CultureInfo.InvariantCulture);
       }
 
-      // On Windows the compiler comes from MSYS2 unless one is on the search path.
-      if (target.run_kind == RunKind.Native && OperatingSystem.IsWindows() && Programs.find("gcc") is null)
+      // A package may bring folders for the search path, unless a program is on it already.
+      if (target.package.toolchain.child("path")?.child(TargetPackages.system) is { } added &&
+          !(added.text("unless") is string program && Programs.find(program) is not null))
       {
-         string root = variable("MSYS2_ROOT") ?? MSYS2;
-         List<string> folders = new[] { "ucrt64/bin", "usr/bin" }.Select(folder => Path.Combine(root, folder))
-                                                                .Where(Directory.Exists).ToList();
+         Dictionary<string, string> names = names_of(target.package);
+         List<string> folders = words(added, "folders").Select(folder => expanded(folder, names)).OfType<string>()
+                                                       .Where(Directory.Exists).ToList();
 
          if (folders.Count > 0)
          {
@@ -64,194 +80,282 @@ internal static partial class BuildTools
    /// <summary>What is missing on this computer to build for a target.</summary>
    public static List<string> missing(BuildTarget target)
    {
+      Dictionary<string, string> names = names_of(target.package);
+      string? path = environment(target).GetValueOrDefault(PATH);
       List<string> found = [];
 
-      if (cmake_problem() is string cmake)
+      foreach (JsonObject part in (target.package.toolchain.array("requires") ?? []).objects())
       {
-         found.Add(cmake);
-      }
+         if (part.array("hosts") is { } systems && !systems.Contains(TargetPackages.system))
+         {
+            continue;
+         }
 
-      switch (target.run_kind)
-      {
-         case RunKind.Native when OperatingSystem.IsWindows():
-            string? path = environment(target).GetValueOrDefault(PATH);
-            found.AddRange(new[] { ("ninja", "Ninja"), ("gcc", "MSYS2's UCRT64 gcc"), ("g++", "MSYS2's UCRT64 g++") }
-                           .Where(tool => Programs.find(tool.Item1, path) is null)
-                           .Select(tool => $"{tool.Item2} ({tool.Item1} on PATH or in {MSYS2}/ucrt64/bin)"));
-            break;
+         if (program_problem(part, path) is not string problem ||
+             words(part, "files").Any(file => existing(file, names) is not null))
+         {
+            continue;
+         }
 
-         case RunKind.Native:
-            string? named = variable("CXX")?.Split(' ')[0];
+         string version = part.text("min_version") is string oldest ? $" {oldest} or newer" : "";
 
-            if (!compilers.Append(named).OfType<string>().Any(tool => Programs.find(tool) is not null))
-            {
-               found.Add($"a C++20 compiler ({string.Join(", ", compilers)} on PATH, or CXX)");
-            }
-
-            break;
-
-         case RunKind.Gba:
-            string kit = devkitpro;
-            string arm = variable("DEVKITARM") ?? Path.Combine(kit, "devkitARM");
-            string library = variable("LIBGBA") ?? Path.Combine(kit, "libgba");
-            string tools = Path.Combine(kit, "tools", "bin");
-
-            if (!has_program(Path.Combine(arm, "bin", "arm-none-eabi-g++")))
-            {
-               found.Add($"devkitARM (looked in {arm}; set {DEVKITPRO})");
-            }
-
-            if (!File.Exists(Path.Combine(library, "lib", "libgba.a")))
-            {
-               found.Add($"libgba (looked in {library}; set LIBGBA)");
-            }
-
-            if (!has_program(Path.Combine(tools, "gbafix")))
-            {
-               found.Add($"gbafix (looked in {tools})");
-            }
-
-            break;
-
-         case RunKind.Dreamcast when variable("KOS_ENVIRON") is var given && !File.Exists(given ?? KOS_SCRIPT):
-            found.Add($"KallistiOS (no {given ?? KOS_SCRIPT}; set KOS_ENVIRON)");
-            break;
+         // A hint may name places, so that the user sees where this computer was searched.
+         string hint = place_name().Replace(part.text("hint") ?? "",
+            match => names.GetValueOrDefault(match.Groups[1].Value, match.Value));
+         string why = problem.Length > 0 ? problem : hint;
+         found.Add(part.text("name") + version + (why.Length > 0 ? $" ({why})" : ""));
       }
 
       return found;
    }
 
-   /// <summary>The folder of devkitPro if the engine would not find it by itself, or null.</summary>
-   public static string? unusual_devkitpro =>
-      variable(DEVKITPRO) is null && devkitpro != DEVKITPRO_FOLDER ? PathText.unified(devkitpro) : null;
-
-   /// <summary>The command that starts a target's result, without the result's path; null: no emulator was found.
-   /// </summary>
-   public static IReadOnlyList<string>? starter(BuildTarget target)
+   /// <summary>The CMake variables a target's package sets on this system.</summary>
+   public static List<KeyValuePair<string, string>> definitions(BuildTarget target)
    {
-      return target.run_kind switch
+      Dictionary<string, string> names = names_of(target.package);
+      JsonObject given = target.package.toolchain.child("definitions") ?? [];
+      JsonObject wanted = new(given.child(TargetPackage.ANY_SYSTEM) ?? []);
+
+      foreach ((string key, object? value) in given.child(TargetPackages.system) ?? [])
       {
-         RunKind.Gba => gba_emulator(),
-         RunKind.Dreamcast => dreamcast_emulator(),
-         _ => [],
-      };
+         wanted[key] = value;
+      }
+
+      return wanted.Select(entry => (entry.Key, value: filled((string)entry.Value!, names, PathText.unified)))
+                   .Where(entry => entry.value is not null)
+                   .Select(entry => KeyValuePair.Create(entry.Key, entry.value!)).ToList();
    }
 
-   /// <summary>What to do when no emulator was found.</summary>
+   /// <summary>What starts a target's result; null: no emulator was found that can start now.</summary>
+   public static GameStarter? starter(BuildTarget target)
+   {
+      return target.is_native ? new GameStarter([])
+         : emulators(target.package) is [{ missing_files.Count: 0 } first, ..] ? first.starter
+         : null;
+   }
+
+   /// <summary>What to do when <see cref="starter"/> found nothing.</summary>
    public static string emulator_advice(BuildTarget target)
    {
-      return target.run_kind == RunKind.Gba
-         ? $"no GBA emulator found: install mGBA (or No$GBA), or set {GBA_EMULATOR} to the emulator's command"
-         : $"no Dreamcast emulator found: install Flycast, or set {DREAMCAST_EMULATOR} to the emulator's command";
-   }
-
-   /// <summary>The command of an emulator the user picked; a Windows program runs in Wine elsewhere.</summary>
-   public static IReadOnlyList<string> command_of(string program)
-   {
-      bool needs_wine = !OperatingSystem.IsWindows() && program.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
-      return needs_wine ? ["wine", program] : [program];
-   }
-
-   private static string devkitpro
-   {
-      get
+      if (emulators(target.package) is [FoundEmulator first, ..])
       {
-         string? given = variable(DEVKITPRO);
-         return given is not null && Directory.Exists(given) ? given
-            : OperatingSystem.IsWindows() && !Directory.Exists(DEVKITPRO_FOLDER) &&
-               Directory.Exists(DEVKITPRO_ON_WINDOWS)
-               ? DEVKITPRO_ON_WINDOWS
-               : given ?? DEVKITPRO_FOLDER;
-      }
-   }
-
-   private static string? cmake_problem()
-   {
-      string wanted = $"CMake {oldest_cmake} or newer";
-
-      if (Programs.find("cmake") is not string cmake)
-      {
-         return $"{wanted} (cmake on PATH)";
+         return $"{Path.GetFileName(first.starter.command[^1])} needs a file of yours: set " +
+                string.Join("; ", first.missing_files);
       }
 
-      string said = "";
+      JsonObject run = target.package.run;
+      string names = string.Join(" or ", emulators_of(target.package).Select(emulator => emulator.text("name")));
+      string text = run.text("note") ?? $"no emulator for {target.package.name} found: install {names}";
+      return text + (run.text("env") is string named ? $", or set {named} to the emulator's command" : "");
+   }
 
+   /// <summary>How an emulator the user picked starts a game; a Windows program runs in Wine elsewhere.</summary>
+   public static GameStarter starter_of(string program)
+   {
+      bool needs_wine = !OperatingSystem.IsWindows() && program.EndsWith(EXE, StringComparison.OrdinalIgnoreCase);
+      return new GameStarter(needs_wine ? [WINE, program] : [program]);
+   }
+
+   // -- places ----------------------------------------------------------------------------------------------------
+
+   /// <summary>What the {names} in a package stand for on this computer. A location that is not found keeps its first
+   /// usual place, for messages.</summary>
+   private static Dictionary<string, string> names_of(TargetPackage package)
+   {
+      Dictionary<string, string> names = new()
+      {
+         ["home"] = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+      };
+
+      // The engine and the toolkit are in one folder, and that folder in the workspace.
+      if (Path.GetDirectoryName(Path.GetDirectoryName(EngineFolder.path)) is string workspace)
+      {
+         names["workspace"] = workspace;
+      }
+
+      foreach ((string name, object? value) in package.toolchain.child("locations") ?? [])
+      {
+         JsonObject location = (JsonObject)value!;
+         string? given = location.text("env") is string named ? variable(named) : null;
+
+         // Earlier locations may be part of later ones ({devkitpro}/devkitARM).
+         IEnumerable<string> usual = of_system(location.child("default")!).Select(place => expanded(place, names))
+                                                                          .OfType<string>();
+
+         // The user's own variable counts even when nothing is there: the compiler uses it too. On Windows the usual
+         // places follow, because devkitPro's installer sets paths that only its own shell knows (/opt/devkitpro).
+         List<string> places = given is null ? usual.ToList()
+            : OperatingSystem.IsWindows() ? [native(given), .. usual]
+            : [native(given)];
+
+         if (places.Count > 0)
+         {
+            names[name] = places.FirstOrDefault(Path.Exists) ?? places[0];
+         }
+      }
+
+      return names;
+   }
+
+   /// <summary>A package's list for this system, then the one for every system.</summary>
+   private static IEnumerable<string> of_system(JsonObject table)
+   {
+      return words(table, TargetPackages.system).Concat(words(table, TargetPackage.ANY_SYSTEM));
+   }
+
+   private static IEnumerable<string> words(JsonObject from, string key) => (from.array(key) ?? []).OfType<string>();
+
+   /// <summary>A text with its {names} filled in, or null when one is unknown.</summary>
+   private static string? filled(string text, Dictionary<string, string> names, Func<string, string> written)
+   {
+      return place_name().Matches(text).All(match => names.ContainsKey(match.Groups[1].Value))
+         ? place_name().Replace(text, match => written(names[match.Groups[1].Value]))
+         : null;
+   }
+
+   private static string? expanded(string place, Dictionary<string, string> names)
+   {
+      return filled(place, names, name => name) is string path ? native(path) : null;
+   }
+
+   /// <summary>A path as this system writes it.</summary>
+   private static string native(string path)
+   {
+      return Path.TrimEndingDirectorySeparator(path.Replace(Path.AltDirectorySeparatorChar,
+                                                            Path.DirectorySeparatorChar));
+   }
+
+   /// <summary>The file at a package's place, or null. On Windows a program's ending may be left out.</summary>
+   private static string? existing(string place, Dictionary<string, string> names)
+   {
+      string? path = expanded(place, names);
+      return File.Exists(path) ? path
+         : OperatingSystem.IsWindows() && File.Exists(path + EXE) ? path + EXE
+         : null;
+   }
+
+   // -- programs --------------------------------------------------------------------------------------------------
+
+   /// <summary>What is wrong with a program a build needs: null when one will do, empty when there is none, or the
+   /// version that is too old.</summary>
+   private static string? program_problem(JsonObject part, string? path)
+   {
+      // The user's own choice (CXX) may have arguments after the program.
+      string? given = part.text("env") is string named
+         ? variable(named)?.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()
+         : null;
+      List<string> found = new[] { given }.OfType<string>().Concat(words(part, "programs"))
+                                          .Select(program => Programs.find(program, path)).OfType<string>().ToList();
+
+      if (found.Count == 0)
+      {
+         return "";
+      }
+
+      if (part.text("min_version") is not string oldest)
+      {
+         return null;
+      }
+
+      Version? newest = found.Select(version_of).Max();
+      return newest >= Version.Parse(oldest) ? null : $"found {newest?.ToString() ?? "unknown"}";
+   }
+
+   private static Version? version_of(string program)
+   {
       try
       {
-         said = Programs.run([cmake, "--version"], version_limit).output;
+         Match version = version_number().Match(Programs.run([program, "--version"], version_limit).output);
+         return version.Success ? Version.Parse(version.Value) : null;
       }
       catch (DocumentError)
       {
          // Without an answer the version stays unknown.
+         return null;
       }
-
-      Match version = version_number().Match(said);
-      return version.Success && Version.Parse(version.Value) >= oldest_cmake ? null
-         : $"{wanted} (found {(version.Success ? version.Value : "unknown")})";
    }
 
-   private static IReadOnlyList<string>? gba_emulator()
+   // -- emulators -------------------------------------------------------------------------------------------------
+
+   private static IEnumerable<JsonObject> emulators_of(TargetPackage package)
    {
-      if (variable(GBA_EMULATOR) is string given)
-      {
-         return CommandText.split(given);
-      }
-
-      if (on_path("mgba-qt", "mgba", "mGBA") is string program)
-      {
-         return [program];
-      }
-
-      if (flatpak("io.mgba.mGBA") is { } packed)
-      {
-         return packed;
-      }
-
-      return mgba_places.Concat(in_workspace(mgba_builds)).FirstOrDefault(File.Exists) is string known
-         ? [known]
-         : nocash();
+      return (package.run.array("emulators") ?? []).objects();
    }
 
-   private static IReadOnlyList<string>? dreamcast_emulator()
+   /// <summary>The emulators of a package this computer has, the one to use first.</summary>
+   private static List<FoundEmulator> emulators(TargetPackage package)
    {
-      return variable(DREAMCAST_EMULATOR) is string given ? CommandText.split(given)
-         : on_path("flycast", "redream", "lxdream") is string program ? [program]
-         : flatpak("org.flycast.Flycast");
+      Dictionary<string, string> names = names_of(package);
+      List<FoundEmulator> found = [];
+
+      if (package.run.text("env") is string named && variable(named) is string whole)
+      {
+         found.Add(new FoundEmulator(new GameStarter(CommandText.split(whole)), []));
+      }
+
+      foreach (JsonObject emulator in emulators_of(package))
+      {
+         if (command_of(emulator, names) is not { } command)
+         {
+            continue;
+         }
+
+         IReadOnlyList<string> arguments = emulator.array("arguments") is null ? [GameStarter.FILE]
+            : words(emulator, "arguments").ToList();
+         List<string> missing = (emulator.array("firmware") ?? []).objects()
+            .Where(file => file.get("required") is true && !File.Exists(variable(file.text("env")!)))
+            .Select(file => $"{file.text("env")}: {file.text("name")}" +
+                            (file.text("note") is string note ? $" ({note})" : "")).ToList();
+         found.Add(new FoundEmulator(new GameStarter(command, arguments), missing));
+      }
+
+      // One that can start now goes before one that still needs a file; the package's order stays otherwise.
+      return found.OrderBy(one => one.missing_files.Count > 0).ToList();
    }
 
-   private static IReadOnlyList<string>? nocash()
+   /// <summary>An emulator's command, or null when this computer does not have it. The user's own variable counts
+   /// first, then the copy the package carries, the search path, Flatpak and the usual places.</summary>
+   private static IReadOnlyList<string>? command_of(JsonObject emulator, Dictionary<string, string> names)
    {
-      string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-      string? found = new[] { variable("CAPSULE_NOCASH_GBA"), Programs.find(NOCASH) }.OfType<string>()
-         .Concat(in_workspace(nocash_folders.Select(folder => $"{folder}/{NOCASH}")))
-         .Concat(nocash_folders.Select(folder => Path.Combine(home, ".wine", "drive_c", folder, NOCASH)))
-         .FirstOrDefault(File.Exists);
-      return found is null ? null
-         : OperatingSystem.IsWindows() ? [found]
-         : Programs.find("wine") is string wine ? [wine, found]
+      string? program = emulator.text("env") is string named && variable(named) is string given && File.Exists(given)
+         ? given
+         : null;
+
+      if (program is null && emulator.child("bundled")?.child(carried_key)?.text("program") is string carried &&
+          File.Exists(carried))
+      {
+         return [carried];
+      }
+
+      program ??= words(emulator, "programs").Select(name => Programs.find(name)).OfType<string>().FirstOrDefault();
+
+      if (program is null && emulator.text("flatpak") is string app && has_flatpak(app, names))
+      {
+         return [FLATPAK, "run", app];
+      }
+
+      program ??= of_system(emulator.child("places") ?? []).Select(place => existing(place, names)).OfType<string>()
+                                                           .FirstOrDefault();
+
+      return program is null ? null
+         : emulator.get("windows_program") is not true || OperatingSystem.IsWindows() ? [program]
+         : Programs.find(WINE) is string wine ? [wine, program]
          : null;
    }
 
-   private static IReadOnlyList<string>? flatpak(string app)
+   /// <summary>The key of this computer's copy of an emulator in a package, such as windows-x86_64.</summary>
+   private static string carried_key => TargetPackages.system + "-" + RuntimeInformation.OSArchitecture switch
    {
-      string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-      bool is_installed = Programs.find("flatpak") is not null &&
-                          new[] { "/var/lib/flatpak/app", Path.Combine(home, ".local/share/flatpak/app") }
-                             .Any(folder => Directory.Exists(Path.Combine(folder, app)));
-      return is_installed ? ["flatpak", "run", app] : null;
-   }
+      Architecture.X64 => "x86_64",
+      Architecture.Arm64 => "arm64",
+      Architecture other => other.ToString(),
+   };
 
-   /// <summary>Paths in the folder the engine and the toolkit are side by side in.</summary>
-   private static IEnumerable<string> in_workspace(IEnumerable<string> paths)
+   private static bool has_flatpak(string app, Dictionary<string, string> names)
    {
-      string? workspace = Path.GetDirectoryName(Path.GetDirectoryName(EngineFolder.path));
-      return workspace is null ? [] : paths.Select(path => Path.Combine(workspace, path));
+      return Programs.find(FLATPAK) is not null &&
+             flatpak_folders.Any(folder => Directory.Exists(Path.Combine(expanded(folder, names)!, app)));
    }
-
-   private static string? on_path(params string[] names) => names.Select(name => Programs.find(name)).OfType<string>()
-                                                                 .FirstOrDefault();
-
-   private static bool has_program(string path) => File.Exists(path) || File.Exists(path + ".exe");
 
    private static string? variable(string name) => Environment.GetEnvironmentVariable(name) is { Length: > 0 } value
       ? value
@@ -259,4 +363,7 @@ internal static partial class BuildTools
 
    [GeneratedRegex(@"\d+\.\d+")]
    private static partial Regex version_number();
+
+   [GeneratedRegex(@"\{([a-z][a-z0-9_]*)\}")]
+   private static partial Regex place_name();
 }

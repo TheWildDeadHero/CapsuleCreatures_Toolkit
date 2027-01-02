@@ -6,9 +6,9 @@ name: agate
 
 on:
    push:
-      paths: ["agate/**", "jade/src/Jade.Core/**", ".github/workflows/agate.yml"]
+      paths: ["agate/**", "jade/src/Jade.Core/**", "peridot/**", ".github/workflows/agate.yml"]
    pull_request:
-      paths: ["agate/**", "jade/src/Jade.Core/**", ".github/workflows/agate.yml"]
+      paths: ["agate/**", "jade/src/Jade.Core/**", "peridot/**", ".github/workflows/agate.yml"]
    workflow_dispatch:
 
 concurrency:
