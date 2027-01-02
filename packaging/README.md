@@ -17,6 +17,7 @@ the bundles for a release.
 | `requirements-bundle.txt` | the pinned build tools (PyInstaller and its dependencies) |
 | `notices/` | what ships in `notices/` of every download, and the download's `README.md` (`BUNDLE_README.md`) |
 | `build_flatpak.py`, `flatpak/` | the native Linux editors as Flatpaks, apart from the bundle: [flatpak/README.md](flatpak/README.md) |
+| `complete_editor.py`, `notices/python/` | a Python for ProjectJade, ProjectAgate and ProjectTurquoise, apart from the bundle, and the licences of the libraries in it |
 | `linux/add-to-menu.sh` | shipped in the Linux download: adds the studio to the desktop's application menu |
 
 ## Choices

@@ -8,10 +8,12 @@ name: turquoise
 on:
    push:
       paths: ["turquoise/**", "jade/tests/parity/**", "editor/capsule_studio/core/**",
-              "peridot/**", ".github/workflows/turquoise.yml"]
+              "peridot/**", "packaging/complete_editor.py", "packaging/notices/python/**",
+              ".github/workflows/turquoise.yml"]
    pull_request:
       paths: ["turquoise/**", "jade/tests/parity/**", "editor/capsule_studio/core/**",
-              "peridot/**", ".github/workflows/turquoise.yml"]
+              "peridot/**", "packaging/complete_editor.py", "packaging/notices/python/**",
+              ".github/workflows/turquoise.yml"]
    workflow_dispatch:
 
 concurrency:
@@ -167,6 +169,18 @@ jobs:
            with:
               name: turquoise-application-report
               path: report
+         # Its own Python on each processor type, and the signature after everything in it has run: nothing may have changed.
+         - name: Check its Python and its signature
+           run: |
+              app="$PWD/app/CapsuleCreatures Studio.app"
+
+              for processor in arm64 x86_64
+              do
+                 arch "-$processor" "$app/Contents/Resources/python/bin/python3" -I -B -c \
+                    "import ctypes, platform, sqlite3, ssl; print(platform.machine(), platform.python_version())"
+              done
+
+              codesign --verify --deep --strict "$app"
          # Zipped here: an artifact alone would lose the permission to run the program.
          - name: Pack it
            run: ditto -c -k --keepParent "app/CapsuleCreatures Studio.app" ProjectTurquoise-macos-universal.zip

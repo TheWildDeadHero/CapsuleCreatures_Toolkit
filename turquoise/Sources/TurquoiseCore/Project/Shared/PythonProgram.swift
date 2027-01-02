@@ -12,6 +12,9 @@ enum PythonProgram
    private static let CHECK = "import sys; sys.exit(sys.version_info < (3, \(VERSIONS.lowerBound)))"
    private static let CHECK_SECONDS = 10.0
 
+   /// The Python that comes with the application, in its resources (packaging/complete_editor.py puts it there).
+   private static let SHIPPED = "python/bin/python3"
+
    static let MISSING = "Python was not found. Install Python 3.\(VERSIONS.lowerBound) or later (python.org), or " +
                         "name its program in \(VARIABLE)."
 
@@ -37,7 +40,16 @@ enum PythonProgram
       return (try? Programs.run(path, ["-c", CHECK], seconds: CHECK_SECONDS))?.status == 0
    }
 
-   /// The program's path, or nil when no Python that is new enough is installed.
+   /// The application's own Python, or nil in a build without one.
+   static let shipped = Bundle.main.resourceURL.flatMap { shipped(in: $0.path) }
+
+   static func shipped(in resources: String) -> String?
+   {
+      let program = Files.join(resources, SHIPPED)
+      return Programs.is_program(program) ? program : nil
+   }
+
+   /// The program's path: the application's own, else the newest one installed, or nil when that is too old.
    static var found: String?
    {
       if let given = ProcessInfo.processInfo.environment[VARIABLE], !given.isEmpty
@@ -45,7 +57,7 @@ enum PythonProgram
          return Programs.find(given)
       }
 
-      return cache.get { NAMES.lazy.compactMap(Programs.find).first(where: is_new_enough) }
+      return shipped ?? cache.get { NAMES.lazy.compactMap(Programs.find).first(where: is_new_enough) }
    }
 
    static func path() throws -> String
