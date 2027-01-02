@@ -9712,7 +9712,7 @@ How to use it: find the file here, run `python3 toolkit/code_map.py find NAME` f
    - constant: `kMap, kWorld`
 - **`plugin_tests.cpp`**: A game with the engine's sample plugin and one of the tests' own, in the whole window.
    - struct: `Open`
-   - function: `arguments, Counts, engine, follow, program, register, rename, run, with_game`
+   - function: `arguments, Counts, engine, follow, form, Page, program, register, rename, run, with_game`
    - method: `Open::block, Open::document, Open::Open, Open::open_game, Open::project_file, Open::shows, Open::text, Open::undo, Open::view`
    - constant: `kEngineVariable, kParty, kRival, kSample, kToolsCode, kToolsManifest`
 - **`project_files_tests.cpp`**: Uses the Code page and Field frame tabs of the Project page as a person does.
