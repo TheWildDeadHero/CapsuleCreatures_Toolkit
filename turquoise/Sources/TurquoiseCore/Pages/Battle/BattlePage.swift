@@ -282,6 +282,10 @@ public final class BattlePage: StudioPage
       ])]
    }
 
+   public override var parts: [PagePart] { pages.map { PagePart($0.id, $0.title, group: $0.group.title) } }
+   public override var front_part: String? { shown?.id }
+   public override func show_part(_ id: String) { _ = show_page(id) }
+
    public override func view() -> Node
    {
       guard let project, let shown else

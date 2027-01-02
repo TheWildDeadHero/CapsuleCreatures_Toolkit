@@ -29,6 +29,9 @@ struct PaneSplit: View
    let is_horizontal: Bool
    let panes: [SplitPane]
 
+   /// Where the lengths the user gives are kept; nil: they are forgotten with the page.
+   var memory: PaneMemory?
+
    /// The lengths the user gave the panes, by their ids.
    @State private var given: [String: Double] = [:]
 
@@ -60,8 +63,24 @@ struct PaneSplit: View
    private var sizes: [SplitSizes.Pane]
    {
       return panes.map { pane in
-         SplitSizes.Pane(wanted: given[pane.id] ?? pane.size.wanted, least: pane.size.least,
+         SplitSizes.Pane(wanted: length(of: pane) ?? pane.size.wanted, least: pane.size.least,
                          stretches: pane.size.stretches)
+      }
+   }
+
+   /// The length the user gave a pane. One that takes what is left has none of its own to remember.
+   private func length(of pane: SplitPane) -> Double?
+   {
+      return given[pane.id] ?? (pane.size.stretches ? nil : memory?.length(of: pane.id))
+   }
+
+   private func keep_lengths()
+   {
+      before = []
+
+      for pane in panes where !pane.size.stretches
+      {
+         given[pane.id].map { memory?.keep($0, of: pane.id) }
       }
    }
 
@@ -72,7 +91,7 @@ struct PaneSplit: View
       // Global places: the line itself moves during the drag.
       let drag = DragGesture(minimumDistance: 1, coordinateSpace: .global)
          .onChanged { move(index, by: is_horizontal ? $0.translation.width : $0.translation.height) }
-         .onEnded { _ in before = [] }
+         .onEnded { _ in keep_lengths() }
 
       return Color(nsColor: .separatorColor)
          .frame(width: is_horizontal ? PaneSplit.LINE : nil, height: is_horizontal ? nil : PaneSplit.LINE)

@@ -96,6 +96,13 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
   plugin's own windows still open in the Python editor. What differs, how to
   build it and how it is compared with the Python editor is in
   `turquoise/README.md`.
+- **Native view in ProjectTurquoise**: the application now looks and works
+  like other Mac applications: a sidebar with every page and a search, a
+  toolbar with back, forward and the builds, an inspector for what is
+  chosen, and a list's actions below it, in its context menu and on keys.
+  The Python editor's layout stays as the other view. The first start asks
+  which one to use, with the Mac view chosen, and Settings changes it at any
+  time.
 - **ProjectJade has every page of the Studio** (`jade/`): World (Regions
   included), Assets, Scripts, Battle, Project and Audio, with new games,
   builds, samples, upgrades and plugins, as a native Windows program.

@@ -215,11 +215,11 @@ struct NodeView: View
             }
 
          case .list(let list):
-            EntryListHost(list: list)
+            ActionList(actions: list.actions) { EntryListHost(list: list) }
                .frame(minHeight: node.fills ? NodeView.LOWEST_LIST : smallest(NodeView.LIST_HEIGHT))
 
          case .table(let table):
-            DataTableHost(table: table)
+            ActionList(actions: table.actions) { DataTableHost(table: table) }
                .frame(minHeight: node.fills ? NodeView.LOWEST_LIST : smallest(NodeView.LIST_HEIGHT))
 
          case .log(let log):
@@ -235,7 +235,7 @@ struct NodeView: View
             PanelView(panel).id(ObjectIdentifier(panel))
 
          case .map_editor:
-            MapPage()
+            MapPage(is_native: false, shows_side: true)
 
          default:
             EmptyView()

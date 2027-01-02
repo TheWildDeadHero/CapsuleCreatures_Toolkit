@@ -21,17 +21,32 @@ struct MapPage: View
       (.pick, "Pick", "Take what a cell shows (a right click does this with every tool)"),
    ]
 
+   /// The system's symbols for the tools, by their names in the program, for the Mac layout's bar.
+   private static let SYMBOLS: [MapTool: String] =
+      [.paint: "paintbrush.pointed", .rectangle: "rectangle.dashed", .fill: "paintpalette", .clear: "square.slash",
+       .erase: "eraser", .pick: "eyedropper"]
+   private static let EXTRA_SYMBOLS = ["events": "flag", "objects": "person", "encounters": "pawprint"]
+   private static let SYMBOL_WIDTH: CGFloat = 20
+
    private static let ATTRIBUTES = "attributes"
    private static let MARKS_WIDTH: CGFloat = 150
+
+   /// Whether it is in the Mac layout, whose tools are symbols.
+   let is_native: Bool
+
+   /// Whether the layers and the palette are shown.
+   let shows_side: Bool
 
    @EnvironmentObject private var model: StudioModel
 
    var body: some View
    {
-      PaneSplit(is_horizontal: true, panes: [
-         SplitPane("maps", wanted: MapPage.LIST_WIDTH, least: MapPage.SMALLEST_LIST, MapTree(model: model)),
-         SplitPane("map", least: MapPage.SMALLEST_MAP, stretches: true, middle),
-         SplitPane("side", wanted: MapPage.SIDE_WIDTH, least: MapPage.SMALLEST_SIDE, MapSidePane(model: model))])
+      let maps = SplitPane("maps", wanted: MapPage.LIST_WIDTH, least: MapPage.SMALLEST_LIST, MapTree(model: model))
+      let map = SplitPane("map", least: MapPage.SMALLEST_MAP, stretches: true, middle)
+      let side = SplitPane("side", wanted: MapPage.SIDE_WIDTH, least: MapPage.SMALLEST_SIDE, MapSidePane(model: model))
+
+      PaneSplit(is_horizontal: true, panes: [maps, map] + (shows_side ? [side] : []),
+                memory: is_native ? PaneMemory(settings: model.studio.settings) : nil)
    }
 
    private var middle: some View
@@ -63,10 +78,13 @@ struct MapPage: View
       FlowRow(gap: Spacing.SMALL, stretches: [])
       {
          ForEach(MapPage.TOOLS, id: \.tool) { entry in
-            Toggle(entry.label, isOn: Binding { model.session?.extra == nil && model.session?.tool == entry.tool }
-                                          set: { _ in model.session?.select_tool(entry.tool) })
-               .toggleStyle(.button)
-               .help(entry.tip)
+            Toggle(isOn: Binding { model.session?.extra == nil && model.session?.tool == entry.tool }
+                             set: { _ in model.session?.select_tool(entry.tool) })
+            {
+               tool_label(entry.label, MapPage.SYMBOLS[entry.tool])
+            }
+            .toggleStyle(.button)
+            .help("\(entry.label): \(entry.tip)")
          }
 
          ForEach(model.session?.extras.map(\.id) ?? [], id: \.self) { extra_button($0) }
@@ -77,10 +95,26 @@ struct MapPage: View
    {
       let extra = model.session?.extras.first { $0.id == id }
 
-      return Toggle(extra?.title ?? "", isOn: Binding { model.session?.extra?.id == id }
-                                                  set: { _ in model.session?.select_extra(id) })
-         .toggleStyle(.button)
-         .help(extra?.tip ?? "")
+      return Toggle(isOn: Binding { model.session?.extra?.id == id } set: { _ in model.session?.select_extra(id) })
+      {
+         tool_label(extra?.title ?? "", MapPage.EXTRA_SYMBOLS[id])
+      }
+      .toggleStyle(.button)
+      .help(extra?.tip ?? "")
+   }
+
+   /// A tool's symbol in the Mac layout, else its name.
+   @ViewBuilder
+   private func tool_label(_ name: String, _ symbol: String?) -> some View
+   {
+      if is_native, let symbol
+      {
+         Image(systemName: symbol).frame(width: MapPage.SYMBOL_WIDTH).accessibilityLabel(name)
+      }
+      else
+      {
+         Text(name)
+      }
    }
 
    /// What is drawn over the cells.

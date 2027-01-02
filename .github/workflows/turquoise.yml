@@ -113,7 +113,21 @@ jobs:
               export CAPSULE_ENGINE="$PWD/engine"
               swift build --package-path toolkit/turquoise --product ProjectTurquoise
               toolkit/turquoise/packaging/show_pages.sh "$PWD/toolkit/turquoise/.build/debug/ProjectTurquoise" \
-                 "$PWD/engine" "$PWD/report" --parts
+                 "$PWD/engine" "$PWD/report" native --parts
+         # The other layout has the same pages, so a picture of each page is enough; then the first start's question.
+         - name: Start every page in the Python editor's layout
+           if: ${{ !cancelled() }}
+           timeout-minutes: 10
+           run: |
+              export CAPSULE_ENGINE="$PWD/engine"
+              program="$PWD/toolkit/turquoise/.build/debug/ProjectTurquoise"
+              toolkit/turquoise/packaging/show_pages.sh "$program" "$PWD/engine" "$PWD/python" python
+              for picture in python/*.png
+              do
+                 mv "$picture" "report/python-$(basename "$picture")"
+              done
+              "$program" --view ask --snapshot "$PWD/report/first-start.png" \
+                 "$PWD/engine/apps/sandbox_map/reference/project.json"
          # Small copies as text, for whoever can read the log but not fetch the report.
          - name: Print the pictures
            if: ${{ !cancelled() }}
@@ -142,7 +156,8 @@ jobs:
            timeout-minutes: 15
            run: |
               toolkit/turquoise/packaging/show_pages.sh \
-                 "$PWD/app/CapsuleCreatures Studio.app/Contents/MacOS/ProjectTurquoise" "$PWD/engine" "$PWD/report"
+                 "$PWD/app/CapsuleCreatures Studio.app/Contents/MacOS/ProjectTurquoise" "$PWD/engine" "$PWD/report" \
+                 native
          # Small copies as text, for whoever can read the log but not fetch the report.
          - name: Print the pictures
            if: ${{ !cancelled() }}

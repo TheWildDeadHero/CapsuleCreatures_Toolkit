@@ -92,6 +92,7 @@ final class StudioModel: ObservableObject
 
    private func changed()
    {
+      studio.note_place()
       objectWillChange.send()
       on_change()
    }

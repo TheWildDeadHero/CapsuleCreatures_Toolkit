@@ -212,6 +212,14 @@ public final class WorldPage: StudioPage
       refresh()
    }
 
+   public override var parts: [PagePart]
+   {
+      return session == nil ? [] : [PagePart(Part.MAP, "Map")] + pages.map { PagePart($0.id, $0.title) }
+   }
+
+   public override var front_part: String? { session == nil ? nil : part }
+   public override func show_part(_ id: String) { show(id) }
+
    public override func view() -> Node
    {
       guard let session else

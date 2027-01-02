@@ -33,6 +33,8 @@ struct EntryListHost: NSViewRepresentable
       outline.target = context.coordinator
       outline.doubleAction = #selector(Coordinator.activate_row)
       outline.on_enter = { [weak coordinator = context.coordinator] in coordinator?.activate_selected() }
+      outline.on_role = { [weak coordinator = context.coordinator] in coordinator?.run($0) == true }
+      outline.make_menu = { [weak coordinator = context.coordinator] in coordinator?.menu(at: $0) }
       context.coordinator.outline = outline
 
       let scroller = ResizingScroller()
@@ -203,6 +205,43 @@ struct EntryListHost: NSViewRepresentable
          }
       }
 
+      // -- its actions, in the Mac layout ---------------------------------------------------------------------------
+
+      /// Runs the action of a key for the chosen entry; says whether there is one.
+      func run(_ role: ActionRole) -> Bool
+      {
+         guard let action = list?.actions.first(where: { $0.role == role }) else
+         {
+            return false
+         }
+
+         action.is_enabled ? action.click() : NSSound.beep()
+         return true
+      }
+
+      /// The menu of a right click, which also chooses the entry.
+      func menu(at row: Int) -> NSMenu?
+      {
+         guard let outline, let actions = list?.actions, !actions.isEmpty else
+         {
+            return nil
+         }
+
+         let id = (outline.item(atRow: row) as? EntryItem)?.entry.id
+
+         if id != nil, outline.selectedRow != row
+         {
+            outline.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+         }
+
+         return RowActions.menu(actions, is_on_row: id != nil)
+         { [weak self] label in
+            RowActions.run(label) { [weak self] in
+               self.flatMap { id == nil || $0.list?.selected == id ? $0.list?.actions : nil }
+            }
+         }
+      }
+
       // -- dragging --------------------------------------------------------------------------------------------------
 
       /// What a drop at a child's place of an item means: beside which entry, or on one.
@@ -305,10 +344,19 @@ struct EntryListHost: NSViewRepresentable
    }
 }
 
-/// An outline view that tells when Enter is pressed.
+/// An outline view that tells when Enter or the key of an action is pressed, and has a menu for each row.
 final class KeyedOutlineView: NSOutlineView
 {
    var on_enter: () -> Void = {}
+
+   /// Runs the action of a key; says whether there is one.
+   var on_role: (ActionRole) -> Bool = { _ in false }
+   var make_menu: (_ row: Int) -> NSMenu? = { _ in nil }
+
+   override func menu(for event: NSEvent) -> NSMenu?
+   {
+      return make_menu(row(at: convert(event.locationInWindow, from: nil)))
+   }
 
    override func keyDown(with event: NSEvent)
    {
@@ -316,7 +364,7 @@ final class KeyedOutlineView: NSOutlineView
       {
          on_enter()
       }
-      else
+      else if RowActions.role(of: event).map(on_role) != true
       {
          super.keyDown(with: event)
       }
@@ -328,4 +376,8 @@ enum KeyCodes
 {
    /// Return, and Enter on the number pad.
    static let ENTER: Set<UInt16> = [36, 76]
+   static let DELETE: UInt16 = 51
+   static let FORWARD_DELETE: UInt16 = 117
+   static let UP: UInt16 = 126
+   static let DOWN: UInt16 = 125
 }
