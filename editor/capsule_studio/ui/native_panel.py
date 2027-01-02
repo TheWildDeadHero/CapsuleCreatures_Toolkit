@@ -2,25 +2,24 @@
 
 NativeEditorPanel is the EditorPanel ExtensionContext.add_native_panel() registers: every host of plugin panels shows
 it as any other (ui/plugin_tabs.py, ui/world_shell.py, ui/panel_window.py). It draws the panel's form with a
-native_form.FormView and passes the user's actions on. _Host is what the plugin's panel sees (native.NativeHost).
+native_form.FormView and passes the user's actions on. _Host is what the plugin's panel sees
+(native.NativeHost; plugins/native_host.py has what every editor's does).
 
 The form is asked for again after the signal that changed something has returned, so no control is replaced while it
 reports an action. A panel whose form() or handle() fails says so where its form would be; the editor goes on.
 """
 from __future__ import annotations
 
-import json
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from PySide6 import QtCore, QtWidgets
 
-from ..core import plugin_data
-from ..core import project as project_core
-from ..core.document import Document, DocumentError, group
+from ..core.document import Document
 from ..plugins import native
+from ..plugins.native_host import Host, failure_form, failure_text
 from .native_form import FormView
 from .panel import EditorPanel
 
@@ -28,11 +27,8 @@ if TYPE_CHECKING:
    from ..plugins.native import Event, NativeHost, NativePanel
    from .panel import PanelHost
 
-## Id of the text a failed panel shows instead of its form.
-FAILURE_ID = "failure"
 
-
-class _Host:
+class _Host(Host):
    """!What a native panel gets from this editor (native.NativeHost), over the page showing it."""
 
    def __init__(self, page: PanelHost, edited: Callable[[Document], None]) -> None:
@@ -40,14 +36,11 @@ class _Host:
       @param page    the page (ui.panel.PanelHost)
       @param edited  callable(Document), told which file an edit changed
       """
+      super().__init__()
       ## The page.
       self._page = page
       ## Told about edits.
       self._edited = edited
-      ## Files the panel opened: resolved path -> Document.
-      self._docs = {}
-      ## The connectors' data and the project's plugin list it was made for, or None.
-      self._data = None
 
    def forget(self) -> None:
       """!The page opened another file: lets go of the files opened for the last one.
@@ -56,53 +49,18 @@ class _Host:
       workspace = getattr(self._page, "workspace", None)
       if workspace is not None:
          workspace.release(self)
-      self._docs.clear()
-      self._data = None
-
-   def documents(self) -> list[Document]:
-      """!The files the panel opened.
-      @return Documents
-      """
-      return list(self._docs.values())
-
-   # -- native.NativeHost --------------------------------------------------------------------------------------------
+      super().forget()
 
    def project_path(self) -> Path | None:
-      """!The open game's reference/project.json.
+      """!See Host.project_path().
       @return Path, or None without a game
       """
       path = self._page.project_path()
       return Path(path) if path is not None else None
 
-   def game_file(self, key: str) -> Path | None:
-      """!A data file of the open game.
-      @param key  its key in the project manifest
-      @return Path, or None
-      """
-      path = self.project_path()
-      if path is None:
-         return None
-      return project_core.game_files(self.document(path, project_core.SCHEMA)).get(key)
-
-   def document(self, path: str | Path, schema: str) -> Document:
-      """!A file as the editor has it open: the game's shared Document in the Studio, the page's own in a standalone
-      tool, else one opened for this panel.
-      @param path    the file
-      @param schema  its schema
-      @return Document
-      @throws DocumentError, OSError when it cannot be opened
-      """
-      resolved = Path(path).resolve()
-      docs = self._docs   # local name for "in": Doxygen 1.12 misreads "in self.x"
-      if resolved not in docs:
-         docs[resolved] = self._open(resolved, schema)
-      doc = docs[resolved]
-      if doc.schema != schema:
-         raise DocumentError(f"{resolved} is open as {doc.schema}, not {schema}")
-      return doc
-
    def _open(self, path: Path, schema: str) -> Document:
-      """!Finds or opens a file (see document()).
+      """!Finds or opens a file: the game's shared Document in the Studio, the page's own in a standalone tool, else one
+      opened for this panel.
       @param path    the resolved file
       @param schema  its schema
       @return Document
@@ -119,66 +77,17 @@ class _Host:
          return project.document(path, schema)
       return Document.open(path, schema, keep_layout=True)
 
-   def edit(self, label: str, document: Document, change: Callable[[], object]) -> bool:
-      """!Changes a document as one undo step.
+   def _run_edit(self, label: str, change: Callable[[], None], document: Document) -> bool:
+      """!See Host._run_edit(): the page does it, and shows what is refused.
       @param label     what Undo calls it
+      @param change    callable() that changes the document
       @param document  the Document
-      @param change    callable() that changes it
       @return True when it went through
       """
-      def reported() -> None:
-         """!The change; every error is one each page shows (they let a plugin's other errors through)."""
-         try:
-            change()
-         except DocumentError:
-            raise
-         except ValueError as e:   # a refusal in the plugin's own words
-            raise DocumentError(str(e)) from e
-         except Exception as e:   # a plugin's bug
-            raise DocumentError(f"{type(e).__name__}: {e}") from e
-
-      if not self._page.run_edit(label, reported, document):
+      if not self._page.run_edit(label, change, document):
          return False
       self._edited(document)
       return True
-
-   def data(self) -> plugin_data.PluginData | None:
-      """!The blocks of the game's connectors.
-      @return PluginData, or None when the game has no connector
-      """
-      path = self.project_path()
-      if path is None:
-         return None
-      project = self.document(path, project_core.SCHEMA)
-      plugins = json.dumps(project.data.get("plugins"))
-      if self._data is None or self._data[0] != plugins:
-         found = None
-         if plugin_data.lists_connectors(path, project_core.game_folder(project)):
-            store = plugin_data.OpenerStore(lambda file: self.document(file, plugin_data.schema_of(file)))
-            found = plugin_data.PluginData(path, store)
-         self._data = (plugins, found)
-      return self._data[1]
-
-   def set_data(self, plugin_id: str, changes: Sequence[tuple[str, str, Any]], label: str) -> bool:
-      """!Changes blocks of a connector as one undo step.
-      @param plugin_id  the connector's plugin
-      @param changes    (attach point, record, block or None) for each
-      @param label      what Undo calls it
-      @return True when it went through
-      """
-      try:
-         data = self.data()
-         if data is None:
-            raise DocumentError("the game has no plugin with a connector")
-         if not changes:
-            return True
-         attach, name, _block = changes[0]
-         first = data.store.document(data.target(attach, name).path)
-      except Exception as e:   # an unknown record, a game the engine cannot read
-         self.say(f"{label}: {e}")
-         return False
-      with group(label):   # the changes may be in several files
-         return self.edit(label, first, lambda: data.apply(plugin_id, changes, label))
 
    def say(self, text: str) -> None:
       """!Shows a line in the status bar.
@@ -314,8 +223,8 @@ class NativeEditorPanel(EditorPanel):
       @param error  the exception
       @return None
       """
-      message = f"{self.title} cannot be shown: {where}: {type(error).__name__}: {error}"
+      message = failure_text(self.title, where, error)
       if message != self._reported:
          self._reported = message
          print(f"capsule-studio: {message}", file=sys.stderr)
-      self.view.show_form(native.column("page", [native.text(FAILURE_ID, message, tone="problem")]))
+      self.view.show_form(failure_form(message))

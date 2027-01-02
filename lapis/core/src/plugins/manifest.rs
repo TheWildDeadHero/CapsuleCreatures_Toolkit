@@ -11,8 +11,11 @@ use crate::refuse;
 /// The manifest's file in a plugin's folder.
 pub const MANIFEST_FILE: &str = "plugin.json";
 
-/// The number of the plugin interface with connectors.
+/// The first number of the plugin interface with connectors.
 pub const CONNECTOR_API: i64 = 3;
+
+/// The numbers of the plugin interface whose connectors this engine runs.
+const CONNECTOR_APIS: [i64; 2] = [CONNECTOR_API, 4];
 
 /// The manifest's schema.
 const PLUGIN_SCHEMA: &str = "capsule.plugin/1";
@@ -107,10 +110,11 @@ impl ConnectorInfo {
       };
       let api = data.get("api").unwrap_or(&Json::Null);
 
-      if api.as_integer() != Some(CONNECTOR_API) {
+      if !api.as_integer().is_some_and(|api| CONNECTOR_APIS.contains(&api)) {
          refuse!(
-            "plugin {id}: has a connector for plugin API {}; this engine runs connectors for API {CONNECTOR_API}",
-            repr(api)
+            "plugin {id}: has a connector for plugin API {}; this engine runs connectors for API {}",
+            repr(api),
+            CONNECTOR_APIS.map(|api| api.to_string()).join(", ")
          );
       }
 
