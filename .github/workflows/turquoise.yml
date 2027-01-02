@@ -1,6 +1,6 @@
 # Builds and tests ProjectTurquoise, the macOS application in turquoise/, when it or what it is compared with changes:
 #   core: unit tests, and the comparison with the Python editor and the engine's compilers (Linux)
-#   macos: unit tests, and every page started on the sample games and photographed
+#   macos: unit tests, and every page started on the sample games and photographed, on two systems
 #   application: the same pages in the universal application, which is kept as an artifact
 # Actions are pinned to full commit SHAs; the comment names the release tag.
 name: turquoise
@@ -93,9 +93,16 @@ jobs:
                  exit 1
               fi
 
+   # macOS 15 on an Apple processor, and macOS 26, the last system for Intel processors, on one of those. The newer
+   # system also has a newer compiler, which may refuse what the older one takes.
    macos:
-      runs-on: macos-15
+      name: macos (${{ matrix.system }})
+      runs-on: ${{ matrix.system }}
       timeout-minutes: 60
+      strategy:
+         fail-fast: false
+         matrix:
+            system: [macos-15, macos-26-intel]
       steps:
          - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
            with:
@@ -137,7 +144,7 @@ jobs:
          - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
            if: always()
            with:
-              name: turquoise-macos-report
+              name: turquoise-${{ matrix.system }}-report
               path: report
 
    # The application as it is given out, for both processors. Optimizing it takes much longer than all the rest.

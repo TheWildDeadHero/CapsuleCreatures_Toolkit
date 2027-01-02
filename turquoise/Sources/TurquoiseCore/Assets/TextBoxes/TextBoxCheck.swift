@@ -127,7 +127,8 @@ extension CompiledFont
    /// How many rows of a line its glyphs really draw in.
    var inked_rows: Int
    {
-      let lowest = glyphs.values.map { glyph in (glyph.pixels.lastIndex { $0 != 0 } ?? -w) / w + 1 }.max() ?? 0
-      return min(lowest, drawn_rows)
+      // The type is given: without it, newer compilers take the optional of `lastIndex` for the closure's own.
+      let inked = glyphs.values.map { glyph -> Int in (glyph.pixels.lastIndex { $0 != 0 } ?? -w) / w + 1 }
+      return min(inked.max() ?? 0, drawn_rows)
    }
 }
