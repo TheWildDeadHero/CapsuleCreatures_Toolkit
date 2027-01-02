@@ -19,12 +19,22 @@ reading a package never runs anything in it.
 ## Where packages come from
 
 - **Built in:** every folder below `targets/` with a `target.json`.
+- **Imported:** every folder with a `target.json` in the person's own folder,
+  which all editors share: `CapsuleCreatures/targets` in `%LOCALAPPDATA%`,
+  `~/Library/Application Support`, `~/.local/share` (`XDG_DATA_HOME`), or
+  Haiku's `~/config/settings`; `CAPSULE_TARGETS` names another one. The Build
+  menu's Import build target... and `capsule-studio target import` check a
+  package (a folder or a `.zip` file) and copy it there. Importing runs nothing;
+  the first build asks. A package with a built-in one's `id` takes its place
+  while its `version` is newer. Any other is one more target for every game,
+  and a game's `"targets"` names it by its `id`. One that doesn't fit is
+  reported and left out. Only the Python editor reads them so far.
 - **From a game:** folders listed in its `reference/project.json`, relative to
   the game's folder: `"target_packages": ["targets/my-handheld"]`. An editor
   asks before it first builds with one, because that runs the programs it names
   (`capsule-studio build` needs `--own-packages`). Listing it and checking a
   game against its limits runs nothing, so neither asks. The game's `"targets"`
-  names it by its `id`. A game's package can't replace a built-in one. Only the
+  names it by its `id`. A game's package can't replace a built-in one, and goes before an imported one. Only the
   Python editor reads them so far. Until packages carry CMake code, `presets`
   has to name presets the engine has.
 

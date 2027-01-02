@@ -197,7 +197,7 @@ class QtBuildTests(QtTestCase):
       """
       from capsule_studio.ui import build_bar
       from capsule_studio.ui.studio_shell import StudioWindow
-      own = {k: v for k, v in targets.built_in().game("gba").data.items() if k != "docs"}
+      own = {k: v for k, v in targets.installed().game("gba").data.items() if k != "docs"}
       folder = self.root / "sandbox_map" / "my_target"
       folder.mkdir()
       (folder / "target.json").write_text(json.dumps({**own, "id": "mine", "name": "Mine"}), encoding="utf-8")
@@ -222,6 +222,43 @@ class QtBuildTests(QtTestCase):
             ask.assert_called_once()
          self.assertEqual(plans.call_count, 2)
       w.close()
+
+   def test_importing_a_target(self) -> None:
+      """!The Build menu's import adds a target to the drop-downs at once; its first build asks, and so does the first
+      one after it was replaced.
+      @return None
+      """
+      from capsule_studio.ui import build_bar
+      from capsule_studio.ui.studio_shell import StudioWindow
+      own = {k: v for k, v in targets.installed().game("gba").data.items() if k != "docs"}
+      source = self.root / "target.json"
+      source.write_text(json.dumps({**own, "id": "mine", "name": "Mine"}), encoding="utf-8")
+      yes, no = QtWidgets.QMessageBox.StandardButton.Yes, QtWidgets.QMessageBox.StandardButton.No
+      self.addCleanup(targets.refresh)
+      with mock.patch.dict(os.environ, {"CAPSULE_TARGETS": str(self.root.parent / "own")}):
+         targets.refresh()
+         w = StudioWindow()
+         bar = w.build_bar
+         self.assertTrue(w.open_game(self.manifest))
+         self.assertIs(bar.menu.actions()[-1], bar.import_action)
+         with mock.patch.object(QtWidgets.QFileDialog, "getOpenFileName", return_value=(str(source), "")):
+            bar.import_action.trigger()
+         self.assertIn("mine", bar.build_choices)
+         bar.choose("mine", True)
+         with mock.patch.object(game_build, "plans", side_effect=ValueError("planned")), \
+               mock.patch.object(build_bar, "ask", return_value=yes) as ask:
+            bar.build()
+            bar.build()
+            ask.assert_called_once()
+            self.assertEqual(ask.call_args.args[1], build_bar.IMPORTED_PACKAGE)
+            self.assertTrue(bar.import_target(source))
+            bar.build()
+            self.assertEqual(ask.call_count, 3)   # replace it? and use it?
+         with mock.patch.object(build_bar, "ask", return_value=no):
+            self.assertFalse(bar.import_target(source))
+         source.write_text("{", encoding="utf-8")
+         self.assertFalse(bar.import_target(source))
+         w.close()
 
    def test_missing_toolchain_builds_nothing(self) -> None:
       """!With the toolchain missing, nothing runs and the log says what is missing.

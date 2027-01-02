@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -154,8 +154,17 @@ class TargetPackage:
    folder: Path
    ## The checked manifest, with what it takes from the package it extends once extended() made it.
    data: dict[str, Any]
-   ## True for a package a game brings along (editors ask before they use one for the first time).
+   ## True for a package that is none of the editor's own: one a game brings along, or an imported one.
    external: bool = False
+   ## True for a package the person imported. One that took the place of a built-in package is not external.
+   imported: bool = False
+
+   @property
+   def needs_trust(self) -> bool:
+      """!Whether editors ask before they first build with the package.
+      @return True for everything that did not come with the editor
+      """
+      return self.external or self.imported
 
    @property
    def target_id(self) -> str:
@@ -219,14 +228,15 @@ class TargetPackage:
       @return the whole package
       """
       shared = {k: v for k, v in base.data.items() if k not in OWN_KEYS}
-      folder, own, external = self.folder, self.data, self.external
-      return TargetPackage(folder, _merged(shared, own), external)
+      own = self.data
+      return replace(self, data=_merged(shared, own))
 
 
-def read(folder: Path, external: bool = False) -> TargetPackage:
+def read(folder: Path, external: bool = False, imported: bool = False) -> TargetPackage:
    """!Reads and checks one package's own manifest, without `extends`.
    @param folder    the package's folder
-   @param external  True for a package a game brings along
+   @param external  True for a package that is none of the editor's own
+   @param imported  True for an imported one
    @return the package
    @throws PackageError when it cannot be read or does not fit the format
    """
@@ -239,7 +249,7 @@ def read(folder: Path, external: bool = False) -> TargetPackage:
    data = TARGET.check(raw, "", report)
    if report.problems:
       raise PackageError(_listed(path, report.problems))
-   return TargetPackage(folder, data, external)
+   return TargetPackage(folder, data, external, imported)
 
 
 def _listed(path: Path, problems: list[str]) -> str:

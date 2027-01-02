@@ -14,6 +14,8 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
   them, and checks a game's data against their limits; it has no build list of
   its own any more. A game can bring packages of its own (`"target_packages"` in
   its `project.json`); the Python editor asks before it first builds with one.
+  Import build target... (Build menu, `capsule-studio target import`) adds one
+  for every game, or a newer version of a built-in one.
   ProjectJade, ProjectAgate, ProjectLapis and ProjectCarnelian have the packages
   built in and take their targets, emulators and limits from them; ProjectJasper
   and ProjectTurquoise still have their own lists.

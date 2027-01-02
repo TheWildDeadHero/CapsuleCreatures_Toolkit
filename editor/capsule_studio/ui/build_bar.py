@@ -11,7 +11,8 @@
 Both first save every page with unsaved changes (a page that fails to save stops the build). The steps are the
 same as ./build PRESET --game FOLDER and `capsule-studio build`; their output goes to the Build log at the bottom
 of the window, which opens with the build. A target the game brings along ("target_packages") is listed too; the
-first build with one asks. The choices are remembered per game; the emulators for every game.
+first build with one asks. The Build menu's Import build target... adds a target for every game (core.targets);
+its first build asks too. The choices are remembered per game; the emulators for every game.
 """
 from __future__ import annotations
 
@@ -22,8 +23,8 @@ from pathlib import Path
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from ..core import game_build
-from .widgets import ask, headless, report_failure
+from ..core import game_build, targets as target_packages
+from .widgets import STATUS_MS, ask, headless, report_failure
 
 ## Settings file of the Studio (as widgets.remember_file()).
 SETTINGS = ("CapsuleCreatures", "capsule-studio")
@@ -35,6 +36,12 @@ EMULATOR_KEY = "build/emulator/"
 PACKAGE_KEY = "build/package/"
 ## Title of the question about such a package.
 OWN_PACKAGE = "Target of this game"
+## Title of the question about an imported package, and of the import's messages.
+IMPORTED_PACKAGE = "Imported build target"
+## Title of the dialog that imports a package.
+IMPORT_TARGET = "Import build target"
+## The files the dialog shows: a package's manifest, or a packed package.
+PACKAGE_FILTER = f"Target packages ({target_packages.manifest.MANIFEST_NAME} *{target_packages.imports.ZIP_SUFFIX})"
 ## The Build drop-down's choice that builds every target.
 ALL_TARGETS = "all"
 ## Title of the Build button, its menu and its messages.
@@ -77,6 +84,14 @@ def _settings() -> QtCore.QSettings:
    @return QSettings
    """
    return QtCore.QSettings(*SETTINGS)
+
+
+def _package_key(package: target_packages.manifest.TargetPackage) -> str:
+   """!The setting that says a package may be used.
+   @param package  the package
+   @return its key
+   """
+   return PACKAGE_KEY + hashlib.sha1(str(package.folder).encode("utf-8")).hexdigest()
 
 
 def emulator_command(path: str) -> list[str]:
@@ -254,7 +269,20 @@ class BuildBar(QtCore.QObject):
       self.menu.addAction(self.stop_action)
       self.menu.addSeparator()
       self.menu.addAction(self.log_action)
+      self._add_import_entry()
+      for problem in target_packages.imported().problems:
+         self.log.add(f"error: an imported build target can't be used: {problem}")
       self.game_changed()
+
+   def _add_import_entry(self) -> None:
+      """!Puts Import build target... at the end of the Build menu.
+      @return None
+      """
+      ## Import build target...
+      self.import_action = QtGui.QAction(f"&{IMPORT_TARGET}...", self._window)
+      self.import_action.triggered.connect(lambda _c=False: self.choose_import())
+      self.menu.addSeparator()
+      self.menu.addAction(self.import_action)
 
    def _fill_menus(self) -> None:
       """!Lists the targets in both drop-downs (again when a game with targets of its own opens or closes).
@@ -486,6 +514,37 @@ class BuildBar(QtCore.QObject):
          if path:
             self.set_emulator(target_id, path)
 
+   # -- importing a target ------------------------------------------------------------------------------------------
+
+   def choose_import(self) -> None:
+      """!Asks for a target package and imports it.
+      @return None
+      """
+      path, _ = QtWidgets.QFileDialog.getOpenFileName(self._window, IMPORT_TARGET, "", PACKAGE_FILTER)
+      if path:
+         self.import_target(Path(path))
+
+   def import_target(self, source: Path) -> bool:
+      """!Imports a target package, after a question when it takes the place of another. Nothing of it runs.
+      @param source  its target.json or a zip file
+      @return True when it was imported
+      """
+      try:
+         try:
+            package = target_packages.import_package(source)
+         except target_packages.imports.AlreadyThere as e:
+            yes, no = QtWidgets.QMessageBox.StandardButton.Yes, QtWidgets.QMessageBox.StandardButton.No
+            if ask(self._window, IMPORT_TARGET, f"{e}. Replace it?", yes | no, no, no) != yes:
+               return False
+            package = target_packages.import_package(source, replace=True)
+      except target_packages.library.PackageError as e:
+         report_failure(self._window, IMPORT_TARGET, str(e))
+         return False
+      _settings().remove(_package_key(package))   # other files now: the first build asks again
+      self.game_changed()
+      self._window.statusBar().showMessage(f"Imported {package.name}, version {package.data['version']}", STATUS_MS)
+      return True
+
    # -- building ----------------------------------------------------------------------------------------------------
 
    def build(self) -> bool:
@@ -549,8 +608,8 @@ class BuildBar(QtCore.QObject):
       return True
 
    def _own_packages_allowed(self, path: Path, ids: list[str] | None) -> bool:
-      """!Asks before the first build with a package the game brings along; the answer Yes is remembered for the
-      package's folder.
+      """!Asks before the first build with a package that did not come with the editor; the answer Yes is
+      remembered for the package's folder.
       @param path  the game's project manifest
       @param ids   the targets to build, or None for all
       @return True when every package may be used
@@ -559,13 +618,15 @@ class BuildBar(QtCore.QObject):
       settings = _settings()
       for t in game_build.own_targets(path, ids):
          folder = str(t.package.folder)
-         key = PACKAGE_KEY + hashlib.sha1(folder.encode("utf-8")).hexdigest()
+         key = _package_key(t.package)
          if settings.value(key, "") == folder:
             continue
          yes, no = QtWidgets.QMessageBox.StandardButton.Yes, QtWidgets.QMessageBox.StandardButton.No
-         if ask(self._window, OWN_PACKAGE, f"{t.title} is a target this game brings along:\n\n{folder}\n\nBuilding and "
-                "starting the game with it runs the programs it names. Use it only when you trust where the game comes "
-                "from. Use it?", yes | no, no, no) != yes:
+         title, what, source = ((IMPORTED_PACKAGE, "an imported target", "it") if t.package.imported
+                                else (OWN_PACKAGE, "a target this game brings along", "the game"))
+         if ask(self._window, title, f"{t.title} is {what}:\n\n{folder}\n\nBuilding and starting the game with it runs "
+                f"the programs it names. Use it only when you trust where {source} comes from. Use it?",
+                yes | no, no, no) != yes:
             return False
          settings.setValue(key, folder)
       return True

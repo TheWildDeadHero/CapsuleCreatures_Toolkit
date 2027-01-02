@@ -203,6 +203,13 @@ targets, what each needs and its emulators come from the target packages
 (`../peridot/`, read by `core/targets.py`), so the editor names no target
 itself. `capsule-studio build` is the same on the command line.
 
+**Import build target...** (Build menu; `capsule-studio target import`) adds a
+target package for every game: pick its `target.json`, or a `.zip` file with the
+package. It is checked first and nothing in it runs; the first build with it asks,
+as for a target a game brings along. A newer version of a built-in target takes its
+place. `capsule-studio target list` shows where each target comes from,
+`target remove ID` takes an imported one away (`../peridot/README.md`).
+
 Started without a project, it opens a small start window (Open project...,
 New game..., Open a sample..., recent projects, Continue without a project).
 
@@ -1473,6 +1480,7 @@ Battle data (editing commands save only when the result compiles):
 ./capsule-studio build ../MyWorld --target gba --run # Build and Debug: gba-debug, then the ROM in mGBA / No$GBA
 ./capsule-studio build ../MyWorld --list             # the targets here, their presets and what is missing
 ./capsule-studio build ../MyWorld --dry-run          # the commands, without running them
+./capsule-studio target import my-handheld.zip       # one more build target for every game (also a folder)
 ./capsule-studio usage sandbox_map --build ../build --link capsule_sandbox_map.nm   # linked but unused modules
 ./capsule-studio battle data/battle.json validate
 ./capsule-studio battle data/battle.json info
