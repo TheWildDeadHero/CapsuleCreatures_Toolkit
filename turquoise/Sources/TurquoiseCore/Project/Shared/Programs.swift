@@ -16,11 +16,17 @@ enum Programs
    /// Folders programs are often in that an application started from the Finder does not have in its PATH.
    private static let MORE_FOLDERS = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]
 
-   /// The folders programs are looked for in.
+   /// The folders programs are looked for in. The application's own Python comes first: a game's build looks for one.
    static var folders: [String]
    {
+      return folders(python: PythonProgram.shipped)
+   }
+
+   /// - Parameter python: the application's own Python, or nil when it has none.
+   static func folders(python: String?) -> [String]
+   {
       let given = (ProcessInfo.processInfo.environment[PATH] ?? "").split(separator: ":").map(String.init)
-      return given + MORE_FOLDERS.filter { !given.contains($0) }
+      return [python].compactMap { $0.map(Files.folder(of:)) } + given + MORE_FOLDERS.filter { !given.contains($0) }
    }
 
    /// The environment for a program, with other values in it.

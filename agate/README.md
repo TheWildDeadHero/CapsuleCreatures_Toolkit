@@ -33,7 +33,15 @@ dotnet publish src/Agate.App -c Release -o app
 app/ProjectAgate.exe path/to/reference/project.json
 ```
 
-The result is one 32-bit file that needs no installer and no .NET. On Linux and macOS the application's code can be
+The result is one 32-bit file that needs no installer and no .NET. Plugins and game builds run Python code; this puts a
+Python of its own, that code and the engine beside the program (`../packaging/complete_editor.py`):
+
+```
+python ../packaging/complete_editor.py windows-x86 app
+```
+
+That Python runs on Windows 10 and later. On older systems and ReactOS the program leaves it alone and looks for an
+installed Python, as it does without one of its own. On Linux and macOS the application's code can be
 checked, but not linked or started:
 
 ```

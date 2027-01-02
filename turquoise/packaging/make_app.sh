@@ -1,7 +1,8 @@
 #!/bin/sh
 # Builds "CapsuleCreatures Studio.app" for Intel and Apple processors. Needs macOS with Xcode.
 # Usage: packaging/make_app.sh [OUTPUT_FOLDER]   (default: dist, beside this folder)
-# The engine goes into the application too: the checkout CAPSULE_ENGINE names, or the one beside the toolkit.
+# The engine goes into the application too: the checkout CAPSULE_ENGINE names, or the one beside the toolkit. So does a
+# Python of its own, which is downloaded.
 set -eu
 
 cd "$(dirname "$0")/.."
@@ -28,6 +29,7 @@ copy()
 
 copy ../editor/capsule_studio "$resources/toolkit/editor/"
 copy ../toolkit "$resources/toolkit/"
+copy ../peridot "$resources/toolkit/"
 copy python "$resources/toolkit/turquoise/"
 
 for engine in "${CAPSULE_ENGINE:-}" ../../engine ../../CapsuleCreatures_Engine
@@ -43,6 +45,8 @@ if [ ! -d "$resources/engine" ]
 then
    echo "warning: no engine found, so the application has none inside; name one in CAPSULE_ENGINE" >&2
 fi
+
+python3 ../packaging/complete_editor.py macos-universal "$resources" --python-only
 
 # An ad-hoc signature: Apple processors run nothing unsigned. Releases need a Developer ID signature instead.
 codesign --force --sign - "$app"

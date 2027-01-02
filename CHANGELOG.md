@@ -36,6 +36,12 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
   The Python editor's layout stays as the other view. The first start asks
   which one to use, with the desktop's own chosen, and the settings change it
   at any time.
+- **Native editors with a Python of their own**: ProjectJade, ProjectAgate (on
+  Windows 10 and later) and ProjectTurquoise come with Python 3.14, so
+  extensions and game builds need no installed one.
+  `packaging/complete_editor.py` puts it beside the program, with the code
+  that runs plugins and the engine. The Flatpaks of ProjectLapis and
+  ProjectCarnelian have one already.
 - **Flatpaks of ProjectLapis and ProjectCarnelian** ([how](packaging/flatpak/README.md)):
   `packaging/build_flatpak.py` packs both for x86_64 and ARM64 computers, with
   the engine, Python and the tools that build a game for the computer inside.

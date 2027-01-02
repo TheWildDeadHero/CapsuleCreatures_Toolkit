@@ -186,6 +186,18 @@ final class PluginsPageTests: XCTestCase
       XCTAssertEqual(host.asked.last, "Open window: This game has no world yet.")
    }
 
+   func test_a_shipped_python_comes_before_the_computers() throws
+   {
+      XCTAssertNil(PythonProgram.shipped(in: game.path("resources")))
+      try game.write("resources/python/bin/python3", "")
+      let program = game.path("resources/python/bin/python3")
+      XCTAssertNil(PythonProgram.shipped(in: game.path("resources")), "not a program yet")
+      try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: program)
+      XCTAssertEqual(PythonProgram.shipped(in: game.path("resources")), program)
+      XCTAssertEqual(Programs.folders(python: program).first, game.path("resources/python/bin"))
+      XCTAssertEqual(Array(Programs.folders(python: program).dropFirst()), Programs.folders(python: nil))
+   }
+
    func test_without_python() throws
    {
       setenv("CAPSULE_PYTHON", "/nowhere/python", 1)
