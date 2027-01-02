@@ -16,13 +16,16 @@ pub mod command_line;
 mod emulators;
 mod host;
 mod job;
+mod places;
 mod targets;
+mod toolchain;
 
-pub use emulators::command_of;
+pub use emulators::{Starter, command_of};
 pub use job::{Ended, Job, run_plan};
-pub use targets::{Run, Target, missing, own_target, target, targets};
+pub use targets::{Target, own_target, target, targets};
+pub use toolchain::missing;
 
-use targets::{DEVKITPRO_FOLDER, DEVKITPRO_VARIABLE, devkitpro, environment};
+use toolchain::{definitions, environment};
 
 /// The folder of a game's builds, and of the engine's.
 const BUILD_FOLDER: &str = "build";
@@ -68,8 +71,8 @@ impl Step {
 pub enum Start {
    /// It does not.
    No,
-   /// With a command before the result's file.
-   With(Vec<String>),
+   /// With a command and the result's file.
+   With(Starter),
    /// It should, but nothing here can start it, and why.
    Impossible(String),
 }
@@ -113,8 +116,8 @@ impl BuildPlan {
       format!("{RESULT_PREFIX}{}{ending}", self.name)
    }
 
-   /// The step that starts the result with a command.
-   pub fn start_step(&self, command: &[String]) -> Step {
+   /// The step that starts the result.
+   pub fn start_step(&self, starter: &Starter) -> Step {
       let result = self
          .result()
          .unwrap_or_else(|| self.folder.join(self.result_name()));
@@ -125,7 +128,7 @@ impl BuildPlan {
             .to_string_lossy()
             .into_owned()
       };
-      let title = match command.last() {
+      let title = match starter.command.last() {
          None => "Starting the game".to_string(),
          Some(program) => format!(
             "Starting {} in {}",
@@ -133,11 +136,9 @@ impl BuildPlan {
             file_name(Path::new(program))
          ),
       };
-      let mut command = command.to_vec();
-      command.push(result.to_string_lossy().into_owned());
       Step {
          title,
-         command,
+         command: starter.starting(&result),
          folder: result.parent().unwrap_or(&self.folder).to_path_buf(),
          environment: BTreeMap::new(),
       }
@@ -238,12 +239,8 @@ pub fn plan(game: &str, target_id: &str, wish: Wish) -> Outcome<BuildPlan> {
       configure.push(format!("-DFETCHCONTENT_SOURCE_DIR_SDL2={}", library.display()));
    }
 
-   let kit = devkitpro();
-   let is_told = std::env::var_os(DEVKITPRO_VARIABLE).is_some();
-
-   if target.run == Run::Gba && kit != Path::new(DEVKITPRO_FOLDER) && !is_told {
-      configure.push(format!("-D{DEVKITPRO_VARIABLE}={}", kit.display()));
-   }
+   let variables = definitions(target.package).into_iter();
+   configure.extend(variables.map(|(name, value)| format!("-D{name}={value}")));
 
    let build = vec!["cmake".to_string(), "--build".to_string(), shown(&plan.folder)];
    let steps = [("Configuring", configure), ("Building", build)];
@@ -253,7 +250,7 @@ pub fn plan(game: &str, target_id: &str, wish: Wish) -> Outcome<BuildPlan> {
          title: format!("{does} {} ({preset})", plan.name),
          command,
          folder: engine.clone(),
-         environment: environment(target),
+         environment: environment(target.package),
       })
       .collect();
 
@@ -263,13 +260,13 @@ pub fn plan(game: &str, target_id: &str, wish: Wish) -> Outcome<BuildPlan> {
    }
 
    if wish.starts {
-      let command = match wish.emulator {
-         Some(command) => Some(command.to_vec()),
-         None => emulators::find(target.run)?,
+      let starter = match wish.emulator {
+         Some(command) => Some(Starter::new(command.to_vec())),
+         None => emulators::starter(target)?,
       };
-      plan.start = match command {
-         Some(command) => Start::With(command),
-         None => Start::Impossible(emulators::wanted(target.run)),
+      plan.start = match starter {
+         Some(starter) => Start::With(starter),
+         None => Start::Impossible(emulators::wanted(target.package)?),
       };
    }
 

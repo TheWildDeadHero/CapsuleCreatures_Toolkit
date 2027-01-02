@@ -1,4 +1,4 @@
-//! What this computer has: programs on its path, CMake, compilers and the consoles' tools.
+//! What this computer has: variables, programs on its path and their versions.
 
 use std::env;
 use std::io::Read;
@@ -10,16 +10,10 @@ use std::time::{Duration, Instant};
 /// The variable with the folders programs are in.
 pub(super) const PATH: &str = "PATH";
 
-/// The oldest CMake that reads the engine's presets.
-const OLDEST_CMAKE: (u32, u32) = (3, 24);
+/// The "major.minor" of a version.
+pub(super) type Version = (u32, u32);
 
-/// The compilers looked for.
-const COMPILERS: [&str; 4] = ["c++", "g++", "clang++", "cl"];
-
-/// The variable that names a compiler.
-const COMPILER_VARIABLE: &str = "CXX";
-
-/// How long CMake may take to tell its version, and how often it is looked at.
+/// How long a program may take to tell its version, and how often it is looked at.
 const VERSION_TIME: Duration = Duration::from_secs(20);
 const VERSION_PAUSE: Duration = Duration::from_millis(5);
 
@@ -104,7 +98,7 @@ fn output_of(program: &Path, argument: &str) -> Option<String> {
 }
 
 /// The first "major.minor" in a text.
-fn version_in(text: &str) -> Option<(u32, u32)> {
+pub(super) fn version_in(text: &str) -> Option<Version> {
    let digits = |text: &str| text.bytes().take_while(u8::is_ascii_digit).count();
 
    text.match_indices('.').find_map(|(at, _)| {
@@ -120,38 +114,9 @@ fn version_in(text: &str) -> Option<(u32, u32)> {
    })
 }
 
-/// What is wrong with this computer's CMake.
-pub(super) fn missing_cmake() -> Option<String> {
-   let (major, minor) = OLDEST_CMAKE;
-   let wanted = format!("CMake {major}.{minor} or newer");
-   let Some(cmake) = which("cmake", None) else {
-      return Some(format!("{wanted} (cmake on PATH)"));
-   };
-   let version = output_of(&cmake, "--version").as_deref().and_then(version_in);
-
-   match version {
-      Some(version) if version >= OLDEST_CMAKE => None,
-      Some((major, minor)) => Some(format!("{wanted} (found {major}.{minor})")),
-      None => Some(format!("{wanted} (found unknown)")),
-   }
-}
-
-/// What is said when this computer has no C++ compiler.
-pub(super) fn missing_compiler() -> Option<String> {
-   let named = variable(COMPILER_VARIABLE);
-   let named = named
-      .as_deref()
-      .and_then(|command| command.split_whitespace().next());
-   let is_there = named
-      .into_iter()
-      .chain(COMPILERS)
-      .any(|compiler| which(compiler, None).is_some());
-   (!is_there).then(|| {
-      format!(
-         "a C++20 compiler ({} on PATH, or {COMPILER_VARIABLE})",
-         COMPILERS.join(", ")
-      )
-   })
+/// A program's version, when it tells one.
+pub(super) fn version_of(program: &Path) -> Option<Version> {
+   output_of(program, "--version").as_deref().and_then(version_in)
 }
 
 #[cfg(test)]

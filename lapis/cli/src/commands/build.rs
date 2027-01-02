@@ -102,7 +102,7 @@ fn build(given: &Arguments) -> Outcome<u8> {
       }
 
       let start = match &plan.start {
-         Start::With(command) => Some(plan.start_step(command)),
+         Start::With(starter) => Some(plan.start_step(starter)),
          _ => None,
       };
       plan

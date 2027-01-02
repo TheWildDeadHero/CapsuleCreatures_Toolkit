@@ -107,7 +107,8 @@ def stage(editor: Editor, out: Path) -> Path:
    if staged.exists():
       shutil.rmtree(staged)   # made by an earlier run; a file that is gone must not stay
    source = staged / "source"
-   for folder in editor.sources:
+   # The program takes the target packages in when it is built.
+   for folder in (*editor.sources, build_bundle.TARGET_PACKAGES):
       build_bundle.copy_files(toolkit, build_bundle.tracked_files(toolkit, folder), source)
    build_bundle.copy_files(toolkit, ["LICENSE", "THIRD_PARTY_NOTICES.md"], source)
    for part in (build_bundle.EDITOR_SOURCES, build_bundle.TARGET_PACKAGES):

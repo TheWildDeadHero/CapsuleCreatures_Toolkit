@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use super::log::BuildLog;
 use crate::error::Outcome;
 use crate::project::game_build::{
-   self, BuildPlan, Ended, Job, Run, Start, Step, Target, Wish, command_of, own_target, targets,
+   self, BuildPlan, Ended, Job, Start, Step, Target, Wish, command_of, own_target, targets,
 };
 use crate::studio::GameRef;
 
@@ -27,7 +27,7 @@ const DEBUG_SETTING: &str = "debug";
 /// A setting that is on.
 const ON: &str = "1";
 
-/// Before a kind of run in the setting of its emulator.
+/// Before a target's id in the setting of its emulator.
 const EMULATOR_SETTING: &str = "emulator:";
 
 /// The time between two looks of the log while a program prints.
@@ -170,19 +170,23 @@ impl BuildDesk {
       self.remember(DEBUG_PRESET_SETTING, if is_debug { ON } else { "0" });
    }
 
-   fn emulator_setting(run: Run) -> String {
-      format!("{EMULATOR_SETTING}{}", run.word())
+   fn emulator_setting(target: &str) -> String {
+      format!("{EMULATOR_SETTING}{target}")
    }
 
-   /// The emulator the user chose for a kind of run.
-   pub fn emulator(&self, run: Run) -> Option<String> {
-      self.game.as_ref()?.settings().text(&Self::emulator_setting(run))
+   /// The emulator the user chose for a target.
+   pub fn emulator(&self, target: &str) -> Option<String> {
+      self
+         .game
+         .as_ref()?
+         .settings()
+         .text(&Self::emulator_setting(target))
    }
 
-   /// Uses a program for a kind of run; an empty one is looked for.
-   pub fn set_emulator(&mut self, run: Run, program: &str) {
+   /// Uses a program for a target; an empty one is looked for.
+   pub fn set_emulator(&mut self, target: &str, program: &str) {
       if let Some(game) = &self.game {
-         game.settings().set_text(&Self::emulator_setting(run), program);
+         game.settings().set_text(&Self::emulator_setting(target), program);
       }
 
       self.changes += 1;
@@ -254,13 +258,10 @@ impl BuildDesk {
          &self.build_choice
       };
       let named = (choice != ALL_TARGETS).then(|| vec![choice.clone()]);
-      let run = targets()
-         .iter()
-         .find(|target| target.id == choice)
-         .map(|target| target.run)
-         .filter(|run| starts && *run != Run::Native);
-      let emulator = run
-         .and_then(|run| self.emulator(run))
+      let target = targets().iter().find(|target| target.id == choice);
+      let emulator = target
+         .filter(|target| starts && !target.is_native)
+         .and_then(|target| self.emulator(target.id))
          .map(|program| command_of(&program));
       let wish = Wish {
          is_debug: starts || self.is_debug,
@@ -291,7 +292,7 @@ impl BuildDesk {
             return;
          }
       };
-      let titles: Vec<&str> = plans.iter().map(|plan| plan.target.title).collect();
+      let titles: Vec<&str> = plans.iter().map(|plan| plan.target.title.as_str()).collect();
       let name = plans.first().map(|plan| plan.name.as_str()).unwrap_or_default();
       self
          .log
@@ -346,7 +347,7 @@ impl BuildDesk {
          }
 
          self.log_missing(&plan);
-         self.failed.push(plan.target.title);
+         self.failed.push(&plan.target.title);
       }
 
       self.finish();
@@ -375,15 +376,15 @@ impl BuildDesk {
             self.next_plan();
             return;
          }
-         Start::With(command) if result.is_some() => {
-            self.launch(&plan.start_step(command), true);
+         Start::With(starter) if result.is_some() => {
+            self.launch(&plan.start_step(starter), true);
             return;
          }
          Start::With(_) => format!("the build made no {} to start", plan.result_name()),
          Start::Impossible(problem) => problem.clone(),
       };
       self.log.add(format!("error: {problem}"));
-      self.failed.push(plan.target.title);
+      self.failed.push(&plan.target.title);
       self.warn(
          BUILD_AND_DEBUG,
          format!(
@@ -395,7 +396,7 @@ impl BuildDesk {
    }
 
    fn emulator_hint(target: &Target) -> String {
-      if target.run == Run::Native {
+      if target.is_native {
          return String::new();
       }
 
@@ -430,7 +431,7 @@ impl BuildDesk {
          .add(format!("error: {} failed ({why})", title.to_lowercase()));
       self
          .failed
-         .extend(self.plan.as_ref().map(|plan| plan.target.title));
+         .extend(self.plan.as_ref().map(|plan| plan.target.title.as_str()));
       self.steps.clear();
       self.next_plan();
    }
@@ -511,7 +512,10 @@ impl BuildDesk {
          self.log.add("stopped the game");
       } else {
          self.log.add("stopped the build");
-         let target = self.plan.as_ref().map_or(BUILD, |plan| plan.target.title);
+         let target = self
+            .plan
+            .as_ref()
+            .map_or(BUILD, |plan| plan.target.title.as_str());
          self.failed.push(target);
       }
 
