@@ -320,9 +320,10 @@ class BuildBar(QtCore.QObject):
             action.deleteLater()
       group = QtGui.QActionGroup(self.target_menu)
       titles = [(t.target_id, t.title) for t in self.targets] + [(ALL_TARGETS, ALL_TITLE)]
-      self.target_choices = {i: self._choice(self.target_menu, group, title, i, self.choose_target)
-                             for i, title in titles}
-      self.emulator_actions = {}
+      self.target_choices.clear()
+      for i, title in titles:
+         self.target_choices[i] = self._choice(self.target_menu, group, title, i, self.choose_target)
+      self.emulator_actions.clear()
       for t in self.targets:
          if t.native:
             continue
