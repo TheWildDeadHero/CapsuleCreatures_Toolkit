@@ -35,14 +35,18 @@ struct SidebarView: View
             .padding(.horizontal, Spacing.MEDIUM)
             .padding(.bottom, Spacing.SMALL)
 
-         List(selection: selection(rows))
-         {
-            ForEach(rows) { row in
-               line(row).tag(row.id)
+         ScrollViewReader { scroller in
+            List(selection: selection(rows))
+            {
+               ForEach(rows) { row in
+                  line(row).tag(row.id)
+               }
             }
+            .listStyle(.sidebar)
+            .lineLimit(1)
+            .onAppear { show(shown(rows), scroller) }
+            .onChange(of: shown(rows)) { show($0, scroller) }
          }
-         .listStyle(.sidebar)
-         .lineLimit(1)
       }
       .onAppear { open.insert(front) }
       .onChange(of: front) { open.insert($0) }
@@ -105,10 +109,24 @@ struct SidebarView: View
    /// The row of the place in front: its part, or its page where the part isn't listed.
    private func selection(_ rows: [NavigationRow]) -> Binding<String?>
    {
-      let place = model.studio.place
-      let shown = rows.first { $0.place == place } ?? rows.first { $0.place == Place(place.page) }
+      return Binding { shown(rows) } set: { id in go(to: rows.first { $0.id == id }) }
+   }
 
-      return Binding { model.studio.is_at_start ? nil : shown?.id } set: { id in go(to: rows.first { $0.id == id }) }
+   private func shown(_ rows: [NavigationRow]) -> String?
+   {
+      let place = model.studio.place
+      let row = rows.first { $0.place == place } ?? rows.first { $0.place == Place(place.page) }
+      return model.studio.is_at_start ? nil : row?.id
+   }
+
+   /// Scrolls a row into view, as far as it isn't there: the way back can lead to a part far down.
+   private func show(_ row: String?, _ scroller: ScrollViewProxy)
+   {
+      if let row
+      {
+         // Later: the list has to know the rows of a page that has just been opened.
+         DispatchQueue.main.async { scroller.scrollTo(row) }
+      }
    }
 
    private func go(to row: NavigationRow?)

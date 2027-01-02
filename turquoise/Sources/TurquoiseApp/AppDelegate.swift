@@ -87,6 +87,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       }
 
       window.makeKeyAndOrderFront(nil)
+
+      // AppKit gives the keys to the first field it finds, which would be a search.
+      window.makeFirstResponder(nil)
       NSApp.activate(ignoringOtherApps: true)
 
       if let snapshot

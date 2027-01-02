@@ -31,6 +31,21 @@ final class PanelWatch: ObservableObject
    }
 }
 
+extension EnvironmentValues
+{
+   private struct MacLayoutKey: EnvironmentKey
+   {
+      static let defaultValue = false
+   }
+
+   /// Whether a view is in the Mac layout, where a list's buttons are below it, in its menu and on keys.
+   var is_mac_layout: Bool
+   {
+      get { self[MacLayoutKey.self] }
+      set { self[MacLayoutKey.self] = newValue }
+   }
+}
+
 /// Shows a panel, and shows it again after each change in it.
 struct PanelView: View
 {
@@ -41,6 +56,7 @@ struct PanelView: View
    private let made = DispatchTime.now().uptimeNanoseconds
 
    @StateObject private var watch: PanelWatch
+   @Environment(\.is_mac_layout) private var is_mac_layout
 
    init(_ panel: Panel)
    {
@@ -50,7 +66,8 @@ struct PanelView: View
 
    var body: some View
    {
-      NodeView(node: panel.view(), wishes: watch.wishes)
+      let view = panel.view()
+      NodeView(node: is_mac_layout ? PageArranger.arrange(inner: view) : view, wishes: watch.wishes)
    }
 }
 

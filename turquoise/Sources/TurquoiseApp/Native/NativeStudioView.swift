@@ -43,6 +43,7 @@ struct NativeStudioView: View
       }
       .environmentObject(model)
       .environmentObject(state)
+      .environment(\.is_mac_layout, true)
    }
 
    private var page: some View

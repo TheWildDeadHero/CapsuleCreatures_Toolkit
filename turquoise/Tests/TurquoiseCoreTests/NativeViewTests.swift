@@ -71,6 +71,17 @@ final class NativeViewTests: XCTestCase
       XCTAssertEqual(main.all.compactMap(\.label), ["Check"])
    }
 
+   func test_rows_of_buttons_below_each_other_belong_to_the_list()
+   {
+      let view = Node.column(NativeViewTests.list("tables"),
+                             .column(.row(.button("Add table") {}, .button("Remove") {}, .button("Show on map") {}),
+                                     .row(.button("Use shared...") {})),
+                             .row(.number("Slot", 0, 0...1) { _ in }), .row(.button("Delete") {}))
+      let shown = PageArranger.arrange(inner: view)
+      XCTAssertEqual(shown.all.flatMap(NativeViewTests.actions).map(\.role), [.add, .remove])
+      XCTAssertEqual(shown.all.compactMap(\.label), ["Show on map", "Use shared...", "Slot", "Delete"])
+   }
+
    func test_add_stays_with_the_fields_it_reads()
    {
       let view = Node.column(NativeViewTests.list("names"),
@@ -231,6 +242,14 @@ final class NativeViewTests: XCTestCase
                let shown = layout.tools + layout.panes.map(\.content) + [layout.main] + layout.foot
                XCTAssertEqual(NativeViewTests.controls([view]), NativeViewTests.controls(shown), "\(studio.place)")
                XCTAssertFalse(layout.panes.contains { $0.title.isEmpty }, "\(studio.place)")
+
+               for case .embedded(let inner) in view.all.map(\.kind)
+               {
+                  XCTAssertEqual(NativeViewTests.controls([inner.view()]),
+                                 NativeViewTests.controls([PageArranger.arrange(inner: inner.view())]),
+                                 "\(studio.place)")
+               }
+
                parts += 1
                panes += layout.panes.count
             }

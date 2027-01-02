@@ -14,39 +14,42 @@ struct MapSidePane: View
    {
       if let session = model.session, let map = session.map
       {
-         VSplitView
-         {
-            ScrollView
-            {
-               VStack(alignment: .leading, spacing: Spacing.LARGE)
-               {
-                  LayerSection(session: session, map: map)
-                  Divider()
-
-                  if let layer = session.layer
-                  {
-                     LayerSettings(session: session, layer: session.layers[layer])
-                  }
-                  else
-                  {
-                     AttributeSettings(session: session)
-                  }
-
-                  Divider()
-                  BorderSection(model: model, session: session, map: map)
-               }
-               .padding(Spacing.SMALL)
-               .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .frame(minHeight: MapSidePane.SMALLEST_SETTINGS)
-
-            palette(session, map)
-               .frame(minHeight: MapSidePane.SMALLEST_PALETTE)
-         }
+         // Not the system's split view: in a window whose content goes up behind the toolbar, what scrolls in it
+         // starts behind the toolbar too.
+         PaneSplit(is_horizontal: false, panes: [
+            SplitPane("settings", least: MapSidePane.SMALLEST_SETTINGS, stretches: true, settings(session, map)),
+            SplitPane("palette", least: MapSidePane.SMALLEST_PALETTE, stretches: true, palette(session, map)),
+         ])
       }
       else
       {
          Color.clear
+      }
+   }
+
+   private func settings(_ session: MapSession, _ map: JsonObject) -> some View
+   {
+      ScrollView
+      {
+         VStack(alignment: .leading, spacing: Spacing.LARGE)
+         {
+            LayerSection(session: session, map: map)
+            Divider()
+
+            if let layer = session.layer
+            {
+               LayerSettings(session: session, layer: session.layers[layer])
+            }
+            else
+            {
+               AttributeSettings(session: session)
+            }
+
+            Divider()
+            BorderSection(model: model, session: session, map: map)
+         }
+         .padding(Spacing.SMALL)
+         .frame(maxWidth: .infinity, alignment: .leading)
       }
    }
 

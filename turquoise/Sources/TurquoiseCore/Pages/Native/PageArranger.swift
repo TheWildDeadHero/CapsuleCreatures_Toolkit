@@ -54,6 +54,9 @@ public enum PageArranger
                         panes: named(parts.panes, panel, title), main: main.filling(), foot: parts.foot)
    }
 
+   /// A panel inside a page: it stays as it is, but its lists have their buttons as their actions.
+   public static func arrange(inner view: Node) -> Node { ListActions.attach(view) }
+
    // -- tools, help and remarks --------------------------------------------------------------------------------------
 
    /// Takes the help, the tools and the remarks around what a page is about.

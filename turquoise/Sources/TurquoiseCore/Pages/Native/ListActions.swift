@@ -42,45 +42,74 @@ enum ListActions
    /// The buttons below each list, as far as nothing but remarks is between them.
    private static func below(_ column: Node, _ given: [Node]) -> Node
    {
-      var items = given
+      var actions: [Int: [ListAction]] = [:]
       var list: Int?
-      var is_changed = false
+      var left: [Node] = []
 
       for (index, item) in given.enumerated()
       {
          if item.holds_list
          {
             list = index
-            continue
+            left.append(item)
          }
-
-         let parts = item.row_parts ?? [item]
-         let is_bar = item.row_parts != nil || item.is_button
-
-         // A text in front of buttons tells what else they are for.
-         if let above = list, is_bar, parts.contains(where: \.is_button), !parts[0].is_label
+         else
          {
-            var actions: [ListAction] = []
-            let is_mixed = !parts.allSatisfy(\.is_button)
-            let left = take(parts, &actions, has_fields: is_mixed)
-
-            if !actions.isEmpty
-            {
-               is_changed = true
-               items[above] = items[above].adding(actions)
-               items[index] = item.holding(.row(left))
-            }
-
-            // The fields beside buttons make something of their own; what follows belongs to it.
-            list = is_mixed ? nil : above
-         }
-         else if !item.is_label, !item.is_button
-         {
-            list = nil
+            left.append(without_actions(item, &list, &actions))
          }
       }
 
-      return is_changed ? column.holding(.column(items.filter { !$0.is_empty })) : column
+      guard !actions.isEmpty else
+      {
+         return column
+      }
+
+      actions.forEach { left[$0] = left[$0].adding($1) }
+      return column.holding(.column(left.filter { !$0.is_empty }))
+   }
+
+   /// Takes the buttons for the list above out of what is below it.
+   /// - Parameter list: the list's place; nil afterwards where what follows isn't about the list any more.
+   /// - Parameter actions: what was taken, by the places of the lists.
+   /// - Returns: what is left.
+   private static func without_actions(_ item: Node, _ list: inout Int?, _ actions: inout [Int: [ListAction]]) -> Node
+   {
+      // Several rows of buttons below each other.
+      if case .column(let rows) = item.kind, !rows.isEmpty, rows.allSatisfy(\.is_bar)
+      {
+         var left: [Node] = []
+
+         for row in rows
+         {
+            left.append(without_actions(row, &list, &actions))
+         }
+
+         return item.holding(.column(left.filter { !$0.is_empty }))
+      }
+
+      let parts = item.row_parts ?? [item]
+
+      // A text in front of buttons tells what else they are for.
+      guard let above = list, item.is_bar, !parts[0].is_label else
+      {
+         list = item.is_label || item.is_button ? list : nil
+         return item
+      }
+
+      var taken: [ListAction] = []
+      let is_mixed = !parts.allSatisfy(\.is_button)
+      let left = take(parts, &taken, has_fields: is_mixed)
+
+      // The fields beside buttons make something of their own; what follows belongs to it.
+      list = is_mixed ? nil : above
+
+      guard !taken.isEmpty else
+      {
+         return item
+      }
+
+      actions[above, default: []] += taken
+      return item.holding(.row(left))
    }
 
    /// Takes the buttons that change a list's entries.
@@ -106,6 +135,9 @@ enum ListActions
 extension Node
 {
    fileprivate var is_button: Bool { if case .button = kind { return true } else { return false } }
+
+   /// Whether it is a button or a row with one.
+   fileprivate var is_bar: Bool { (row_parts ?? [self]).contains(where: \.is_button) }
 
    fileprivate var is_label: Bool { if case .label = kind { return true } else { return false } }
 
