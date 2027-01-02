@@ -1,7 +1,7 @@
+using Jade.App.Controls;
 using Jade.Core.Editing;
 using Jade.Core.Worlds;
 using Microsoft.Graphics.Canvas;
-using Microsoft.Graphics.Canvas.UI.Xaml;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -16,7 +16,7 @@ internal sealed partial class PaletteView : UserControl
 {
    private const float FRAME_WIDTH = 2;
 
-   private readonly CanvasVirtualControl canvas = new();
+   private readonly PictureSurface canvas;
    private readonly ScrollViewer scroller;
    private readonly AtlasTexture texture = new();
    private MapSession? session;
@@ -26,14 +26,9 @@ internal sealed partial class PaletteView : UserControl
    /// <summary>Creates the view.</summary>
    public PaletteView()
    {
+      canvas = new PictureSurface(draw_part);
       scroller = new ScrollViewer { Content = canvas, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
       Content = scroller;
-      canvas.HorizontalAlignment = HorizontalAlignment.Stretch;
-
-      // At the top: in the middle it would move when the pane gets higher, and then stays empty.
-      canvas.VerticalAlignment = VerticalAlignment.Top;
-      canvas.ClearColor = ViewColors.BACKGROUND;
-      canvas.RegionsInvalidated += draw_regions;
       canvas.PointerPressed += press;
       canvas.PointerMoved += move;
       canvas.PointerReleased += (_, e) => end_drag(e);
@@ -58,14 +53,12 @@ internal sealed partial class PaletteView : UserControl
    }
 
    /// <summary>Draws the picked metatiles' frames again.</summary>
-   public void refresh_pick() => canvas.Invalidate();
+   public void refresh_pick() => canvas.refresh();
 
    private void arrange()
    {
-      Trial.log($"palette arrange {ActualWidth}x{ActualHeight} canvas {canvas.ActualWidth}x{canvas.ActualHeight}");
       layout = new PaletteLayout(session?.palette ?? [], ActualWidth);
-      canvas.Height = layout.height;
-      canvas.Invalidate();
+      canvas.resize(ActualWidth, layout.height);
    }
 
    private PalettePosition? position_at(PointerRoutedEventArgs e)
@@ -103,18 +96,11 @@ internal sealed partial class PaletteView : UserControl
       canvas.ReleasePointerCapture(e.Pointer);
    }
 
-   private void draw_regions(CanvasVirtualControl sender, CanvasRegionsInvalidatedEventArgs e)
+   private void draw_part(CanvasDrawingSession drawing, Rect region)
    {
-      Trial.log($"palette regions {string.Join(" ", e.InvalidatedRegions)} visible {e.VisibleRegion} canvas {sender.Size}");
-
-      foreach (Rect region in e.InvalidatedRegions)
+      if (session is not null)
       {
-         using CanvasDrawingSession drawing = sender.CreateDrawingSession(region);
-
-         if (session is not null)
-         {
-            draw(drawing, session, region);
-         }
+         draw(drawing, session, region);
       }
    }
 

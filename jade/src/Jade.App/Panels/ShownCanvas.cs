@@ -1,8 +1,7 @@
-using Jade.App.Maps;
+using Jade.App.Controls;
 using Jade.Core.Compilers;
 using Jade.Core.Panels;
 using Microsoft.Graphics.Canvas;
-using Microsoft.Graphics.Canvas.UI.Xaml;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -24,7 +23,7 @@ internal sealed class ShownCanvas : Shown
    private static readonly Color checker_light = Color.FromArgb(255, 90, 90, 90);
    private static readonly Color checker_dark = Color.FromArgb(255, 70, 70, 70);
 
-   private readonly CanvasVirtualControl canvas = new();
+   private readonly PictureSurface canvas;
    private readonly ContentControl place;
    private CanvasBitmap? bitmap;
    private CanvasDevice? device;
@@ -32,13 +31,12 @@ internal sealed class ShownCanvas : Shown
    /// <summary>Creates it.</summary>
    public ShownCanvas()
    {
+      canvas = new PictureSurface(draw);
       place = new ContentControl
       {
          Content = canvas, IsTabStop = true, HorizontalAlignment = HorizontalAlignment.Left,
          VerticalAlignment = VerticalAlignment.Top,
       };
-      canvas.ClearColor = ViewColors.BACKGROUND;
-      canvas.RegionsInvalidated += draw;
       canvas.PointerPressed += press;
       canvas.PointerMoved += move;
       canvas.DragOver += (_, e) => Drops.accept(e, picture.drop is not null);
@@ -84,20 +82,17 @@ internal sealed class ShownCanvas : Shown
    protected override void show(Node? before)
    {
       PictureNode? old = before as PictureNode;
-      canvas.Width = picture.w * picture.zoom;
-      Trial.log($"canvas show {picture.w}x{picture.h} zoom {picture.zoom} revision {picture.revision} loaded {canvas.IsLoaded}");
-      canvas.Height = picture.h * picture.zoom;
       canvas.AllowDrop = picture.drop is not null;
 
       if (old is null || !Equals(old.revision, picture.revision) || (old.w, old.h) != (picture.w, picture.h))
       {
          bitmap?.Dispose();
          bitmap = null;
-         canvas.Invalidate();
+         canvas.resize(picture.w * picture.zoom, picture.h * picture.zoom);
       }
       else if (old.zoom != picture.zoom)
       {
-         canvas.Invalidate();
+         canvas.resize(picture.w * picture.zoom, picture.h * picture.zoom);
       }
    }
 
@@ -147,33 +142,28 @@ internal sealed class ShownCanvas : Shown
                                  e.KeyModifiers.HasFlag(VirtualKeyModifiers.Control)));
    }
 
-   private void draw(CanvasVirtualControl sender, CanvasRegionsInvalidatedEventArgs e)
+   private void draw(CanvasDrawingSession drawing, Rect region)
    {
-      Trial.log($"canvas regions {string.Join(" ", e.InvalidatedRegions)} visible {e.VisibleRegion} canvas {sender.Size}");
-      if (bitmap is null || device != sender.Device)
+      if (bitmap is null || device != drawing.Device)
       {
          bitmap?.Dispose();
          PixelImage image = picture.paint();
          const float DPI = 96;
-         bitmap = CanvasBitmap.CreateFromBytes(sender, image.rgba, image.w, image.h,
+         bitmap = CanvasBitmap.CreateFromBytes(drawing, image.rgba, image.w, image.h,
                                                DirectXPixelFormat.R8G8B8A8UIntNormalized, DPI,
                                                CanvasAlphaMode.Straight);
-         device = sender.Device;
+         device = drawing.Device;
       }
 
-      foreach (Rect region in e.InvalidatedRegions)
+      drawing.Antialiasing = CanvasAntialiasing.Aliased;
+
+      if (picture.checkered)
       {
-         using CanvasDrawingSession drawing = sender.CreateDrawingSession(region);
-         drawing.Antialiasing = CanvasAntialiasing.Aliased;
-
-         if (picture.checkered)
-         {
-            draw_checkers(drawing, region);
-         }
-
-         drawing.DrawImage(bitmap, new Rect(0, 0, canvas.Width, canvas.Height), bitmap.Bounds, 1,
-                           CanvasImageInterpolation.NearestNeighbor);
+         draw_checkers(drawing, region);
       }
+
+      drawing.DrawImage(bitmap, new Rect(0, 0, canvas.Width, canvas.Height), bitmap.Bounds, 1,
+                        CanvasImageInterpolation.NearestNeighbor);
    }
 
    private static void draw_checkers(CanvasDrawingSession drawing, Rect region)
