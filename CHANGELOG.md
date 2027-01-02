@@ -89,6 +89,13 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
   core and has the same pages (World, Assets, Scripts, Battle, Project and
   Audio), so it saves the same files; `agate/README.md` lists what
   differs. In the source only.
+- **ProjectTurquoise** (`turquoise/`): the Studio as a native macOS
+  application for Intel and Apple processors, written in Swift. It has every
+  page of the Python editor (World, Assets, Scripts, Battle, Bestiary,
+  Audio, Project and Plugins) and saves the same files byte for byte. A
+  plugin's own windows still open in the Python editor. What differs, how to
+  build it and how it is compared with the Python editor is in
+  `turquoise/README.md`.
 - **ProjectJade has every page of the Studio** (`jade/`): World (Regions
   included), Assets, Scripts, Battle, Project and Audio, with new games,
   builds, samples, upgrades and plugins, as a native Windows program.
