@@ -85,7 +85,12 @@ jobs:
                        $picture.Save("$PWD/report/$($words[1]).png")
                        continue
                     }
-                    else { $keyboard.SendKeys($step) }
+                    elseif ($words[0] -eq "note") { Add-Content "$data/trial.log" "--- $step"; continue }
+                    else
+                    {
+                       $keyboard.AppActivate($studio.Id) | Out-Null
+                       $keyboard.SendKeys($step)
+                    }
 
                     Start-Sleep -Seconds 2
                  }
@@ -94,14 +99,14 @@ jobs:
                  else { Stop-Process -Id $studio.Id }
               }
 
-              $maximize = @("% ", "x")
-              Run-Studio native MapSandbox ($maximize + @("picture 1-map", "^3", "picture 2-scripts",
+              $maximize = @("note maximize", "% ", "x")
+              Run-Studio native MapSandbox (@("picture 0-map-normal") + $maximize + @("picture 1-map", "note click palette", "click 1660 330",
+                 "picture 1b-map-clicked", "^3", "picture 2-scripts",
                  "wheel 400 500 -1200", "picture 3-outline-down", "wheel 400 500 1200", "picture 4-outline-up",
                  "click 1100 500", "^{END}", "picture 5-script-end"))
-              Run-Studio native StarterBattle ($maximize + @("^e", "species", "{ENTER}", "click 380 412",
-                 "right 380 316", "picture 6-species"))
-              Run-Studio python MapSandbox ($maximize + @("picture 7-python-map", "^3", "picture 8-python-scripts"))
-              if (Test-Path "$data/jade-errors.log") { "LOG"; Get-Content "$data/jade-errors.log" }
+              Run-Studio native StarterBattle ($maximize + @("^2", "click 380 284", "picture 6-animation", "note play", "click 1528 504", "picture 6b-play"))
+              Run-Studio python MapSandbox ($maximize + @("^3", "picture 8-python-scripts"))
+              foreach ($log in "jade-errors.log", "trial.log") { if (Test-Path "$data/$log") { "LOG $log"; Get-Content "$data/$log" } }
          - name: Print the pictures
            run: |
               foreach ($picture in Get-ChildItem report/*.png)

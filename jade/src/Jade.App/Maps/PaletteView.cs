@@ -62,6 +62,7 @@ internal sealed partial class PaletteView : UserControl
 
    private void arrange()
    {
+      Trial.log($"palette arrange {ActualWidth}x{ActualHeight} canvas {canvas.ActualWidth}x{canvas.ActualHeight}");
       layout = new PaletteLayout(session?.palette ?? [], ActualWidth);
       canvas.Height = layout.height;
       canvas.Invalidate();
@@ -104,6 +105,8 @@ internal sealed partial class PaletteView : UserControl
 
    private void draw_regions(CanvasVirtualControl sender, CanvasRegionsInvalidatedEventArgs e)
    {
+      Trial.log($"palette regions {string.Join(" ", e.InvalidatedRegions)} visible {e.VisibleRegion} canvas {sender.Size}");
+
       foreach (Rect region in e.InvalidatedRegions)
       {
          using CanvasDrawingSession drawing = sender.CreateDrawingSession(region);

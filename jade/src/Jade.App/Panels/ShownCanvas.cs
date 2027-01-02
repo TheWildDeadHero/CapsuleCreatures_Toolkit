@@ -85,6 +85,7 @@ internal sealed class ShownCanvas : Shown
    {
       PictureNode? old = before as PictureNode;
       canvas.Width = picture.w * picture.zoom;
+      Trial.log($"canvas show {picture.w}x{picture.h} zoom {picture.zoom} revision {picture.revision} loaded {canvas.IsLoaded}");
       canvas.Height = picture.h * picture.zoom;
       canvas.AllowDrop = picture.drop is not null;
 
@@ -148,6 +149,7 @@ internal sealed class ShownCanvas : Shown
 
    private void draw(CanvasVirtualControl sender, CanvasRegionsInvalidatedEventArgs e)
    {
+      Trial.log($"canvas regions {string.Join(" ", e.InvalidatedRegions)} visible {e.VisibleRegion} canvas {sender.Size}");
       if (bitmap is null || device != sender.Device)
       {
          bitmap?.Dispose();
