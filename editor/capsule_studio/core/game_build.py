@@ -133,16 +133,35 @@ def _from_package(package: TargetPackage) -> BuildTarget:
    """
    data = package.data
    native = package.run_kind == target_packages.manifest.RUN_NATIVE
-   target_id, title = (data["platform"], f"This PC ({package.name})") if native else (package.target_id, package.name)
+   target_id, title = package.target_id, package.name
+   if native and not package.external:
+      target_id, title = data["platform"], f"This PC ({package.name})"
    suffixes = tuple(o["suffix"] for o in data["outputs"] if o.get("run"))
    return BuildTarget(target_id, title, data["presets"]["debug"], data["presets"]["release"], suffixes, native, package)
 
 
-def targets() -> list[BuildTarget]:
-   """!The targets this computer can build, this computer's own first.
+def targets(game: Path | None = None) -> list[BuildTarget]:
+   """!The targets this computer can build, this computer's own first, those a game brings along last.
+   @param game  the game's folder, or None for the built-in targets only
    @return targets
+   @throws ValueError when one of the game's own packages does not fit
    """
-   return [_from_package(p) for p in target_packages.here()]
+   try:
+      found = target_packages.here(game)
+   except target_packages.library.PackageError as e:
+      raise ValueError(str(e)) from None
+   return [_from_package(p) for p in sorted(found, key=lambda p: p.external)]
+
+
+def own_targets(path: str | Path, target_ids: Sequence[str] | None) -> list[BuildTarget]:
+   """!The targets among some that the game brings along: to be asked about before anything of theirs runs.
+   @param path        the game's reference/project.json, or its folder
+   @param target_ids  ids, or None for all
+   @return targets
+   @throws ValueError when one of the game's own packages does not fit
+   """
+   return [t for t in targets(_game_or_none(path))
+           if t.package.external and (target_ids is None or t.target_id in target_ids)]
 
 
 def host_target() -> BuildTarget:
@@ -152,16 +171,18 @@ def host_target() -> BuildTarget:
    return targets()[0]
 
 
-def target(target_id: str) -> BuildTarget:
+def target(target_id: str, game: Path | None = None) -> BuildTarget:
    """!One of targets() by id.
    @param target_id  its id (desktop, gba, ...)
+   @param game       the game's folder, or None for the built-in targets only
    @return the target
-   @throws KeyError when this computer cannot build it
+   @throws KeyError when this computer cannot build it, ValueError when one of the game's own packages does not fit
    """
-   for t in targets():
+   known = targets(game)
+   for t in known:
       if t.target_id == target_id:
          return t
-   raise KeyError(f"this computer cannot build {target_id!r} (it builds " + ", ".join(t.target_id for t in targets())
+   raise KeyError(f"this computer cannot build {target_id!r} (it builds " + ", ".join(t.target_id for t in known)
                   + ")")
 
 
@@ -178,6 +199,17 @@ def game_folder(path: str | Path) -> Path:
    if not (folder / PROJECT_MANIFEST).is_file():
       raise ValueError(f"{path} is not a game folder (it has no {PROJECT_MANIFEST.as_posix()})")
    return folder
+
+
+def _game_or_none(path: str | Path) -> Path | None:
+   """!game_folder(), without its error.
+   @param path  the manifest or the folder
+   @return the folder, or None when it is not a game
+   """
+   try:
+      return game_folder(path)
+   except ValueError:
+      return None
 
 
 def project_name(folder: Path) -> str:
@@ -294,14 +326,14 @@ def plan(path: str | Path, target_id: str, debug: bool = False, run: bool = Fals
          command: Sequence[str] | None = None) -> BuildPlan:
    """!The build of one target, as ./build PRESET --game FOLDER does it.
    @param path  the game's reference/project.json, or its folder
-   @param target_id  one of targets()
+   @param target_id  one of targets() for this game
    @param debug  True for the debug preset ("Build and Debug" always is)
    @param run  True to start the result afterwards
    @param command  the emulator's command to start it with, or None to look for one
    @return the plan
    @throws ValueError when the path is not a game, KeyError when this computer cannot build the target
    """
-   build_target = target(target_id)
+   build_target = target(target_id, _game_or_none(path))
    folder = game_folder(path)
    name = project_name(folder)
    preset = build_target.preset(debug)
@@ -339,7 +371,7 @@ def plans(path: str | Path, target_ids: Sequence[str] | None, debug: bool = Fals
    @param command  the emulator's command, or None to look for one
    @return plans, in the order given
    """
-   ids = list(target_ids) if target_ids is not None else [t.target_id for t in targets()]
+   ids = list(target_ids) if target_ids is not None else [t.target_id for t in targets(_game_or_none(path))]
    return [plan(path, i, debug, run, command) for i in ids]
 
 

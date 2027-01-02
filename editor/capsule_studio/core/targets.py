@@ -5,15 +5,19 @@ package's target.json, read by peridot's own library. So do the limits a game's 
 
 A game's "targets" list names the engine's platforms, and several packages can share one (linux, macos and windows are
 all "desktop"): such a platform has the strictest limits of its packages.
+
+A game can bring packages of its own (its reference/project.json "target_packages"). Its "targets" name those by their
+ids. Reading one runs nothing; the editors ask before they first build with one.
 """
 from __future__ import annotations
 
 import functools
 import sys
 from collections.abc import Iterable
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import engine
+from . import engine, manifest_io
 from .document import DocumentError
 
 ## ProjectPeridot's folder: the package library, the limit registry and the built-in packages.
@@ -23,6 +27,9 @@ if str(PERIDOT) not in sys.path:
    sys.path.insert(0, str(PERIDOT))
 
 from target_packages import hosts, library, limits, manifest  # noqa: E402
+
+## Games whose own packages stay read.
+GAMES_KEPT = 8
 
 if TYPE_CHECKING:
    from target_packages.manifest import TargetPackage
@@ -36,11 +43,43 @@ def built_in() -> library.Library:
    return library.Library()
 
 
-def here() -> list[TargetPackage]:
-   """!The targets this computer can build, its own first.
-   @return packages
+@functools.lru_cache(maxsize=GAMES_KEPT)
+def _read(folders: tuple[Path, ...], _changed: tuple[int, ...]) -> library.Library:
+   """!The built-in packages and a game's own, read again when a manifest changes.
+   @param folders   the game's packages
+   @param _changed  when each one's manifest was last written
+   @return the library
+   @throws library.PackageError for a package that does not fit
    """
-   return built_in().games(hosts.host_system())
+   return library.Library(external=folders)
+
+
+def of_game(game: Path | None) -> library.Library:
+   """!The packages a game can use: the built-in ones and those it brings along.
+   @param game  the game's folder, or None for the built-in ones only
+   @return the library
+   @throws library.PackageError when the game's list, or a package in it, does not fit
+   """
+   if game is None:
+      return built_in()
+   try:
+      data = manifest_io.load(game / library.PROJECT_MANIFEST)
+   except (OSError, ValueError):
+      return built_in()   # whoever needs the manifest itself reports what is wrong with it
+   if not isinstance(data, dict) or library.PACKAGES_KEY not in data:
+      return built_in()
+   folders = tuple(library.game_packages(game))
+   files = [f / manifest.MANIFEST_NAME for f in folders]
+   return _read(folders, tuple(f.stat().st_mtime_ns if f.is_file() else 0 for f in files))
+
+
+def here(game: Path | None = None) -> list[TargetPackage]:
+   """!The targets this computer can build, its own first.
+   @param game  the game's folder, for the packages it brings along, or None
+   @return packages
+   @throws library.PackageError when one of the game's packages does not fit
+   """
+   return of_game(game).games(hosts.host_system())
 
 
 def host() -> hosts.Host:
@@ -56,6 +95,44 @@ def host() -> hosts.Host:
 
 
 # -- limits -----------------------------------------------------------------------------------------------------------
+
+class OwnTarget(str):
+   """!The name of a package the game brings along, in its list of targets. It knows its package, so that its limits
+   are found without the game."""
+
+   ## The package.
+   package: TargetPackage
+
+   def __new__(cls, package: TargetPackage) -> OwnTarget:
+      """!Names a package.
+      @param package  the package
+      @return its id
+      """
+      name = super().__new__(cls, package.target_id)
+      name.package = package
+      return name
+
+
+def own_targets(game: Path | None) -> list[OwnTarget]:
+   """!The targets a game brings along.
+   @param game  the game's folder, or None
+   @return their names
+   @throws library.PackageError when one of them does not fit
+   """
+   return [OwnTarget(p) for p in of_game(game).games() if p.external]
+
+
+def engine_platform(name: str | None) -> str | None:
+   """!The platform the engine's own tools check for.
+   @param name  a target of a game, or None
+   @return the name; for a game's own package its platform, or None (the engine's default, the strictest) when the
+           engine has no such platform
+   """
+   if not isinstance(name, OwnTarget):
+      return name
+   platform = name.package.data["platform"]
+   return platform if platform in engine.tool("build_settings").PLATFORMS else None
+
 
 def _packages_of(platform: str) -> list[TargetPackage]:
    """!The packages that build for one of the engine's platforms.
@@ -76,10 +153,12 @@ def platforms() -> list[str]:
 def platform_limits(platform: str | None = None) -> dict[str, Any]:
    """!What a game may use on one platform: the strictest values of its packages (peridot/limits.json says what each
    limits). A platform without a package, and a limit the packages' registry doesn't have, keep the engine's value.
-   @param platform  one of platforms(), or None for the engine's default (the GBA)
+   @param platform  one of platforms(), an OwnTarget, or None for the engine's default (the GBA)
    @return values by key
    @throws DocumentError for an unknown platform
    """
+   if isinstance(platform, OwnTarget):
+      return limits.profile([platform.package], built_in().limits).values
    settings = engine.tool("build_settings")
    name = settings.DEFAULT_PLATFORM if platform is None else platform
    if name not in platforms():

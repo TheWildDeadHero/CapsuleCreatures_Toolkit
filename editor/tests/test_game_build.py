@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import os
 import shutil
 import sys
@@ -18,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from capsule_studio.cli.main import main  # noqa: E402
 from capsule_studio.core import engine, game_build, targets  # noqa: E402
+from capsule_studio.core.structure import stats  # noqa: E402
 
 ## A game's project manifest for the tests.
 MANIFEST = '{"schema": "capsule.project/1", "name": "demo"}'
@@ -62,6 +64,70 @@ class GameBuildTests(unittest.TestCase):
             game_build.target("dreamcast")
       with mock.patch.object(sys, "platform", "darwin"):
          self.assertIn("macOS", game_build.host_target().title)
+
+   def bring_package(self, **changes: object) -> Path:
+      """!Gives the game a target package of its own: the GBA's under another id, run by this Python.
+      @param changes  manifest keys that differ
+      @return the package's folder
+      """
+      data = dict(targets.built_in().game("gba").data)
+      del data["docs"]
+      emulator = {"id": "mine", "name": "Mine", "programs": ["my-emulator"]}
+      data.update({"id": "my-handheld", "name": "My Handheld", "order": 0, "limits": {"max_stats": 7},
+                   "run": {"kind": "emulator", "env": "MY_EMULATOR", "emulators": [emulator]}}, **changes)
+      folder = self.game / "targets" / "mine"
+      folder.mkdir(parents=True, exist_ok=True)
+      (folder / "target.json").write_text(json.dumps(data), encoding="utf-8")
+      (self.game / "reference" / "project.json").write_text(
+         json.dumps({"name": "demo", "target_packages": ["targets/mine"], "targets": ["my-handheld"]}),
+         encoding="utf-8")
+      return folder
+
+   def test_a_target_of_the_game(self) -> None:
+      """!A package the game brings is one more target of this game alone, with its own emulator and limits.
+      @return None
+      """
+      self.bring_package()
+      self.assertEqual([t.target_id for t in game_build.targets(self.game)][-1], "my-handheld")
+      self.assertNotIn("my-handheld", [t.target_id for t in game_build.targets()])
+      self.assertEqual([t.target_id for t in game_build.own_targets(self.game, None)], ["my-handheld"])
+      self.assertEqual(game_build.own_targets(self.game, ["gba"]), [])
+      with mock.patch.dict(os.environ, {"MY_EMULATOR": "my-emulator --fast"}):
+         build = game_build.plan(self.game, "my-handheld", run=True)
+      self.assertEqual((build.preset, build.run.argv[:2]), ("gba-release", ["my-emulator", "--fast"]))
+      listed = stats.project_targets(self.game / "data" / "battle.json")
+      self.assertEqual(listed, ["my-handheld"])
+      self.assertEqual(stats.stat_limit(listed), 7)
+      self.assertEqual(targets.engine_platform(listed[0]), "gba")
+      # Changed on disk: read again. An engine without the platform checks for its strictest one.
+      self.bring_package(platform="my-handheld", limits={"max_stats": 12345})
+      listed = stats.project_targets(self.game / "data" / "battle.json")
+      self.assertEqual(stats.stat_limit(listed), 12345)
+      self.assertIsNone(targets.engine_platform(listed[0]))
+
+   def test_a_broken_package_of_the_game(self) -> None:
+      """!It is named instead of building something else.
+      @return None
+      """
+      self.bring_package(kind="toy")
+      with self.assertRaisesRegex(ValueError, "kind"):
+         game_build.plan(self.game, "gba")
+
+   def test_command_line_asks_for_trust(self) -> None:
+      """!Nothing of the game's own package runs without --own-packages.
+      @return None
+      """
+      self.bring_package()
+      for options, status, said in ((["--list"], 0, "needs --own-packages"),
+                                    (["--target", "my-handheld", "--dry-run"], None, "--own-packages allows it"),
+                                    (["--target", "my-handheld", "--dry-run", "--own-packages"], None, "gba-release")):
+         with self.subTest(options=options):
+            text = io.StringIO()
+            with contextlib.redirect_stdout(text), contextlib.redirect_stderr(text):
+               found = main(["build", str(self.game), *options])
+            self.assertIn(said, text.getvalue())
+            if status is not None:
+               self.assertEqual(found, status)
 
    def test_plan_mirrors_the_build_script(self) -> None:
       """!Configure from the engine's folder into FOLDER/build/PRESET with the game in CAPSULE_GAMES, then build.

@@ -38,7 +38,7 @@ How to use it: find the file here, run `python3 toolkit/code_map.py find NAME` f
    - function: `_change, _counters, _decl_text, _entries_arg, _kinds, _names, _numbers, _open, _points, _print_habitat, _print_held, _register_areas, _register_dexes, _register_entries, _register_functions, _register_params, _register_research, _register_reveal, _register_tiers, _registry, _rule_text, _settings, _settings_args, _task_text, _when, cmd_area_add, cmd_area_list, cmd_area_maps, cmd_area_move, cmd_area_remove, cmd_area_rename, cmd_check, cmd_dex_add, cmd_dex_list, cmd_dex_move, cmd_dex_remove, cmd_dex_rename, cmd_dex_set, cmd_entry_add, cmd_entry_fill, cmd_entry_list, cmd_entry_move, cmd_entry_remove, cmd_entry_set, cmd_function_add, cmd_function_list, cmd_function_remove, cmd_function_rename, cmd_habitat, cmd_held, cmd_import, cmd_new, cmd_param_add, cmd_param_list, cmd_param_move, cmd_param_remove, cmd_param_rename, cmd_param_set, cmd_research_add, cmd_research_levels, cmd_research_list, cmd_research_move, cmd_research_preview, cmd_research_remove, cmd_research_set, cmd_reveal_add, cmd_reveal_list, cmd_reveal_move, cmd_reveal_preview, cmd_reveal_remove, cmd_reveal_set, cmd_show, cmd_tier_add, cmd_tier_clear, cmd_tier_list, cmd_tier_move, cmd_tier_remove, cmd_tier_set, cmd_value, register`
    - constant: `MOVES, NAME_SETTINGS, NUMBER_SETTINGS, PROBLEMS_STATUS, REMOVE, SWITCH, WORD_SETTINGS`
 - **`build_cmds.py`**: `capsule-studio build ...`: builds a game and starts it, as the Studio's Build and Build and Debug buttons do (core.game_build; the same build as ./build PRESET --game FOLDER).
-   - function: `cmd_build, register`
+   - function: `_listed, cmd_build, register`
    - constant: `ALL_TARGETS, MISSING_STATUS`
 - **`calls_cmds.py`**: `capsule-studio battle FILE calls ...`: the structure manifest's contact lists and call methods (core.structure.calls).
    - function: `_values, _whole, cmd_add_list, cmd_add_method, cmd_change, cmd_move, cmd_preview, cmd_remove, cmd_rename, cmd_script, cmd_set, cmd_show, register_actions`
@@ -289,7 +289,7 @@ How to use it: find the file here, run `python3 toolkit/code_map.py find NAME` f
    - constant: `BYTES_KEY, COPY_ALIGN, ENTRY_LAYOUT, GAME_KEY, HEADER_LAYOUT, MAX_VERSION, ROW_BYTES, SECTION, SIZE_KEY, VERSION_KEY`
 - **`game_build.py`**: Building and running a game from the Studio and `capsule-studio build` (no Qt).
    - class: `BuildPlan, BuildTarget, Step`
-   - function: `_from_package, build_env, build_problems, emulator_wanted, find_output, game_folder, host_target, plan, plans, project_name, run_plan, run_step, run_steps, set_starter, starter, target, targets`
+   - function: `_from_package, _game_or_none, build_env, build_problems, emulator_wanted, find_output, game_folder, host_target, own_targets, plan, plans, project_name, run_plan, run_step, run_steps, set_starter, starter, target, targets`
    - method: `BuildPlan.output, BuildTarget.preset, Step.program, Step.shown`
    - constant: `BUILD_FOLDER, PROJECT_MANIFEST, SETUP_HINT, TARGET_PREFIX`
 - **`game_world.py`**: Adding a world to a game: the project manifest's "maps" key (core.project.GAME_FILES), set from a world file the user picks.
@@ -467,8 +467,10 @@ How to use it: find the file here, run `python3 toolkit/code_map.py find NAME` f
    - function: `_add_map, _add_tileset, _block_x, fill, map_size, sheet_shapes, start_position`
    - constant: `BACK_LAYER, BORDER_SIZE, BOTTOM_SEAM_COLUMN, DEFAULT_SCREEN_HEIGHT, DEFAULT_SCREEN_WIDTH, DOT_SIZE, GROUND, GROUND_COLOR, GROUND_DOT_COLOR, GROUND_DOT_SEED, GROUND_DOTS, HALF, LINE_WIDTH, METATILE_PIXELS, METATILES, PALETTE, PATH, PATH_COLOR, PATH_DOT_COLOR, PATH_DOT_SEED, PATH_DOTS, SEAM_ROW, SHEET, SHEET_TILES_WIDE, START_FACING, START_MAP, TILESET, TOP_SEAM_COLUMN, VIDEO_HEADER, WALL, WALL_COLLISION, WALL_COLOR, WALL_LINE_COLOR`
 - **`targets.py`**: The build targets the editors know: the toolkit's target packages (peridot/, D-1).
-   - function: `_packages_of, built_in, here, host, loosest, platform_limits, platforms, strictest`
-   - constant: `PERIDOT`
+   - class: `OwnTarget`
+   - function: `_packages_of, _read, built_in, engine_platform, here, host, loosest, of_game, own_targets, platform_limits, platforms, strictest`
+   - method: `OwnTarget.__new__`
+   - constant: `GAMES_KEPT, PERIDOT`
 - **`templates.py`**: Battle data templates (D-23 section 3.5, decision 3; S10): a folder with a template.json (capsule.template/1) naming the files of each part.
    - class: `Template`
    - type alias: `JsonDict`
@@ -894,8 +896,8 @@ How to use it: find the file here, run `python3 toolkit/code_map.py find NAME` f
 - **`build_bar.py`**: The Studio's Build and Build and Debug buttons, their Build menu and the Build log (core.game_build).
    - class: `BuildBar, BuildLog`
    - function: `_settings, emulator_command`
-   - method: `BuildBar.__init__, BuildBar._build_actions, BuildBar._choice, BuildBar._fail, BuildBar._finish, BuildBar._flush, BuildBar._game_key, BuildBar._launch, BuildBar._menu_button, BuildBar._next_plan, BuildBar._next_step, BuildBar._read, BuildBar._recall, BuildBar._remember, BuildBar._set_build_debug, BuildBar._start, BuildBar._start_game, BuildBar._step_done, BuildBar._step_error, BuildBar._sync_choices, BuildBar._sync_enabled, BuildBar._title, BuildBar.build, BuildBar.build_and_debug, BuildBar.busy, BuildBar.choose, BuildBar.choose_emulator, BuildBar.emulator, BuildBar.game_changed, BuildBar.set_emulator, BuildBar.show_log, BuildBar.stop, BuildLog.__init__, BuildLog.add, BuildLog.lines`
-   - constant: `ALL_TARGETS, BUILD, BUILD_AND_DEBUG, BUILD_KEY, CHOICE_KEY, DEBUG_KEY, EMULATOR_FILTER, EMULATOR_KEY, LOG_HEIGHT, LOG_LINES, LOG_MARGIN, LOG_TITLE, SAVE_METHODS, SETTINGS, STOP_KEY, WINDOWS_PROGRAM`
+   - method: `BuildBar.__init__, BuildBar._build_actions, BuildBar._choice, BuildBar._fail, BuildBar._fill_menus, BuildBar._finish, BuildBar._flush, BuildBar._game_key, BuildBar._launch, BuildBar._menu_button, BuildBar._next_plan, BuildBar._next_step, BuildBar._own_packages_allowed, BuildBar._read, BuildBar._recall, BuildBar._remember, BuildBar._set_build_debug, BuildBar._start, BuildBar._start_game, BuildBar._step_done, BuildBar._step_error, BuildBar._sync_choices, BuildBar._sync_enabled, BuildBar._targets_of_game, BuildBar._title, BuildBar.build, BuildBar.build_and_debug, BuildBar.busy, BuildBar.choose, BuildBar.choose_emulator, BuildBar.emulator, BuildBar.game_changed, BuildBar.set_emulator, BuildBar.show_log, BuildBar.stop, BuildLog.__init__, BuildLog.add, BuildLog.lines`
+   - constant: `ALL_TARGETS, BUILD, BUILD_AND_DEBUG, BUILD_KEY, CHOICE_KEY, DEBUG_KEY, EMULATOR_FILTER, EMULATOR_KEY, LOG_HEIGHT, LOG_LINES, LOG_MARGIN, LOG_TITLE, OWN_PACKAGE, PACKAGE_KEY, SAVE_METHODS, SETTINGS, STOP_KEY, WINDOWS_PROGRAM`
 - **`encounter_app.py`**: Starts the encounter editor: the Encounters panel of the encounter extension (capsule_studio/extensions/encounters) on its own, in the window the map editor uses.
    - function: `main`
 - **`event_app.py`**: Starts the event editor: the Events panel of the events extension (capsule_studio/extensions/events): warps, triggers, signs and step hooks, on its own, in the window the map editor uses.
@@ -1618,7 +1620,7 @@ How to use it: find the file here, run `python3 toolkit/code_map.py find NAME` f
    - method: `CommandTests.run_cli, CommandTests.test_font_commands, FontCase.setUp, FontCase.tearDown, FontTests.test_edits, FontTests.test_memory_file_reads_unsaved_edits, FontTests.test_schema_and_compile, RenderTests.test_colours, RenderTests.test_render_and_screens`
 - **`test_game_build.py`**: Tests of core.game_build and `capsule-studio build` (no Qt): the targets this computer builds, the steps of a game's build (as ./build PRESET --game FOLDER), the toolchain checks, finding the result and an emulator, and running steps.
    - class: `GameBuildTests`
-   - method: `GameBuildTests.setUp, GameBuildTests.tearDown, GameBuildTests.test_command_line, GameBuildTests.test_gba_toolchain_check, GameBuildTests.test_outputs_and_emulators, GameBuildTests.test_plan_mirrors_the_build_script, GameBuildTests.test_run_steps, GameBuildTests.test_targets_follow_the_host`
+   - method: `GameBuildTests.bring_package, GameBuildTests.setUp, GameBuildTests.tearDown, GameBuildTests.test_a_broken_package_of_the_game, GameBuildTests.test_a_target_of_the_game, GameBuildTests.test_command_line, GameBuildTests.test_command_line_asks_for_trust, GameBuildTests.test_gba_toolchain_check, GameBuildTests.test_outputs_and_emulators, GameBuildTests.test_plan_mirrors_the_build_script, GameBuildTests.test_run_steps, GameBuildTests.test_targets_follow_the_host`
    - constant: `DREAMCAST, FAIL_STATUS, MANIFEST`
 - **`test_game_world.py`**: Tests for capsule_studio.core.game_world (adding a world to a game), `capsule-studio project add-world` and the Studio's Add world to game... (offscreen; the Qt part is skipped when PySide6 is missing).
    - class: `CommandTests, GameWorldTestCase, PlanTests, QtAddWorldTests, RunTests`
@@ -1790,7 +1792,7 @@ How to use it: find the file here, run `python3 toolkit/code_map.py find NAME` f
 - **`test_qt_build.py`**: Smoke test of the Studio's Build and Build and Debug buttons (ui/build_bar.py): their drop-downs, the choices remembered per game, saving every page first, and a build whose steps run through QProcess into the Build log.
    - class: `QtBuildTests`
    - type alias: `QtWidgets`
-   - method: `QtBuildTests.fake_plans, QtBuildTests.hang_report, QtBuildTests.setUp, QtBuildTests.setUpClass, QtBuildTests.tearDown, QtBuildTests.test_buttons_choices_and_build, QtBuildTests.test_missing_toolchain_builds_nothing, QtBuildTests.wait`
+   - method: `QtBuildTests.fake_plans, QtBuildTests.hang_report, QtBuildTests.setUp, QtBuildTests.setUpClass, QtBuildTests.tearDown, QtBuildTests.test_a_target_of_the_game_asks_first, QtBuildTests.test_buttons_choices_and_build, QtBuildTests.test_missing_toolchain_builds_nothing, QtBuildTests.wait`
    - constant: `BUILD_HANG_MS, HANG_LOG_LINES, MS_PER_SECOND`
 - **`test_qt_build_usage.py`**: D-36 package 3 step 3C: the project settings window's Build usage panel (ui/editors/build_usage.py), offscreen, on the sample build folder and project of test_exclusion.py: the folder found beside the game, the tables (bytes, the boxes offered where the build suggests), the last check's findings, "Exclude all suggested" and Save (the manifest written and named in the project); engine D-53: the effect items' filter (name, kind, state), sorting and core marks.
    - class: `BuildUsagePanelTests`

@@ -12,7 +12,9 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
   macOS, Windows, and Haiku for ProjectJasper). `python3 peridot/peridot.py`
   lists, checks and shows packages. The Python editor builds and runs games from
   them, and checks a game's data against their limits; it has no build list of
-  its own any more. The native editors still do.
+  its own any more. A game can bring packages of its own (`"target_packages"` in
+  its `project.json`); the Python editor asks before it first builds with one.
+  The native editors still have their built-in lists.
 - **Native panels** (plugin API 4): a plugin can describe a panel as data
   (`ctx.add_native_panel()`, `capsule_studio.plugins.native`) instead of
   building it with PySide6. Each editor can then draw it with its own

@@ -21,8 +21,12 @@ reading a package never runs anything in it.
 - **Built in:** every folder below `targets/` with a `target.json`.
 - **From a game:** folders listed in its `reference/project.json`, relative to
   the game's folder: `"target_packages": ["targets/my-handheld"]`. An editor
-  asks before it first uses one, as it does for plugins, because building with
-  it runs its CMake code. A game's package can't replace a built-in one.
+  asks before it first builds with one, because that runs the programs it names
+  (`capsule-studio build` needs `--own-packages`). Listing it and checking a
+  game against its limits runs nothing, so neither asks. The game's `"targets"`
+  names it by its `id`. A game's package can't replace a built-in one. Only the
+  Python editor reads them so far. Until packages carry CMake code, `presets`
+  has to name presets the engine has.
 
 ## target.json
 

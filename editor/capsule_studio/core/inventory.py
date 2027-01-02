@@ -40,6 +40,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from . import battle, engine, logic
+from . import targets as build_targets
 from .document import Document, DocumentError
 from .structure import pockets as pocket_model
 from .structure import storage as storage_model
@@ -573,7 +574,7 @@ def export_platform(project: BattleProject) -> str | None:
       targets = stats.project_targets(project.battle.path)
    except DocumentError:
       return None
-   return targets[0] if targets else None
+   return build_targets.engine_platform(targets[0]) if targets else None
 
 
 def script_banks(project: BattleProject) -> list[JsonDict]:

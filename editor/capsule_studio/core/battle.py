@@ -50,6 +50,7 @@ from pathlib import Path
 from typing import Any
 
 from . import document, engine, expressions, logic, manifest_io, paths, templates
+from . import targets as build_targets
 from .document import Document, DocumentError
 from .workspace import Holder, Workspace
 
@@ -845,6 +846,7 @@ class BattleProject:
       """
       revs = self._revisions()
       cache = self._cache   # local name for .get(): Doxygen 1.12 misreads re-assigned members
+      platform = build_targets.engine_platform(platform)
       cached_revs, cached_compiled, cached_error = cache.get(platform, (None, None, None))
       if cached_revs == revs:
          return cached_compiled, cached_error
