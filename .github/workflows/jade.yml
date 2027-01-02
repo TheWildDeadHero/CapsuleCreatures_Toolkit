@@ -1,6 +1,6 @@
 # Builds and tests ProjectJade, the Windows application in jade/, when it or what it is compared with changes:
 #   core:    unit tests, and the comparisons with the Python editor and the engine's compilers (Linux)
-#   windows: the application, built, started on a sample world and photographed; its files are kept as an artifact
+#   windows: the application, built, started in each view and photographed; its files are kept as an artifact
 # Actions are pinned to full commit SHAs; the comment names the release tag.
 name: jade
 
@@ -81,25 +81,40 @@ jobs:
            id: application
            if: ${{ !cancelled() }}
            run: dotnet publish toolkit/jade/src/Jade.App -c Release -p:Platform=x64 -o app
-         # A window that fails to come up ends the process: that, or a logged error, fails the job.
+         # As on a first start, which asks for the view, and in each view. A window that fails to come up ends the
+         # process: that, or a logged error, fails the job.
          - name: Start it on a sample world
            if: ${{ !cancelled() && steps.application.outcome == 'success' }}
            run: |
-              $world = Resolve-Path engine/apps/sandbox_map/reference/project.json
-              $app = Start-Process app/ProjectJade.exe -ArgumentList "`"$world`"" -PassThru
-              Start-Sleep -Seconds 20
               Add-Type -AssemblyName System.Drawing, System.Windows.Forms
-              $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-              $picture = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
-              $drawing = [System.Drawing.Graphics]::FromImage($picture)
-              $drawing.CopyFromScreen($screen.Location, [System.Drawing.Point]::Empty, $screen.Size)
-              New-Item -ItemType Directory -Force report | Out-Null
-              $picture.Save("$PWD/report/window.png")
-              $log = "$env:LOCALAPPDATA/CapsuleCreatures/jade-errors.log"
-              if (Test-Path $log) { Copy-Item $log report; Get-Content $log }
-              if ($app.HasExited) { throw "the application ended with code $($app.ExitCode)" }
-              Stop-Process -Id $app.Id
-              if (Test-Path $log) { throw "the application logged an error" }
+              $world = Resolve-Path engine/apps/sandbox_map/reference/project.json
+              $data = "$env:LOCALAPPDATA/CapsuleCreatures"
+              New-Item -ItemType Directory -Force report, $data | Out-Null
+              $settings = [ordered]@{
+                 "first-start" = '{}'
+                 "windows-view" = '{"jade/view": "native"}'
+                 "python-view" = '{"jade/view": "python"}'
+              }
+              $failures = @()
+              foreach ($start in $settings.Keys) {
+                 [System.IO.File]::WriteAllText("$data/studio.json", $settings[$start])
+                 $app = Start-Process app/ProjectJade.exe -ArgumentList "`"$world`"" -PassThru
+                 Start-Sleep -Seconds 20
+                 $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+                 $picture = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
+                 $drawing = [System.Drawing.Graphics]::FromImage($picture)
+                 $drawing.CopyFromScreen($screen.Location, [System.Drawing.Point]::Empty, $screen.Size)
+                 $picture.Save("$PWD/report/$start.png")
+                 if ($app.HasExited) { $failures += "$start ended with code $($app.ExitCode)" }
+                 else { Stop-Process -Id $app.Id }
+              }
+              $log = "$data/jade-errors.log"
+              if (Test-Path $log) {
+                 Copy-Item $log report
+                 Get-Content $log
+                 $failures += "the application logged an error"
+              }
+              if ($failures) { throw ($failures -join "; ") }
          - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
            if: always()
            with:

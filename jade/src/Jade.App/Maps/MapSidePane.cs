@@ -1,4 +1,5 @@
 using Jade.App.Controls;
+using Jade.App.Views;
 using Jade.Core.Editing;
 using Jade.Core.Json;
 using Jade.Core.Worlds;
@@ -53,7 +54,8 @@ internal sealed partial class MapSidePane : UserControl
    /// <summary>Creates the pane.</summary>
    public MapSidePane()
    {
-      dialogs = new Dialogs(this);
+      // The pane's parts may stand apart, so a control in them is asked for the window.
+      dialogs = new Dialogs(layers);
       layer_settings = Build.column(layer_bg, layer_priority, layer_purpose);
       field_settings = Build.column(field, field_value, field_behavior, field_encounter);
       ToolTipService.SetToolTip(
@@ -63,8 +65,11 @@ internal sealed partial class MapSidePane : UserControl
          every_metatile, "On: the map's cells index all metatiles of its tilesets in order, as imported maps do. " +
                          "Off: the dictionary lists the metatiles painted. The map looks the same either way.");
 
+      // A pane of its own has its title already.
+      TextBlock title = Build.heading("Layers (front to back)");
+      title.Visibility = View.is_native ? Visibility.Collapsed : Visibility.Visible;
       StackPanel settings = Build.column(
-         Build.heading("Layers (front to back)"),
+         title,
          layers,
          Build.row(Build.button("Add layer...", "Add a tile layer on a free background", () => _ = add_layer()),
                    Build.button("Remove layer", "Remove the current tile layer and everything painted on it",
@@ -84,15 +89,26 @@ internal sealed partial class MapSidePane : UserControl
                every_metatile),
          });
 
-      Content = Build.rows(
-         (new ScrollViewer { Content = settings }, Build.share()),
+      settings_part = new ScrollViewer { Content = settings };
+      palette_part = Build.rows(
          (Build.column(Build.button("Tilesets...", "Choose the tilesets this map draws from",
                                     () => _ = choose_tilesets()), tilesets), GridLength.Auto),
          (palette, Build.share()),
          (palette_name, GridLength.Auto));
 
+      if (!View.is_native)
+      {
+         Content = Build.rows((settings_part, Build.share()), (palette_part, Build.share()));
+      }
+
       listen();
    }
+
+   /// <summary>The layers, the attribute being painted and the border.</summary>
+   public FrameworkElement settings_part { get; }
+
+   /// <summary>The tilesets and their metatiles.</summary>
+   public FrameworkElement palette_part { get; }
 
    /// <summary>Shows a session, or nothing.</summary>
    public void show(MapSession? shown)

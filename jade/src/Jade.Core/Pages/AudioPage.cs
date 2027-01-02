@@ -64,6 +64,18 @@ public sealed class AudioPage : TabbedPage
    ];
 
    /// <inheritdoc/>
+   public override IReadOnlyList<Node> front_remarks
+   {
+      get
+      {
+         return document is null ? []
+            : problems.Count == 0
+               ? [new Label("No problems: the build's audio compiler takes this manifest", TextStyle.Muted)]
+               : problems.Select(Node (p) => new Label(p, TextStyle.Error) { selectable = true }).ToList();
+      }
+   }
+
+   /// <inheritdoc/>
    public override Node view()
    {
       if (document is null)
@@ -71,11 +83,8 @@ public sealed class AudioPage : TabbedPage
          return base.view();
       }
 
-      IEnumerable<Node> lines = problems.Count == 0
-         ? [new Label("No problems: the build's audio compiler takes this manifest", TextStyle.Muted)]
-         : problems.Select(p => new Label(p, TextStyle.Error) { selectable = true });
       return new Split(false, base.view() with { weight = 1 },
-                       new Scroll(new Column([.. lines]))
+                       new Scroll(new Column([.. front_remarks]))
                        {
                           key = "problems", height = PROBLEMS_HEIGHT,
                           tip = "What the audio compiler finds in the manifest (the build refuses these)",

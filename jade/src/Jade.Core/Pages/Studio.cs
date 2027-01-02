@@ -21,6 +21,9 @@ public sealed partial class Studio : Panel
    internal const string ADD_WORLD_TIP = "Name a world in the open game (the map sandbox's or a world file); a world " +
                                          "from outside the game is imported into it first";
 
+   /// <summary>Ends a command's text when a question follows.</summary>
+   private const string MORE = "...";
+
    private const double LIST_WIDTH = 150;
    private const double LOG_HEIGHT = 220;
 
@@ -79,11 +82,13 @@ public sealed partial class Studio : Panel
    {
       get
       {
-         string? game = project?.data.text("name") ??
-                        (project is null ? null : Path.GetFileName(ProjectManifest.game_folder(project)));
-         return $"{(game is null ? "" : $"{game} - ")}{page.title}{(dirty ? " *" : "")} - {NAME}";
+         return $"{(game_name is null ? "" : $"{game_name} - ")}{page.title}{(dirty ? " *" : "")} - {NAME}";
       }
    }
+
+   /// <summary>The open game's name, or its folder's where it has none.</summary>
+   private string? game_name => project?.data.text("name") ??
+      (project is null ? null : Path.GetFileName(ProjectManifest.game_folder(project)));
 
    /// <inheritdoc/>
    protected override IEnumerable<Panel> inner_panels => [.. pages, build];
@@ -206,6 +211,7 @@ public sealed partial class Studio : Panel
 
       data_view = null;
       List<string> problems = open_pages(manifest, files);
+      trail.clear();
       settings.remember_file(path);
       page = pages.FirstOrDefault(p => p.file is not null) ?? pages[0];
       refresh();
@@ -368,6 +374,30 @@ public sealed partial class Studio : Panel
    {
       return new Menu("Studio",
       [
+         .. game_entries(), new MenuEntry(), .. page_entries(), new MenuEntry(),
+         .. settings_asked is null ? [] : new[] { settings_entry, new MenuEntry() },
+         new MenuEntry("Quit", () => quit_asked?.Invoke()),
+      ]);
+   }
+
+   private MenuEntry save_entry => new("Save", save_current)
+   {
+      shortcut = "Ctrl+S", enabled = page.saved_now.Count > 0, tip = "Save the file you are editing",
+   };
+
+   private IEnumerable<MenuEntry> page_entries()
+   {
+      return pages.Select((p, i) => new MenuEntry($"Go to {p.title}", () => show_page(p.id))
+      {
+         shortcut = $"Ctrl+{i + 1}",
+      });
+   }
+
+   /// <summary>What opens, makes and saves games.</summary>
+   private IReadOnlyList<MenuEntry> game_entries()
+   {
+      return
+      [
          new MenuEntry("Open project...", () => attempt(choose_game)) { shortcut = "Ctrl+O" },
          new MenuEntry("New game...", () => attempt(new_game))
          {
@@ -392,22 +422,12 @@ public sealed partial class Studio : Panel
                path => new MenuEntry(path, () => attempt(() => (Task)open(path)))).ToList(),
             enabled = settings.recent_files.Count > 0,
          },
-         new MenuEntry("Save", save_current)
-         {
-            shortcut = "Ctrl+S", enabled = page.saved_now.Count > 0, tip = "Save the file you are editing",
-         },
+         save_entry,
          new MenuEntry("Save all", () => save_all())
          {
             shortcut = "Ctrl+Shift+S", enabled = dirty, tip = "Save every changed file of the game",
          },
-         new MenuEntry(),
-         .. pages.Select((p, i) => new MenuEntry($"Go to {p.title}", () => show_page(p.id))
-         {
-            shortcut = $"Ctrl+{i + 1}",
-         }),
-         new MenuEntry(),
-         new MenuEntry("Quit", () => quit_asked?.Invoke()),
-      ]);
+      ];
    }
 
    private Menu help_menu()

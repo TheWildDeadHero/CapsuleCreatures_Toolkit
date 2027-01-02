@@ -38,6 +38,15 @@ A port of a compiler reads the engine's Python as its specification; it never ru
 In a panel, run each change through `attempt(...)`: a refusal becomes a line in the status bar. Work that takes longer
 than a moment goes through `host.background` with copies of the data. Derived data is dropped in `documents_changed`.
 
+## The Windows view
+
+ProjectJade shows each panel in two views (`Pages/Native`). Nothing has to be written for it: `PageArranger` takes the
+panes, toolbars and list buttons out of the panel's own nodes. After a change to a panel, check its place there:
+
+- The sides of a horizontal `Split` become panes; their titles are in `PageArranger`'s table, by panel and side.
+- Buttons beside a list move into its `actions`; `ActionRoles` names what each does from its text, for icon and key.
+- `NativeViewTests` fails when a control of a panel is missing in the Windows view.
+
 ## Style
 
 - 3 spaces, no tabs; braces on their own line; members and functions `like_this`, types `LikeThis`, constants `LIKE_THIS`.
