@@ -4,7 +4,6 @@ mod common;
 
 use std::fs;
 use std::path::Path;
-use std::time::Duration;
 
 use common::{Place, has_engine};
 use studio_core::json::{self, Json};
@@ -22,7 +21,38 @@ const OTHER: &str = "Scholar Wen";
 
 /// A plugin with panels and things for the map.
 const PROBE: &str = r#"
+from capsule_studio.plugins import native
 from capsule_studio.plugins.registry import MapOverlay, MapTool
+
+
+class Hello(native.NativePanel):
+   """!A page."""
+
+   def form(self):
+      """!Its text."""
+      return native.column("page", [native.text("hello", "Hello")])
+
+
+class Settings(native.NativePanel):
+   """!The brush's settings."""
+
+   def __init__(self, host, brush):
+      """!For a brush."""
+      super().__init__(host)
+      self.brush = brush
+
+   def form(self):
+      """!The word, and a button that changes the battle."""
+      return native.row("page", [native.line("word", "Word", self.brush.word), native.button("battle", "Battle")])
+
+   def handle(self, event):
+      """!Takes them."""
+      if event.id == "word":
+         self.brush.word = event.value
+         self.host.say(f"writes {event.value}")
+      else:
+         battle = self.host.document(self.host.game_file("battle"), "capsule.battle/1")
+         self.host.edit("Name the battle", battle, lambda: battle.data.__setitem__("id", self.brush.word))
 
 
 class Brush(MapTool):
@@ -31,11 +61,16 @@ class Brush(MapTool):
    label = "Brush"
    tooltip = "Notes the cells"
    stroke = "rect"
+   word = ""
+
+   def options(self, host):
+      """!Its settings."""
+      return Settings(host, self)
 
    def apply(self, view, cells):
       """!Notes them."""
       data = view.doc.data
-      view.edit("Note cells", lambda: data.__setitem__("editor", {"notes": str(len(cells))}))
+      view.edit("Note cells", lambda: data.__setitem__("editor", {"notes": self.word + str(len(cells))}))
       view.status(f"noted {len(cells)}")
 
 
@@ -51,9 +86,9 @@ class Shade(MapOverlay):
 
 def register(ctx):
    """!Adds them."""
-   ctx.add_panel("acme-battle", "Acme battle", lambda host: None, hosts=("battle-editor",))
-   ctx.add_panel("acme-world", "Acme world", lambda host: None, hosts=("studio",))
-   ctx.add_panel("acme-assets", "Acme assets", lambda host: None, hosts=("scene-editor",))
+   ctx.add_native_panel("acme-battle", "Acme battle", Hello, hosts=("battle-editor",))
+   ctx.add_native_panel("acme-world", "Acme world", Hello, hosts=("studio",))
+   ctx.add_native_panel("acme-assets", "Acme assets", Hello, hosts=("scene-editor",))
    ctx.add_map_tool(Brush())
    ctx.add_map_overlay(Shade())
    ctx.add_hover_text(lambda view, x, y, cell: f"acme {x},{y}")
@@ -151,29 +186,6 @@ impl Desk {
       let ask = self.window.take_ask().expect("a question is asked");
       let path = path.display().to_string();
       self.window.answer(&ask.id, &accepted([("path", path.as_str())]));
-   }
-
-   /// Waits until a plugin's window is gone, as it is at once where the Python editor has no user interface.
-   fn wait_for_closed_window(&mut self, tab: &str) {
-      if std::env::var_os("DISPLAY").is_some() {
-         return;
-      }
-
-      let id = format!("{tab}{TAB_MARK}python_open");
-
-      for turn in 1..=200_u64 {
-         std::thread::sleep(Duration::from_millis(100));
-         self.window.page_mut().expect("a page").tick(turn * 1000);
-         let form = self.window.page().expect("a page").form();
-
-         if form.find(&id).expect("the button").enabled {
-            let ask = self.window.take_ask().expect("why it closed");
-            assert!(ask.elements[0].label.contains("window closed with an error"));
-            return;
-         }
-      }
-
-      panic!("the window is still open");
    }
 
    /// The block of a party as it is now, unsaved.
@@ -346,30 +358,44 @@ fn panels_tools_and_overlays_are_shown() {
       let folder = place.file(GAME).join("plugins/probe");
       write(
          &folder.join("plugin.json"),
-         r#"{"schema": "capsule.plugin/1", "id": "acme.probe", "version": "2026.11.12.1080", "api": 3,
+         r#"{"schema": "capsule.plugin/1", "id": "acme.probe", "version": "2026.11.12.1080", "api": 4,
             "title": "Probe", "extension": {"module": "probe.studio"}}"#,
       );
       write(&folder.join("probe/__init__.py"), "");
       write(&folder.join("probe/studio.py"), PROBE);
-      project.set("plugins", Json::array(["plugins/probe", "plugins/none"]));
+      // A plugin whose page is written with Qt.
+      let folder = place.file(GAME).join("plugins/windows");
+      write(
+         &folder.join("plugin.json"),
+         r#"{"schema": "capsule.plugin/1", "id": "acme.windows", "version": "2026.11.12.1080", "api": 3,
+            "extension": {"module": "windows.studio"}}"#,
+      );
+      write(&folder.join("windows/__init__.py"), "");
+      write(
+         &folder.join("windows/studio.py"),
+         "def make(host):\n   from PySide6 import QtWidgets\n",
+      );
+      let plugins = ["plugins/probe", "plugins/windows", "plugins/none"];
+      project.set("plugins", Json::array(plugins));
    });
    let Some(mut desk) = desk else {
       return;
    };
    let ask = desk.window.take_ask().expect("the plugin that is not there");
    assert!(ask.elements[0].label.starts_with("Some plugins were not loaded:"));
+   let refused = "plugin acme.windows: windows/studio.py:2 imports PySide6; plugins describe their pages with the \
+                  Extension API";
+   assert!(
+      ask.elements[0].label.contains(refused),
+      "{}",
+      ask.elements[0].label
+   );
    desk.show("acme-world");
    let form = desk.window.page().expect("a page").form();
-   let button = form
-      .find(&format!("acme-world{TAB_MARK}python_open"))
-      .expect("a button");
-   assert_eq!(button.label, "Open Acme world");
-   desk
-      .window
-      .page_mut()
-      .expect("a page")
-      .input(&format!("acme-world{TAB_MARK}python_open"), Input::Press);
-   desk.wait_for_closed_window("acme-world");
+   let shown = form
+      .find(&format!("acme-world{TAB_MARK}hello"))
+      .expect("the text");
+   assert_eq!(shown.label, "Hello");
    desk.show("map");
    let form = desk.window.page().expect("a page").form();
    let button = form
@@ -415,6 +441,61 @@ fn panels_tools_and_overlays_are_shown() {
          .any(|row| row.key == "acme-battle" && row.cells[0] == "Acme battle")
    );
    assert!(rows.iter().any(|row| row.cells[0] == "Plugins"));
+}
+
+#[test]
+fn a_tool_has_settings() {
+   if studio_core::plugins::python::check().is_err() {
+      return;
+   }
+
+   let desk = Desk::open_with(|place, project| {
+      let folder = place.file(GAME).join("plugins/probe");
+      write(
+         &folder.join("plugin.json"),
+         r#"{"schema": "capsule.plugin/1", "id": "acme.probe", "version": "2026.11.12.1080", "api": 4,
+            "extension": {"module": "probe.studio"}}"#,
+      );
+      write(&folder.join("probe/__init__.py"), "");
+      write(&folder.join("probe/studio.py"), PROBE);
+      project.set("plugins", Json::array(["plugins/probe"]));
+   });
+   let Some(mut desk) = desk else {
+      return;
+   };
+   desk.show("map");
+   let setting = |name: &str| format!("map{TAB_MARK}option:{name}");
+   let page = desk.window.page_mut().expect("a page");
+   assert!(
+      page.form().find(&setting("word")).is_none(),
+      "another tool is chosen"
+   );
+   page.input(
+      &format!("map{TAB_MARK}tool:acme.probe/brush"),
+      Input::Value("true".into()),
+   );
+   page.input(&setting("word"), Input::Value("seen ".into()));
+   assert_eq!(
+      page.form().find(&setting("word")).expect("the field").value,
+      "seen "
+   );
+   assert_eq!(page.take_status().as_deref(), Some("writes seen "));
+   assert_eq!(page.undo_label(), None);
+   page.input(&setting("battle"), Input::Press);
+   assert_eq!(page.undo_label().as_deref(), Some("Name the battle"));
+   page.undo();
+   let plugins = studio_core::plugins::active().expect("plugins");
+   let world = desk.window.game().expect("a game").world().expect("a world");
+   plugins
+      .use_tool(
+         &world,
+         "cave",
+         &plugins.tools[0],
+         &[studio_core::worlds::Cell::new(0, 2)],
+      )
+      .expect("the tool works");
+   let map = world.map("cave").expect("the map");
+   assert_eq!(map.data().get("editor"), block(r#"{"notes": "seen 1"}"#).as_ref());
 }
 
 /// Puts a plugin with these attach points into the game, in place of the sample.

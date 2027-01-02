@@ -10,15 +10,20 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
   everything but a PC, its emulators, which a package may carry.
   `peridot/targets` holds today's targets in this form (GBA, Dreamcast, Linux,
   macOS, Windows, and Haiku for ProjectJasper). `python3 peridot/peridot.py`
-  lists, checks and shows packages. The editors don't use them yet: they still
-  build from their own built-in targets.
-- **Native panels** (plugin API 4): a plugin can describe a panel as data
-  (`ctx.add_native_panel()`, `capsule_studio.plugins.native`) instead of
-  building it with PySide6. Each editor can then draw it with its own
-  system's controls; the Python editor does so now, on every page that shows
-  plugin panels. The native editors still open plugin panels in a Python
-  editor window. Plugins for API 1 to 3 load as before.
-  `examples/plugins/opponents_sample` shows one.
+  lists, checks and shows packages. The Python editor builds and runs games from
+  them, and checks a game's data against their limits; it has no build list of
+  its own any more. A game can bring packages of its own (`"target_packages"` in
+  its `project.json`); the Python editor asks before it first builds with one.
+  The native editors still have their built-in lists.
+- **Extensions use the Extension API only** (plugin API 4): a plugin
+  describes its panels, its Bestiary tabs and the settings of its map tools
+  as data (`ctx.add_native_panel()`, `ctx.add_bestiary_tab()`,
+  `MapTool.options()`, `capsule_studio.plugins.native`), and each editor
+  draws them with its own system's controls. The Python editor, ProjectLapis
+  and ProjectCarnelian do so now; the other native editors open them in a
+  Python editor window for now. A plugin that imports PySide6, PyQt or the
+  Studio's own windows is refused in every editor, with a message naming the
+  file. `examples/plugins/opponents_sample` and `bestiary_sample` show how.
 - **ProjectLapis and ProjectCarnelian** (`lapis/`, `carnelian/`): the Studio
   as native Linux applications for KDE and GNOME, with every page and
   command of the Python editor on the same files. They share one core in
@@ -31,6 +36,12 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
   The Python editor's layout stays as the other view. The first start asks
   which one to use, with the desktop's own chosen, and the settings change it
   at any time.
+- **Native editors with a Python of their own**: ProjectJade, ProjectAgate (on
+  Windows 10 and later) and ProjectTurquoise come with Python 3.14, so
+  extensions and game builds need no installed one.
+  `packaging/complete_editor.py` puts it beside the program, with the code
+  that runs plugins and the engine. The Flatpaks of ProjectLapis and
+  ProjectCarnelian have one already.
 - **Flatpaks of ProjectLapis and ProjectCarnelian** ([how](packaging/flatpak/README.md)):
   `packaging/build_flatpak.py` packs both for x86_64 and ARM64 computers, with
   the engine, Python and the tools that build a game for the computer inside.
@@ -94,6 +105,20 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
   core and has the same pages (World, Assets, Scripts, Battle, Project and
   Audio), so it saves the same files; `agate/README.md` lists what
   differs. In the source only.
+- **ProjectTurquoise** (`turquoise/`): the Studio as a native macOS
+  application for Intel and Apple processors, written in Swift. It has every
+  page of the Python editor (World, Assets, Scripts, Battle, Bestiary,
+  Audio, Project and Plugins) and saves the same files byte for byte. A
+  plugin's own windows still open in the Python editor. What differs, how to
+  build it and how it is compared with the Python editor is in
+  `turquoise/README.md`.
+- **Native view in ProjectTurquoise**: the application now looks and works
+  like other Mac applications: a sidebar with every page and a search, a
+  toolbar with back, forward and the builds, an inspector for what is
+  chosen, and a list's actions below it, in its context menu and on keys.
+  The Python editor's layout stays as the other view. The first start asks
+  which one to use, with the Mac view chosen, and Settings changes it at any
+  time.
 - **ProjectJade has every page of the Studio** (`jade/`): World (Regions
   included), Assets, Scripts, Battle, Project and Audio, with new games,
   builds, samples, upgrades and plugins, as a native Windows program.

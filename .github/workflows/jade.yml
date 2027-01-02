@@ -6,9 +6,11 @@ name: jade
 
 on:
    push:
-      paths: ["jade/**", "editor/capsule_studio/core/**", ".github/workflows/jade.yml"]
+      paths: ["jade/**", "editor/capsule_studio/core/**", "peridot/**",
+              "packaging/complete_editor.py", "packaging/notices/python/**", ".github/workflows/jade.yml"]
    pull_request:
-      paths: ["jade/**", "editor/capsule_studio/core/**", ".github/workflows/jade.yml"]
+      paths: ["jade/**", "editor/capsule_studio/core/**", "peridot/**",
+              "packaging/complete_editor.py", "packaging/notices/python/**", ".github/workflows/jade.yml"]
    workflow_dispatch:
 
 concurrency:
@@ -118,6 +120,14 @@ jobs:
            with:
               name: jade-windows-report
               path: report
+         # Its own Python, the code that runs plugins and the engine: what its users would have to install else.
+         - name: Put Python beside it
+           run: python toolkit/packaging/complete_editor.py windows-x64 app
+         - name: Plugins in that Python
+           run: |
+              Copy-Item -Recurse app/python toolkit/jade/tests/Jade.Core.Tests/bin/Debug/net10.0/python
+              $env:PATH = ($env:PATH -split ";" | Where-Object { $_ -notmatch "Python" }) -join ";"
+              dotnet test --no-build toolkit/jade/tests/Jade.Core.Tests --filter PluginTests
          - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
            with:
               name: ProjectJade-windows-x64

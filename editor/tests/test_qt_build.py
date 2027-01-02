@@ -5,6 +5,7 @@ The steps are small Python programs (no CMake). Skipped when PySide6 is missing;
 """
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import sys
@@ -23,7 +24,7 @@ try:
 except ImportError:   # the headless toolkit (core only)
    QtWidgets = None
 
-from capsule_studio.core import game_build  # noqa: E402
+from capsule_studio.core import game_build, targets  # noqa: E402
 from qt_test_case import QtTestCase  # noqa: E402
 from sample_data import copy_engine_apps  # noqa: E402
 
@@ -82,13 +83,13 @@ class QtBuildTests(QtTestCase):
          @return plans
          """
          t = game_build.target(ids[0] if ids else "desktop")
-         (out / ("capsule_demo" + t.output_suffix)).write_text("", encoding="utf-8")
+         (out / ("capsule_demo" + t.suffixes[0])).write_text("", encoding="utf-8")
          code = "raise SystemExit(2)" if fail else "print('compiled ok')"
          steps = [game_build.Step("Configuring", [sys.executable, "-c", "print('configured', end='')"], out),
                   game_build.Step("Building", [sys.executable, "-c", code], out)]
          plan = game_build.BuildPlan(t, t.preset(debug), Path(path), "demo", out, steps, [])
          if run:
-            plan.run = game_build.Step("Starting", [sys.executable, "-c", "print('game running')", "x"], out)
+            game_build.set_starter(plan, game_build.starter(t, [sys.executable, "-c", "print('game running')"]))
          return [plan]
       return plans
 
@@ -183,11 +184,43 @@ class QtBuildTests(QtTestCase):
          self.assertFalse(self.wait(bar))
       self.assertTrue(bar.log.lines()[-1].startswith("==== Failed"))
       # Emulators chosen in the drop-down are remembered; a Windows program runs in Wine off Windows.
-      bar.set_emulator(game_build.RUN_GBA, "/x/NO$GBA.EXE")
+      bar.set_emulator("gba", "/x/NO$GBA.EXE")
       expected = ["/x/NO$GBA.EXE"] if sys.platform == "win32" else ["wine", "/x/NO$GBA.EXE"]
-      self.assertEqual(bar.emulator(game_build.RUN_GBA), expected)
-      bar.set_emulator(game_build.RUN_GBA, None)
-      self.assertIsNone(bar.emulator(game_build.RUN_GBA))
+      self.assertEqual(bar.emulator("gba"), expected)
+      bar.set_emulator("gba", None)
+      self.assertIsNone(bar.emulator("gba"))
+      w.close()
+
+   def test_a_target_of_the_game_asks_first(self) -> None:
+      """!A game's own package is in the drop-downs while that game is open; its first build asks, once for Yes.
+      @return None
+      """
+      from capsule_studio.ui import build_bar
+      from capsule_studio.ui.studio_shell import StudioWindow
+      own = {k: v for k, v in targets.built_in().game("gba").data.items() if k != "docs"}
+      folder = self.root / "sandbox_map" / "my_target"
+      folder.mkdir()
+      (folder / "target.json").write_text(json.dumps({**own, "id": "mine", "name": "Mine"}), encoding="utf-8")
+      project = json.loads(self.manifest.read_text(encoding="utf-8"))
+      self.manifest.write_text(json.dumps({**project, "target_packages": ["my_target"]}), encoding="utf-8")
+      w = StudioWindow()
+      bar = w.build_bar
+      self.assertNotIn("mine", bar.build_choices)
+      self.assertTrue(w.open_game(self.manifest))
+      self.assertIn("mine", bar.build_choices)
+      self.assertIn("mine", bar.emulator_actions)
+      bar.choose("mine", True)
+      yes, no = QtWidgets.QMessageBox.StandardButton.Yes, QtWidgets.QMessageBox.StandardButton.No
+      with mock.patch.object(game_build, "plans", side_effect=ValueError("planned")) as plans:
+         with mock.patch.object(build_bar, "ask", return_value=no) as ask:
+            self.assertFalse(bar.build())
+            self.assertIn(str(folder.resolve()), ask.call_args.args[2])
+         plans.assert_not_called()
+         with mock.patch.object(build_bar, "ask", return_value=yes) as ask:
+            bar.build()
+            bar.build()
+            ask.assert_called_once()
+         self.assertEqual(plans.call_count, 2)
       w.close()
 
    def test_missing_toolchain_builds_nothing(self) -> None:

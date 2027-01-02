@@ -13,8 +13,8 @@ Classic-style hidden one). A structure without the list has the engine's
 DEFAULT_PASSIVE_SLOTS (one rolled slot); the first edit writes the list.
 
 The engine's battlec/content.py is the one authority: compile_passive_slots()
-checks the list (names, the platform's most slots: build_settings
-PLATFORM_LIMITS max_passive_slots), the battle compiler checks the species'
+checks the list (names, the platform's most slots: core.targets
+max_passive_slots), the battle compiler checks the species'
 passives and the members' slots against it and the record layout's
 passive_selector role against the slot count (check_layout_fits()).
 
@@ -37,6 +37,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, TypedDict
 
 from .. import battle, engine, logic
+from .. import targets as build_targets
 from ..document import Document, DocumentError
 from . import stats
 
@@ -58,7 +59,7 @@ SPECIES_KEY = "passives"
 MEMBER_KEY = "passive"
 ## The record role holding a creature's slot (the generation list rolls it).
 SELECTOR_ROLE = "passive_selector"
-## The platform limit (build_settings.PLATFORM_LIMITS).
+## The platform limit (core.targets.platform_limits()).
 LIMIT_KEY = "max_passive_slots"
 ## Location the compiler's messages name.
 WHERE = "structure"
@@ -105,11 +106,7 @@ def max_slots(targets: list[str] | None = None) -> int:
    @return the smallest limit
    @throws DocumentError for an unknown platform
    """
-   bs = engine.tool("build_settings")
-   try:
-      return min(bs.platform_limits(t)[LIMIT_KEY] for t in (targets or stats.DEFAULT_TARGETS))
-   except bs.SettingsError as e:
-      raise DocumentError(str(e)) from None
+   return build_targets.strictest(LIMIT_KEY, targets or stats.DEFAULT_TARGETS)
 
 
 def is_stated(doc: Document) -> bool:

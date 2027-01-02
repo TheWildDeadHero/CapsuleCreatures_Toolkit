@@ -3,12 +3,10 @@
 The same build as the umbrella's `./build PRESET --game FOLDER`: CMake is configured from the engine's folder with
 one of its presets (engine/CMakePresets.json) into FOLDER/build/PRESET, with the game in CAPSULE_GAMES and the
 engine's own tests off, then built. "Build and Debug" builds the target's debug preset and starts the result: the
-executable on this computer, the ROM in a GBA emulator, the disc image in a Dreamcast emulator.
+executable on this computer, a console's game in one of its emulators.
 
-Which targets this computer can build is decided here, in TARGETS, and nowhere in the editors: the computer the
-Studio runs on is always one target (its own preset family), the GBA builds everywhere and the Dreamcast
-everywhere but Windows (the presets' own host conditions). Target modules (ProjectPeridot) are meant to replace
-this table later; the editors only see BuildTarget.
+Which targets there are, what each needs and what starts its result comes from the target packages (core.targets,
+peridot/); the editors only see BuildTarget.
 
 Nothing here runs anything when imported: plan() describes the steps, run_plan() runs them for the command line,
 and the Studio's build bar runs the same steps through QProcess.
@@ -19,12 +17,16 @@ import os
 import shlex
 import shutil
 import subprocess
-import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from . import bench, engine, manifest_io
+from . import bench, engine, manifest_io, targets as target_packages
+
+if TYPE_CHECKING:
+   from target_packages.hosts import Found
+   from target_packages.manifest import TargetPackage
 
 ## A game folder's manifest, relative to the folder (what ./build --game checks).
 PROJECT_MANIFEST = Path("reference") / "project.json"
@@ -32,61 +34,15 @@ PROJECT_MANIFEST = Path("reference") / "project.json"
 BUILD_FOLDER = "build"
 ## Each game target's name: this prefix and the project's "name" (the engine's capsule_game()).
 TARGET_PREFIX = "capsule_"
-## Environment variable naming a GBA emulator command (the ROM's path is added at the end).
-GBA_EMULATOR_ENV = "CAPSULE_GBA_EMULATOR"
-## Environment variable naming a Dreamcast emulator command (the disc image's path is added at the end).
-DC_EMULATOR_ENV = "CAPSULE_DC_EMULATOR"
-## Environment variable naming No$GBA's NO$GBA.EXE (the backup GBA emulator, run in Wine off Windows).
-NOCASH_ENV = "CAPSULE_NOCASH_GBA"
-## Environment variable naming the MSYS2 install whose UCRT64 tools build on Windows (default MSYS2_DEFAULT).
-MSYS2_ENV = "MSYS2_ROOT"
-## Where MSYS2 installs by default.
-MSYS2_DEFAULT = "C:/msys64"
-## MSYS2 folders put in front of PATH for a Windows build when gcc is not on PATH already.
-MSYS2_BIN_FOLDERS = ("ucrt64/bin", "usr/bin")
-## devkitPro's folder when DEVKITPRO is not set (the engine's GBA toolchain file's default).
-DEVKITPRO_DEFAULT = "/opt/devkitpro"
-## devkitPro's Windows installer's folder (its own MSYS2 maps /opt/devkitpro there).
-DEVKITPRO_WINDOWS = "C:/devkitPro"
-## KallistiOS's environment script when KOS_ENVIRON is not set (the engine's Dreamcast toolchain file's default).
-KOS_ENVIRON_DEFAULT = "/opt/toolchains/dc/kos/environ.sh"
 ## What the missing-toolchain messages point to.
 SETUP_HINT = "run the umbrella's ./setup (setup.cmd on Windows) to install it"
-
-## Kind of run (BuildTarget.run_kind): the program starts itself.
-RUN_NATIVE = "native"
-## Kind of run: the ROM starts in a GBA emulator.
-RUN_GBA = "gba"
-## Kind of run: the disc image starts in a Dreamcast emulator.
-RUN_DREAMCAST = "dreamcast"
-
-## Flatpak application folders (system-wide and per user), for emulators installed through Flatpak.
-FLATPAK_APP_FOLDERS = (Path("/var/lib/flatpak/app"), Path.home() / ".local/share/flatpak/app")
-## mGBA's program names on PATH.
-MGBA_PROGRAMS = ("mgba-qt", "mgba", "mGBA")
-## mGBA's Flatpak id.
-MGBA_FLATPAK = "io.mgba.mGBA"
-## mGBA's install locations off PATH (macOS, Windows).
-MGBA_KNOWN = ("/Applications/mGBA.app/Contents/MacOS/mGBA", "C:/Program Files/mGBA/mGBA.exe",
-              "C:/Program Files (x86)/mGBA/mGBA.exe")
-## The folder of an mGBA clone in the workspace (the folder beside the umbrella).
-MGBA_CLONE = "mgba"
-## mGBA's program in that clone's build folders, relative to the clone.
-MGBA_CLONE_BUILDS = ("build/qt/mgba-qt", "build/mgba-qt", "build/qt/mGBA.exe", "build/mGBA.exe")
-## No$GBA's program file.
-NOCASH_EXE = "NO$GBA.EXE"
-## Folders No$GBA is looked for in (beside the umbrella, and in Wine's C: drive).
-NOCASH_FOLDERS = ("no$gba", "nocash", "NO$GBA")
-## Dreamcast emulators on PATH, in order of preference.
-DC_PROGRAMS = ("flycast", "redream", "lxdream")
-## Flycast's Flatpak id.
-DC_FLATPAK = "org.flycast.Flycast"
 
 
 @dataclass(frozen=True)
 class BuildTarget:
-   """!One thing the Studio can build: a family of engine presets and what its build produces."""
-   ## Id (the engine's platform name: desktop, gba, dreamcast).
+   """!One thing the Studio can build: a target package as the editors show it."""
+   ## Id: the package's, or for this computer's own target the engine's platform name ("desktop"), the same on
+   ## every system.
    target_id: str
    ## Name shown in menus.
    title: str
@@ -94,13 +50,13 @@ class BuildTarget:
    debug_preset: str
    ## The engine preset of a release build.
    release_preset: str
-   ## What starts it (RUN_NATIVE, RUN_GBA, RUN_DREAMCAST).
-   run_kind: str
-   ## The runnable file's suffix after capsule_NAME ("" or ".exe" for an executable, ".gba", ".cdi").
-   output_suffix: str
-   ## A second runnable file when the first is not made ("": none); a Dreamcast build without mkdcdisc makes the
-   ## .elf only, which the emulators also start.
-   fallback_suffix: str = ""
+   ## The runnable file's suffixes after capsule_NAME, the preferred one first ("" or ".exe" for an executable; a
+   ## Dreamcast build without mkdcdisc makes the .elf only, which the emulators also start).
+   suffixes: tuple[str, ...]
+   ## True when the result is a program for this computer, which starts itself.
+   native: bool
+   ## The package it comes from.
+   package: TargetPackage
 
    def preset(self, debug: bool) -> str:
       """!The engine preset of a debug or release build.
@@ -158,6 +114,8 @@ class BuildPlan:
    problems: list[str]
    ## Starts the result after the build, or None (a plain Build, or nothing to start it with).
    run: Step | None = None
+   ## What starts the result, for the run step once the result is made (None: nothing found).
+   starter: Found | None = None
    ## Why there is no run step although one was asked for (empty otherwise).
    run_problem: str = ""
 
@@ -168,42 +126,63 @@ class BuildPlan:
       return find_output(out=self.out, name=self.name, build_target=self.target)
 
 
-def host_target() -> BuildTarget:
-   """!This computer's own target (its preset family follows the host the Studio runs on).
+def _from_package(package: TargetPackage) -> BuildTarget:
+   """!A package as the editors show it.
+   @param package  the package
    @return the target
    """
-   if sys.platform == "win32":
-      return BuildTarget("desktop", "This PC (Windows)", "windows-debug", "windows-release", RUN_NATIVE, ".exe")
-   title = "This PC (macOS)" if sys.platform == "darwin" else "This PC (Linux)"
-   return BuildTarget("desktop", title, "desktop-debug", "desktop-release", RUN_NATIVE, "")
+   data = package.data
+   native = package.run_kind == target_packages.manifest.RUN_NATIVE
+   target_id, title = package.target_id, package.name
+   if native and not package.external:
+      target_id, title = data["platform"], f"This PC ({package.name})"
+   suffixes = tuple(o["suffix"] for o in data["outputs"] if o.get("run"))
+   return BuildTarget(target_id, title, data["presets"]["debug"], data["presets"]["release"], suffixes, native, package)
 
 
-## The GBA: every host builds it (the gba presets have no host condition).
-GBA_TARGET = BuildTarget("gba", "Game Boy Advance", "gba-debug", "gba-release", RUN_GBA, ".gba")
-## The Dreamcast: every host but Windows (the dc presets' condition).
-DREAMCAST_TARGET = BuildTarget("dreamcast", "Dreamcast", "dc-debug", "dc-release", RUN_DREAMCAST, ".cdi", ".elf")
-
-
-def targets() -> list[BuildTarget]:
-   """!The targets this computer can build, this computer's own first.
+def targets(game: Path | None = None) -> list[BuildTarget]:
+   """!The targets this computer can build, this computer's own first, those a game brings along last.
+   @param game  the game's folder, or None for the built-in targets only
    @return targets
+   @throws ValueError when one of the game's own packages does not fit
    """
-   out = [host_target(), GBA_TARGET]
-   if sys.platform != "win32":
-      out.append(DREAMCAST_TARGET)
-   return out
+   try:
+      found = target_packages.here(game)
+   except target_packages.library.PackageError as e:
+      raise ValueError(str(e)) from None
+   return [_from_package(p) for p in sorted(found, key=lambda p: p.external)]
 
 
-def target(target_id: str) -> BuildTarget:
-   """!One of targets() by id.
-   @param target_id  its id (desktop, gba, dreamcast)
+def own_targets(path: str | Path, target_ids: Sequence[str] | None) -> list[BuildTarget]:
+   """!The targets among some that the game brings along: to be asked about before anything of theirs runs.
+   @param path        the game's reference/project.json, or its folder
+   @param target_ids  ids, or None for all
+   @return targets
+   @throws ValueError when one of the game's own packages does not fit
+   """
+   return [t for t in targets(_game_or_none(path))
+           if t.package.external and (target_ids is None or t.target_id in target_ids)]
+
+
+def host_target() -> BuildTarget:
+   """!This computer's own target.
    @return the target
-   @throws KeyError when this computer cannot build it
    """
-   for t in targets():
+   return targets()[0]
+
+
+def target(target_id: str, game: Path | None = None) -> BuildTarget:
+   """!One of targets() by id.
+   @param target_id  its id (desktop, gba, ...)
+   @param game       the game's folder, or None for the built-in targets only
+   @return the target
+   @throws KeyError when this computer cannot build it, ValueError when one of the game's own packages does not fit
+   """
+   known = targets(game)
+   for t in known:
       if t.target_id == target_id:
          return t
-   raise KeyError(f"this computer cannot build {target_id!r} (it builds " + ", ".join(t.target_id for t in targets())
+   raise KeyError(f"this computer cannot build {target_id!r} (it builds " + ", ".join(t.target_id for t in known)
                   + ")")
 
 
@@ -220,6 +199,17 @@ def game_folder(path: str | Path) -> Path:
    if not (folder / PROJECT_MANIFEST).is_file():
       raise ValueError(f"{path} is not a game folder (it has no {PROJECT_MANIFEST.as_posix()})")
    return folder
+
+
+def _game_or_none(path: str | Path) -> Path | None:
+   """!game_folder(), without its error.
+   @param path  the manifest or the folder
+   @return the folder, or None when it is not a game
+   """
+   try:
+      return game_folder(path)
+   except ValueError:
+      return None
 
 
 def project_name(folder: Path) -> str:
@@ -245,8 +235,7 @@ def find_output(out: Path, name: str, build_target: BuildTarget) -> Path | None:
    @param build_target  the target
    @return its path, or None when it does not exist (yet)
    """
-   suffixes = [build_target.output_suffix] + ([build_target.fallback_suffix] if build_target.fallback_suffix else [])
-   for suffix in suffixes:
+   for suffix in build_target.suffixes:
       file_name = TARGET_PREFIX + name + suffix
       direct = out / file_name
       if direct.is_file():
@@ -260,41 +249,6 @@ def find_output(out: Path, name: str, build_target: BuildTarget) -> Path | None:
 
 # ---- toolchains ------------------------------------------------------------------------------------------------
 
-def _msys2_path() -> str | None:
-   """!PATH with MSYS2's UCRT64 tools in front, when gcc is not on PATH but MSYS2 is installed (Windows).
-   @return the new PATH, or None when nothing needs adding
-   """
-   if shutil.which("gcc") is not None:
-      return None
-   root = Path(os.environ.get(MSYS2_ENV) or MSYS2_DEFAULT)
-   folders = [str(root / f) for f in MSYS2_BIN_FOLDERS if (root / f).is_dir()]
-   if not folders:
-      return None
-   return os.pathsep.join(folders + [os.environ.get("PATH", "")])
-
-
-def _devkitpro() -> Path:
-   """!devkitPro's folder: DEVKITPRO, else the toolchain file's default, else its Windows installer's.
-   @return the folder (it may not exist)
-   """
-   given = os.environ.get("DEVKITPRO")
-   if given and Path(given).is_dir():
-      return Path(given)
-   default = Path(DEVKITPRO_DEFAULT)
-   if sys.platform == "win32" and not default.is_dir() and Path(DEVKITPRO_WINDOWS).is_dir():
-      return Path(DEVKITPRO_WINDOWS)
-   return Path(given) if given else default
-
-
-def _which(name: str, env: Mapping[str, str]) -> str | None:
-   """!A program on the PATH a step will run with.
-   @param name  program
-   @param env  the step's environment additions
-   @return its path, or None
-   """
-   return shutil.which(name, path=env.get("PATH") or os.environ.get("PATH"))
-
-
 def build_env(build_target: BuildTarget) -> dict[str, str]:
    """!Environment variables a target's build steps need on top of the Studio's own.
    @param build_target  the target
@@ -303,10 +257,9 @@ def build_env(build_target: BuildTarget) -> dict[str, str]:
    env: dict[str, str] = {}
    if bench.JOBS_ENV not in os.environ:
       env[bench.JOBS_ENV] = str(os.cpu_count() or 1)
-   if build_target.run_kind == RUN_NATIVE and sys.platform == "win32":
-      path = _msys2_path()
-      if path is not None:
-         env["PATH"] = path
+   path = target_packages.host().build_path(build_target.package)
+   if path != os.environ.get("PATH", ""):
+      env["PATH"] = path
    return env
 
 
@@ -315,170 +268,72 @@ def build_problems(build_target: BuildTarget) -> list[str]:
    @param build_target  the target
    @return missing items, each a sentence (empty: it can build)
    """
-   missing = [m for m in (bench.cmake_missing(),) if m is not None]
-   env = build_env(build_target)
-   if build_target.run_kind == RUN_NATIVE:
-      if sys.platform == "win32":
-         for program, what in (("ninja", "Ninja"), ("gcc", "MSYS2's UCRT64 gcc"), ("g++", "MSYS2's UCRT64 g++")):
-            if _which(program, env) is None:
-               missing.append(f"{what} ({program} on PATH or in {MSYS2_DEFAULT}/ucrt64/bin)")
-      else:
-         m = bench.compiler_missing()
-         if m is not None:
-            missing.append(m)
-   elif build_target.run_kind == RUN_GBA:
-      kit = _devkitpro()
-      arm = Path(os.environ.get("DEVKITARM") or kit / "devkitARM")
-      libgba = Path(os.environ.get("LIBGBA") or kit / "libgba")
-      if not any((arm / "bin" / ("arm-none-eabi-g++" + s)).is_file() for s in ("", ".exe")):
-         missing.append(f"devkitARM (looked in {arm}; set DEVKITPRO)")
-      if not (libgba / "lib" / "libgba.a").is_file():
-         missing.append(f"libgba (looked in {libgba}; set LIBGBA)")
-      if not any((kit / "tools" / "bin" / ("gbafix" + s)).is_file() for s in ("", ".exe")):
-         missing.append(f"gbafix (looked in {kit / 'tools' / 'bin'})")
-   elif build_target.run_kind == RUN_DREAMCAST:
-      environ = Path(os.environ.get("KOS_ENVIRON") or KOS_ENVIRON_DEFAULT)
-      if not environ.is_file():
-         missing.append(f"KallistiOS (no {environ}; set KOS_ENVIRON)")
-   return missing
+   return target_packages.host().missing_tools(build_target.package)
 
 
 # ---- running the result ----------------------------------------------------------------------------------------
 
-def _flatpak(app_id: str) -> list[str] | None:
-   """!A Flatpak application's command, when it is installed.
-   @param app_id  its id
-   @return ["flatpak", "run", id], or None
-   """
-   if shutil.which("flatpak") is None:
-      return None
-   if any((folder / app_id).is_dir() for folder in FLATPAK_APP_FOLDERS):
-      return ["flatpak", "run", app_id]
-   return None
-
-
-def _workspace() -> Path | None:
-   """!The workspace: the folder holding the umbrella (whose engine/ is the engine in use).
-   @return the folder, or None when the engine is not found
-   """
-   try:
-      return engine.root().parent.parent
-   except engine.EngineNotFound:
-      return None
-
-
-def _nocash() -> list[str] | None:
-   """!No$GBA's command (in Wine off Windows), when it is found.
-   @return the command, or None
-   """
-   places = [os.environ.get(NOCASH_ENV, "")]
-   workspace = _workspace()
-   if workspace is not None:
-      places += [str(workspace / f / NOCASH_EXE) for f in NOCASH_FOLDERS]
-   places += [str(Path.home() / ".wine" / "drive_c" / f / NOCASH_EXE) for f in NOCASH_FOLDERS]
-   on_path = shutil.which(NOCASH_EXE)
-   if on_path is not None:
-      places.insert(1, on_path)
-   exe = next((p for p in places if p and Path(p).is_file()), None)
-   if exe is None:
-      return None
-   if sys.platform == "win32":
-      return [exe]
-   wine = shutil.which("wine")
-   return [wine, exe] if wine is not None else None
-
-
-def gba_emulator() -> list[str] | None:
-   """!The GBA emulator's command: CAPSULE_GBA_EMULATOR, else mGBA (on PATH, Flatpak, installed, or built in the
-   workspace's mgba clone), else No$GBA as the backup.
-   @return the command (the ROM goes at the end), or None when none is found
-   """
-   given = os.environ.get(GBA_EMULATOR_ENV)
-   if given:
-      return shlex.split(given)
-   for program in MGBA_PROGRAMS:
-      found = shutil.which(program)
-      if found is not None:
-         return [found]
-   flatpak = _flatpak(MGBA_FLATPAK)
-   if flatpak is not None:
-      return flatpak
-   places = list(MGBA_KNOWN)
-   workspace = _workspace()
-   if workspace is not None:
-      places += [str(workspace / MGBA_CLONE / b) for b in MGBA_CLONE_BUILDS]
-   known = next((p for p in places if Path(p).is_file()), None)
-   if known is not None:
-      return [known]
-   return _nocash()
-
-
-def dreamcast_emulator() -> list[str] | None:
-   """!The Dreamcast emulator's command: CAPSULE_DC_EMULATOR, else Flycast, Redream or lxdream.
-   @return the command (the disc image goes at the end), or None when none is found
-   """
-   given = os.environ.get(DC_EMULATOR_ENV)
-   if given:
-      return shlex.split(given)
-   for program in DC_PROGRAMS:
-      found = shutil.which(program)
-      if found is not None:
-         return [found]
-   return _flatpak(DC_FLATPAK)
-
-
-def emulator(build_target: BuildTarget) -> list[str] | None:
-   """!What starts a target's result, apart from the file itself.
+def starter(build_target: BuildTarget, command: Sequence[str] | None = None) -> Found | None:
+   """!What starts a target's result.
    @param build_target  the target
-   @return the command ([] for an executable, which starts itself), or None when nothing is found
+   @param command  the emulator's command (the result goes at the end), or None to look for one
+   @return it, or None when nothing that can start now is found
    """
-   if build_target.run_kind == RUN_GBA:
-      return gba_emulator()
-   if build_target.run_kind == RUN_DREAMCAST:
-      return dreamcast_emulator()
-   return []
+   hosts = target_packages.hosts
+   if command is not None or build_target.native:
+      return hosts.Found("", list(command or []), [hosts.FILE_WORD], [])
+   found = target_packages.host().emulators(build_target.package)
+   return found[0] if found and not found[0].missing_firmware else None
 
 
 def emulator_wanted(build_target: BuildTarget) -> str:
-   """!What to install when emulator() finds nothing.
+   """!What to install or set when starter() finds nothing.
    @param build_target  the target
    @return a sentence
    """
-   if build_target.run_kind == RUN_GBA:
-      return (f"no GBA emulator found: install mGBA (or No$GBA), or set {GBA_EMULATOR_ENV} to the emulator's "
-              "command")
-   return f"no Dreamcast emulator found: install Flycast, or set {DC_EMULATOR_ENV} to the emulator's command"
+   found = target_packages.host().emulators(build_target.package)
+   if found:
+      return f"{Path(found[0].command[-1]).name} needs a file of yours: set {'; '.join(found[0].missing_firmware)}"
+   return target_packages.hosts.wanted(build_target.package)
 
 
-def run_step(build_target: BuildTarget, out: Path, name: str, command: Sequence[str] | None = None) -> Step | None:
+def run_step(build_target: BuildTarget, out: Path, name: str, start: Found) -> Step:
    """!The step that starts a build's result.
    @param build_target  the target
    @param out  the build folder
    @param name  the project's name
-   @param command  the emulator's command, or None to look for one (emulator())
-   @return the step, or None when there is nothing to start it with
+   @param start  what starts it (starter())
+   @return the step
    """
-   cmd = list(command) if command is not None else emulator(build_target)
-   if cmd is None:
-      return None
    # The file is named by the path the build will make; find_output() may find it below the build folder instead.
-   result = find_output(out, name, build_target) or out / (TARGET_PREFIX + name + build_target.output_suffix)
-   title = "Starting the game" if not cmd else f"Starting {result.name} in {Path(cmd[-1]).name}"
-   return Step(title, cmd + [str(result)], result.parent)
+   result = find_output(out, name, build_target) or out / (TARGET_PREFIX + name + build_target.suffixes[0])
+   title = f"Starting {result.name} in {Path(start.command[-1]).name}" if start.command else "Starting the game"
+   return Step(title, start.argv(result), result.parent)
+
+
+def set_starter(build: BuildPlan, start: Found | None) -> None:
+   """!Gives a plan its run step.
+   @param build  the plan
+   @param start  what starts the result, or None when nothing was found
+   @return None
+   """
+   build.starter = start
+   build.run = run_step(build.target, build.out, build.name, start) if start is not None else None
+   build.run_problem = "" if start is not None else emulator_wanted(build.target)
 
 
 def plan(path: str | Path, target_id: str, debug: bool = False, run: bool = False,
          command: Sequence[str] | None = None) -> BuildPlan:
    """!The build of one target, as ./build PRESET --game FOLDER does it.
    @param path  the game's reference/project.json, or its folder
-   @param target_id  one of targets()
+   @param target_id  one of targets() for this game
    @param debug  True for the debug preset ("Build and Debug" always is)
    @param run  True to start the result afterwards
    @param command  the emulator's command to start it with, or None to look for one
    @return the plan
    @throws ValueError when the path is not a game, KeyError when this computer cannot build the target
    """
-   build_target = target(target_id)
+   build_target = target(target_id, _game_or_none(path))
    folder = game_folder(path)
    name = project_name(folder)
    preset = build_target.preset(debug)
@@ -496,15 +351,13 @@ def plan(path: str | Path, target_id: str, debug: bool = False, run: bool = Fals
    sdl2 = engine_root / BUILD_FOLDER / preset / "_deps" / "sdl2-src"
    if (sdl2 / "CMakeLists.txt").is_file():
       configure.append(f"-DFETCHCONTENT_SOURCE_DIR_SDL2={sdl2}")
-   if build_target.run_kind == RUN_GBA and _devkitpro() != Path(DEVKITPRO_DEFAULT) and "DEVKITPRO" not in os.environ:
-      configure.append(f"-DDEVKITPRO={_devkitpro().as_posix()}")
+   definitions = target_packages.host().definitions(build_target.package)
+   configure += [f"-D{key}={value}" for key, value in definitions.items()]
    steps.append(Step(f"Configuring {name} ({preset})", configure, engine_root, env))
    steps.append(Step(f"Building {name} ({preset})", ["cmake", "--build", str(out)], engine_root, env))
    result = BuildPlan(build_target, preset, folder, name, out, steps, [p + "; " + SETUP_HINT for p in problems])
    if run:
-      result.run = run_step(build_target, out, name, command)
-      if result.run is None:
-         result.run_problem = emulator_wanted(build_target)
+      set_starter(result, starter(build_target, command))
    return result
 
 
@@ -518,7 +371,7 @@ def plans(path: str | Path, target_ids: Sequence[str] | None, debug: bool = Fals
    @param command  the emulator's command, or None to look for one
    @return plans, in the order given
    """
-   ids = list(target_ids) if target_ids is not None else [t.target_id for t in targets()]
+   ids = list(target_ids) if target_ids is not None else [t.target_id for t in targets(_game_or_none(path))]
    return [plan(path, i, debug, run, command) for i in ids]
 
 
@@ -570,10 +423,10 @@ def run_plan(build: BuildPlan, echo: Callable[[str], None]) -> int:
    if build.run_problem:
       echo(f"error: {build.run_problem}")
       return 1
-   if build.run is not None:
+   if build.starter is not None:
       if output is None:
-         echo(f"error: the build made no {TARGET_PREFIX}{build.name}{build.target.output_suffix} to start")
+         echo(f"error: the build made no {TARGET_PREFIX}{build.name}{build.target.suffixes[0]} to start")
          return 1
-      run = run_step(build.target, build.out, build.name, build.run.argv[:-1])
-      return run_steps([run] if run is not None else [], echo)
+      # Planned again: the result may be another file than the one expected (find_output()).
+      return run_steps([run_step(build.target, build.out, build.name, build.starter)], echo)
    return 0

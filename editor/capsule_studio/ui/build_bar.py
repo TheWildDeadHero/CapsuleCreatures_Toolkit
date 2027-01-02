@@ -10,7 +10,8 @@
 
 Both first save every page with unsaved changes (a page that fails to save stops the build). The steps are the
 same as ./build PRESET --game FOLDER and `capsule-studio build`; their output goes to the Build log at the bottom
-of the window, which opens with the build. The choices are remembered per game; the emulators for every game.
+of the window, which opens with the build. A target the game brings along ("target_packages") is listed too; the
+first build with one asks. The choices are remembered per game; the emulators for every game.
 """
 from __future__ import annotations
 
@@ -22,14 +23,18 @@ from pathlib import Path
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..core import game_build
-from .widgets import headless, report_failure
+from .widgets import ask, headless, report_failure
 
 ## Settings file of the Studio (as widgets.remember_file()).
 SETTINGS = ("CapsuleCreatures", "capsule-studio")
 ## Settings key prefix of a game's choices (followed by the game folder's hash and the choice's name).
 CHOICE_KEY = "build/game/"
-## Settings key prefix of the emulator chosen for a kind of run (followed by the kind: gba, dreamcast).
+## Settings key prefix of the emulator chosen for a target (followed by its id).
 EMULATOR_KEY = "build/emulator/"
+## Settings key prefix of a game's own target package that may be used (followed by the hash of its folder).
+PACKAGE_KEY = "build/package/"
+## Title of the question about such a package.
+OWN_PACKAGE = "Target of this game"
 ## The Build drop-down's choice that builds every target.
 ALL_TARGETS = "all"
 ## Title of the Build button, its menu and its messages.
@@ -203,41 +208,20 @@ class BuildBar(QtCore.QObject):
 
       ## The Build button's drop-down: what to build, and the preset.
       self.build_menu = QtWidgets.QMenu(BUILD, w)
-      group = QtGui.QActionGroup(self.build_menu)
-      ## Target id (or ALL_TARGETS) -> its action in the Build drop-down.
-      self.build_choices = {}
-      for t in self.targets:
-         self.build_choices[t.target_id] = self._choice(self.build_menu, group, t.title, t.target_id, True)
-      self.build_choices[ALL_TARGETS] = self._choice(self.build_menu, group, "All targets", ALL_TARGETS, True)
-      self.build_menu.addSeparator()
       ## Debug preset instead of release.
-      self.debug_preset_action = QtGui.QAction("Debug preset", self.build_menu)
+      self.debug_preset_action = QtGui.QAction("Debug preset", w)
       self.debug_preset_action.setCheckable(True)
       self.debug_preset_action.setToolTip("Build the debug preset (gba-debug, ...) instead of the release preset")
       self.debug_preset_action.toggled.connect(lambda on: self._set_build_debug(on))
-      self.build_menu.addAction(self.debug_preset_action)
-      self.build_menu.addSeparator()
-      self.build_menu.addAction(self.log_action)
-
       ## The Build and Debug button's drop-down: what to build and start, and the emulators.
       self.debug_menu = QtWidgets.QMenu(BUILD_AND_DEBUG, w)
-      group = QtGui.QActionGroup(self.debug_menu)
+      ## Target id (or ALL_TARGETS) -> its action in the Build drop-down.
+      self.build_choices = {}
       ## Target id -> its action in the Build and Debug drop-down.
       self.debug_choices = {}
-      for t in self.targets:
-         self.debug_choices[t.target_id] = self._choice(self.debug_menu, group, t.title, t.target_id, False)
-      self.debug_menu.addSeparator()
-      ## Run kind -> Choose emulator... action.
+      ## Target id -> Choose emulator... action.
       self.emulator_actions = {}
-      for t in self.targets:
-         if t.run_kind == game_build.RUN_NATIVE:
-            continue
-         a = QtGui.QAction(f"Choose {t.title} emulator...", self.debug_menu)
-         a.triggered.connect(lambda _c=False, kind=t.run_kind: self.choose_emulator(kind))
-         self.debug_menu.addAction(a)
-         self.emulator_actions[t.run_kind] = a
-      self.debug_menu.addSeparator()
-      self.debug_menu.addAction(self.log_action)
+      self._fill_menus()
 
       ## The Build toolbar.
       self.toolbar = QtWidgets.QToolBar(BUILD, w)
@@ -262,6 +246,52 @@ class BuildBar(QtCore.QObject):
       self.menu.addSeparator()
       self.menu.addAction(self.log_action)
       self.game_changed()
+
+   def _fill_menus(self) -> None:
+      """!Lists the targets in both drop-downs (again when a game with targets of its own opens or closes).
+      @return None
+      """
+      # Not QMenu.clear(): it also ends the actions that stay (PySide6 drops its hold on them).
+      kept = (self.debug_preset_action, self.log_action)
+      for menu in (self.build_menu, self.debug_menu):
+         for action in menu.actions():
+            menu.removeAction(action)
+            if action not in kept:
+               action.deleteLater()
+      group = QtGui.QActionGroup(self.build_menu)
+      self.build_choices = {t.target_id: self._choice(self.build_menu, group, t.title, t.target_id, True)
+                            for t in self.targets}
+      self.build_choices[ALL_TARGETS] = self._choice(self.build_menu, group, "All targets", ALL_TARGETS, True)
+      self.build_menu.addSeparator()
+      self.build_menu.addAction(self.debug_preset_action)
+      self.build_menu.addSeparator()
+      self.build_menu.addAction(self.log_action)
+      group = QtGui.QActionGroup(self.debug_menu)
+      self.debug_choices = {t.target_id: self._choice(self.debug_menu, group, t.title, t.target_id, False)
+                            for t in self.targets}
+      self.debug_menu.addSeparator()
+      self.emulator_actions = {}
+      for t in self.targets:
+         if t.native:
+            continue
+         a = QtGui.QAction(f"Choose {t.title} emulator...", self.debug_menu)
+         a.triggered.connect(lambda _c=False, target_id=t.target_id: self.choose_emulator(target_id))
+         self.debug_menu.addAction(a)
+         self.emulator_actions[t.target_id] = a
+      self.debug_menu.addSeparator()
+      self.debug_menu.addAction(self.log_action)
+
+   def _targets_of_game(self) -> list[game_build.BuildTarget]:
+      """!The targets for the open game. A package of the game that does not fit is reported in the Build log, and the
+      built-in targets stay.
+      @return targets
+      """
+      path = self._project_path()
+      try:
+         return game_build.targets(game_build.game_folder(path) if path is not None else None)
+      except ValueError as e:
+         self.log.add(f"error: {e}")
+         return game_build.targets()
 
    def _choice(self, menu: QtWidgets.QMenu, group: QtGui.QActionGroup, title: str, choice: str,
                build: bool) -> QtGui.QAction:
@@ -379,8 +409,12 @@ class BuildBar(QtCore.QObject):
       """!Takes up the open game's remembered choices (the Studio calls it when a game opens).
       @return None
       """
-      ids = {t.target_id for t in self.targets}
-      first = self.targets[0].target_id
+      found = self._targets_of_game()
+      if [t.package for t in found] != [t.package for t in self.targets]:
+         self.targets = found
+         self._fill_menus()
+      ids = {t.target_id for t in found}
+      first = found[0].target_id
       choice = self._recall("build", first)
       self.build_choice = choice if choice in ids or choice == ALL_TARGETS else first
       choice = self._recall("debug", first)
@@ -402,31 +436,31 @@ class BuildBar(QtCore.QObject):
 
    # -- emulators ---------------------------------------------------------------------------------------------------
 
-   def emulator(self, kind: str) -> list[str] | None:
-      """!The emulator chosen for a kind of run.
-      @param kind  game_build.RUN_GBA or RUN_DREAMCAST
+   def emulator(self, target_id: str) -> list[str] | None:
+      """!The emulator chosen for a target.
+      @param target_id  the target
       @return its command, or None to look for one
       """
-      value = _settings().value(EMULATOR_KEY + kind, "")
+      value = _settings().value(EMULATOR_KEY + target_id, "")
       return emulator_command(value) if isinstance(value, str) and value else None
 
-   def set_emulator(self, kind: str, path: str | None) -> None:
-      """!Names the emulator for a kind of run.
-      @param kind  game_build.RUN_GBA or RUN_DREAMCAST
+   def set_emulator(self, target_id: str, path: str | None) -> None:
+      """!Names the emulator for a target.
+      @param target_id  the target
       @param path  the program, or None to look for one again
       @return None
       """
       if path:
-         _settings().setValue(EMULATOR_KEY + kind, path)
+         _settings().setValue(EMULATOR_KEY + target_id, path)
       else:
-         _settings().remove(EMULATOR_KEY + kind)
+         _settings().remove(EMULATOR_KEY + target_id)
 
-   def choose_emulator(self, kind: str) -> None:
-      """!Asks for the emulator of a kind of run (Cancel keeps it; Look for one clears it).
-      @param kind  game_build.RUN_GBA or RUN_DREAMCAST
+   def choose_emulator(self, target_id: str) -> None:
+      """!Asks for the emulator of a target (Cancel keeps it; Look for one clears it).
+      @param target_id  the target
       @return None
       """
-      chosen = self.emulator(kind)
+      chosen = self.emulator(target_id)
       box = QtWidgets.QMessageBox(self._window)
       box.setWindowTitle("Choose emulator")
       box.setText("Emulator in use: " + (chosen[-1] if chosen else "the first one found on this computer"))
@@ -435,13 +469,13 @@ class BuildBar(QtCore.QObject):
       box.addButton(QtWidgets.QMessageBox.StandardButton.Cancel)
       box.exec()
       if box.clickedButton() is find:
-         self.set_emulator(kind, None)
+         self.set_emulator(target_id, None)
       elif box.clickedButton() is pick:
          path, _ = QtWidgets.QFileDialog.getOpenFileName(self._window, "Choose emulator",
                                                          str(Path(chosen[-1]).parent) if chosen else "",
                                                          EMULATOR_FILTER)
          if path:
-            self.set_emulator(kind, path)
+            self.set_emulator(target_id, path)
 
    # -- building ----------------------------------------------------------------------------------------------------
 
@@ -478,16 +512,17 @@ class BuildBar(QtCore.QObject):
          report_failure(self._window, title, "A page could not be saved, so nothing was built.")
          return False
       try:
+         if not self._own_packages_allowed(path, ids):
+            return False
          builds = game_build.plans(path, ids, debug, run)
       except (ValueError, KeyError) as e:
          report_failure(self._window, title, str(e))
          return False
       if run:   # an emulator chosen in Build and Debug's drop-down comes before the ones found
          for b in builds:
-            command = self.emulator(b.target.run_kind) if b.target.run_kind != game_build.RUN_NATIVE else None
+            command = None if b.target.native else self.emulator(b.target.target_id)
             if command is not None:
-               b.run = game_build.run_step(b.target, b.out, b.name, command)
-               b.run_problem = ""
+               game_build.set_starter(b, game_build.starter(b.target, command))
       self.show_log()
       self.log.add(f"==== {title}: {builds[0].name} for " + ", ".join(b.target.title for b in builds))
       if all(b.problems for b in builds):
@@ -502,6 +537,28 @@ class BuildBar(QtCore.QObject):
       self._plans = builds
       self._failed = []
       self._next_plan()
+      return True
+
+   def _own_packages_allowed(self, path: Path, ids: list[str] | None) -> bool:
+      """!Asks before the first build with a package the game brings along; the answer Yes is remembered for the
+      package's folder.
+      @param path  the game's project manifest
+      @param ids   the targets to build, or None for all
+      @return True when every package may be used
+      @throws ValueError when one of the game's own packages does not fit
+      """
+      settings = _settings()
+      for t in game_build.own_targets(path, ids):
+         folder = str(t.package.folder)
+         key = PACKAGE_KEY + hashlib.sha1(folder.encode("utf-8")).hexdigest()
+         if settings.value(key, "") == folder:
+            continue
+         yes, no = QtWidgets.QMessageBox.StandardButton.Yes, QtWidgets.QMessageBox.StandardButton.No
+         if ask(self._window, OWN_PACKAGE, f"{t.title} is a target this game brings along:\n\n{folder}\n\nBuilding and "
+                "starting the game with it runs the programs it names. Use it only when you trust where the game comes "
+                "from. Use it?", yes | no, no, no) != yes:
+            return False
+         settings.setValue(key, folder)
       return True
 
    def _next_plan(self) -> None:
@@ -545,19 +602,17 @@ class BuildBar(QtCore.QObject):
       """
       problem = plan.run_problem
       if not problem and output is None:
-         problem = f"the build made no {game_build.TARGET_PREFIX}{plan.name}{plan.target.output_suffix} to start"
+         problem = f"the build made no {game_build.TARGET_PREFIX}{plan.name}{plan.target.suffixes[0]} to start"
       if problem:
          self.log.add(f"error: {problem}")
          self._failed.append(plan.target.title)
-         hint = "" if plan.target.run_kind == game_build.RUN_NATIVE else \
+         hint = "" if plan.target.native else \
             f"\n\nBuild and Debug's drop-down has Choose {plan.target.title} emulator..."
          report_failure(self._window, BUILD_AND_DEBUG, f"Built, but not started: {problem}.{hint}")
          self._next_plan()
          return
-      assert plan.run is not None
-      step = game_build.run_step(plan.target, plan.out, plan.name, plan.run.argv[:-1])
-      assert step is not None
-      self._launch(step, True)
+      assert plan.starter is not None
+      self._launch(game_build.run_step(plan.target, plan.out, plan.name, plan.starter), True)
 
    def _launch(self, step: game_build.Step, game: bool) -> None:
       """!Runs one step's program.

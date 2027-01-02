@@ -199,8 +199,9 @@ every page with unsaved changes; a page that cannot be saved stops the
 build. Missing tools (CMake 3.24, a C++ compiler; Ninja and MSYS2's UCRT64
 gcc on Windows; devkitARM, libgba and gbafix; KallistiOS's `environ.sh`)
 are named before anything runs. The output goes to the Build log dock. The
-targets live in `core/game_build.py` alone, so the editors name no
-platform. `capsule-studio build` is the same on the command line.
+targets, what each needs and its emulators come from the target packages
+(`../peridot/`, read by `core/targets.py`), so the editor names no target
+itself. `capsule-studio build` is the same on the command line.
 
 Started without a project, it opens a small start window (Open project...,
 New game..., Open a sample..., recent projects, Continue without a project).
@@ -1796,16 +1797,19 @@ Projects extend the tools without forking them (design D-10). This studio
 hosts **extensions**: a plugin is a folder with `plugin.json` and a Python
 package whose `register(ctx)` adds any of
 
-- panels (tabs in a host: `map-editor`, which the Studio's World page also
+- panels (`ctx.add_native_panel()`, see "Native panels" below; tabs in a
+  host: `map-editor`, which the Studio's World page also
   shows; `studio`, the Studio's World page only; a world tool's own id:
   `encounter-editor`, `event-editor`, `object-editor`, `location-editor`,
   `bestiary-editor`; and every other page with its standalone tool:
   `scene-editor` (Assets), `battle-editor` (Battle: a page of its
   navigator's **Plugins** group), `project-settings` (Project),
   `audio-editor` (Audio); `registry.PAGE_HOSTS` names them. A panel also
-  says what it **needs** open, `add_panel(..., needs=)`: `"world"`,
-  `"game"`, `"file"` or `"nothing"` (see "Plugins on their own" below),
-- map tools (toolbar buttons in the Map tab; a stroke is one undo step),
+  says what it **needs** open, `add_native_panel(..., needs=)`: `"world"`,
+  `"game"` or `"nothing"` (see "Plugins on their own" below),
+- map tools (toolbar buttons in the Map tab; a stroke is one undo step;
+  `MapTool.options(host)` returns the tool's settings as a native panel,
+  shown while it is chosen: best a `row`),
 - map overlays (the Overlay chooser), hover text,
 - commands (`capsule-studio <plugin id> <command>`),
 - validators (shown under the map and by `world validate`),
@@ -1822,11 +1826,10 @@ package whose `register(ctx)` adds any of
 - previews (plugin API 3: `ctx.add_preview(preview)`, a `registry.Preview`
   whose `render(data, attach, name, block)` shows a record's block as text
   beside the Plugin data inspector, `capsule-studio ext preview`),
-- the Bestiary page's points (plugin API 3): bestiary tabs
-  (`ctx.add_bestiary_tab(id, title, factory)`: `factory(page)` returns a
-  widget shown after the page's own tabs; the page gives `bestiary()` (the
-  `core.bestiary.Bestiary`), `run_change(label, fn)` and `changed()`, and
-  calls the widget's `refresh()` after every change), bestiary importers
+- the Bestiary page's points (plugin API 3; tabs API 4): bestiary tabs
+  (`ctx.add_bestiary_tab(id, title, factory)`: a native panel shown after
+  the page's own tabs; `host.bestiary()` is the `core.bestiary.Bestiary`),
+  bestiary importers
   (`ctx.add_bestiary_importer(imp)`, a `registry.BestiaryImporter` whose
   `run(bestiary, data, source, options)` changes the manifest it is given:
   the page's Import menu and `capsule-studio bestiary GAME import ID FILE`,
@@ -1834,12 +1837,12 @@ package whose `register(ctx)` adds any of
   validators (`ctx.add_bestiary_validator(fn)`, `fn(bestiary)` returns
   Diagnostics: under the page and in `bestiary GAME check`).
   `examples/plugins/bestiary_sample` uses all three (a CSV importer of entry
-  values, a validator, a Summary tab and its command),
-- native panels (plugin API 4: `ctx.add_native_panel(panel_id, title,
-  factory, hosts, shown_if, needs)`): a panel without Qt, described as data;
-  see "Native panels" below.
+  values, a validator, a Summary tab and its command).
 
-This studio has plugin API 4 and still loads plugins written for API 1 to 3.
+Everything an extension shows is described with this API, never built with
+Qt, so every editor can draw it with its own controls: see "Native panels"
+below. This studio has plugin API 4 and loads plugins written for API 1 to
+3 that show nothing of their own.
 A plugin with a connector keeps `"api": 3` until the engine it is built with
 accepts connectors of API 4 (`CONNECTOR_APIS` in its `tools/connectors.py`).
 
@@ -1863,30 +1866,28 @@ and `capsule-studio
 zero-padded UTC calendar versions (`YYYY.MM.DD.MMMM`, minutes since 00:00).
 Plugins are pure Python only: a plugin folder holding native binaries or
 platform wheels, or code importing ctypes / cffi or compiled modules (other
-than the standard library's and the studio's PySide6, for UI), is refused
-with a message naming the file. A plugin's modules import each other
-relatively (`from . import x`), and so do its top-level packages
-(`from ..rules import shape`): an extension can use the Qt-free package its
-connector lives in (the engine's purity check covers the connector's whole
-top-level package, so a panel importing PySide6 sits in another one).
+than the standard library's), is refused with a message naming the file. So
+is one importing PySide6, PyQt or the studio's own windows
+(`capsule_studio.ui`), in any of its files: it does not run at all, here or
+in the native editors. A plugin's modules import each other relatively
+(`from . import x`), and so do its top-level packages
+(`from ..rules import shape`): an extension can use the package its
+connector lives in.
 
 ### Plugin panels on every page, and shared files
 
 Each page of the Studio, and its standalone tool, shows the panels the open
-game's plugins register for it, after its own. A plugin panel's host is the
-page (`ui/panel.py` PanelHost): `document`, `run_edit()`, `show_status()`,
-`selection_changed()`, plus `workspace` and `project_path()`:
+game's plugins register for it, after its own. A plugin panel works through
+its host (`plugins/native.py` NativeHost):
 
 - `project_path()` is the game's `reference/project.json` (the Studio's open
   game; a standalone tool finds the project manifest above its file);
-- `workspace` is the open game's shared documents (`core.workspace`): one
-  Document per file for every page and plugin, so a plugin that opens
-  `battle.json` through it edits the Battle page's Document, and saving one
-  page never overwrites another's unsaved changes. It is `None` in a
-  standalone tool.
+- `document(path, schema)` opens a file from the open game's shared
+  documents (`core.workspace`): one Document per file for every page and
+  plugin, so a plugin that opens `battle.json` edits the Battle page's
+  Document, and saving one page never overwrites another's unsaved changes.
 
-The files a panel lists in `extra_documents()` count as its page's unsaved
-changes, are saved by the page's Save (Save all on the World and Battle
+The files a panel opened count as its page's unsaved changes, are saved by the page's Save (Save all on the World and Battle
 pages) and are asked about when it closes. The Studio's Save all and close
 question also cover a shared file no page holds any more.
 
@@ -1909,9 +1910,12 @@ a presenter, ...), the rename follows, in the same undo step, into
 The Battle page and `capsule-studio --project ... battle ...` run the game's
 hooks.
 
-### When a plugin panel goes wrong
+### When a panel goes wrong
 
-Two guards keep one panel's mistake from breaking its page:
+A native panel whose `form()` or `handle()` raises shows or reports the
+message and its page goes on. Two guards do the same for the panels of the
+studio's own extensions (`extensions/`), which are part of this editor and
+built with its Qt (`ctx.add_panel()`, refused from any other plugin):
 
 - A panel may not set an instance attribute named like one of
   `EditorPanel`'s methods or properties (`stop`, `commit`, `refresh`,
@@ -1920,7 +1924,7 @@ Two guards keep one panel's mistake from breaking its page:
   `HiddenMethodError` at once, naming the class and the method, and the page
   leaves the panel out with that message (the plugin-panel launcher prints
   it). Give such widgets another name (`self.stop_box`).
-- The hooks a page calls on a plugin panel (`current_document()`,
+- The hooks a page calls on such a panel (`current_document()`,
   `extra_documents()`, `document_replaced()`, `refresh()`,
   `reports_changed()`, `stop()`, `commit()`, `open_file()`) are guarded:
   when one raises, the page reports it (the status bar each time, the
@@ -1939,8 +1943,7 @@ it needs:
 ./plugin-panel --list GAME                  # the panels the studio and the game's plugins register, and their needs
 ./plugin-panel PANEL_ID GAME                # GAME: a game folder, its reference/project.json, or any file of the game
 ./plugin-panel PANEL_ID path/to/world.json  # a panel that needs a world: on this world
-./plugin-panel PANEL_ID                     # a panel that needs a file or nothing: no game at all
-./plugin-panel PANEL_ID path/to/one.pk3     # a panel that opens .pk3 files: opened in it
+./plugin-panel PANEL_ID                     # a panel that needs nothing: no game at all
 ./plugin-panel --plugin FOLDER PANEL_ID     # also load a plugin folder no game lists (repeatable)
 ```
 
@@ -1950,27 +1953,20 @@ it needs:
   (`ui/panel_window.py`) on the game's project manifest, with Save, Undo /
   Redo and the close question, and the game's files shared through its own
   workspace; no world is opened;
-- `needs="file"` / `"nothing"`: the same window without a game (`document`
-  and `project_path()` are `None`); the panel opens its own files, e.g. a
-  record editor opening a `.pk3`. A panel that needs `"file"` may name the
-  suffixes it opens, `add_panel(..., needs="file", suffixes=(".pk3",))`
-  (only with `"file"`; each a dot and a name): given such a file, the
-  launcher calls the panel's `open_file(path)` (`EditorPanel`'s default
-  opens nothing and returns `False`), and `--list` shows what it opens.
+- `needs="nothing"`: the same window without a game (`project_path()` is
+  `None`). A panel of the studio's own may also need a `"file"` of its own.
 
-To write a panel that works on its own: declare the least it needs, read
-the game through `host.project_path()` and `host.workspace` rather than a
-world, handle `host.project` being `None` unless it needs a world, list the
-files it opens in `extra_documents()`, and make every change through
-`host.run_edit()` so undo and the unsaved mark work in every host.
+To write a panel that works on its own, declare the least it needs, and
+handle `host.project_path()` being `None` when that is nothing.
 
 ### Native panels
 
 A native panel (plugin API 4) describes what it shows as data, and the editor
-showing it draws that with its own system's controls. It imports no Qt, so an
-editor that is no Qt program can show it on its own pages. This editor draws
-it with its usual controls, wherever it shows `add_panel()`'s panels, the
-`plugin-panel` window included.
+showing it draws that with its own system's controls: a page or tab
+(`ctx.add_native_panel(panel_id, title, factory, hosts, shown_if, needs)`), a
+tab of the Bestiary page (`ctx.add_bestiary_tab()`) or a map tool's settings
+(`MapTool.options()`). ProjectLapis and ProjectCarnelian draw it with KDE's
+and GNOME's, this editor with its usual controls.
 
 ```python
 from capsule_studio.plugins import native as n
@@ -1996,10 +1992,15 @@ def register(ctx):
 - `handle(event)` gets what the user did: `event.id` names the control,
   `event.do` is `press`, `value`, `activate` (a double-clicked row) or `edit`
   (a table cell: `event.row`, `event.column`), `event.value` the new value.
+  A text field's value may come while the user is still typing.
+- In a native editor the plugin runs in a Python program beside the window,
+  and the documents it gets are copies: change them in `host.edit()` only, as
+  no other change reaches the game's files there.
 - `self.host` (`native.NativeHost`) opens the game's files as the other pages
   have them (`game_file(key)`, `document(path, schema)`), changes them as
   undo steps (`edit(label, document, change)`), reads and changes connector
-  blocks (`data()`, `set_data(plugin_id, changes, label)`) and writes to the
+  blocks (`data()`, `set_data(plugin_id, changes, label)`), reads the game's
+  bestiary with its world (`bestiary()`; change its `doc`) and writes to the
   status bar (`say(text)`). Save and the unsaved mark cover every file the
   panel opened. An edit that raises is undone and its message shown.
 - The controls (`capsule_studio/plugins/native.py` describes each):
@@ -2007,8 +2008,8 @@ def register(ctx):
   others; `heading`, `text`, `button`, `menu`, `check`, `choice`, `number`,
   `slider`, `line`, `lines`, `color`, `progress`, and `table`, which is also
   a list (one column) or a tree (rows with a depth) and whose cells can be
-  typed in, checked or picked from options. There is no canvas: a panel that
-  draws its own pictures is still an `add_panel()` panel.
+  typed in, checked or picked from options. There is no canvas and no file
+  dialog yet.
 - Every control has an id of its own. A form that cannot be drawn (an id
   used twice, a wrong value) shows a message naming the control instead.
 

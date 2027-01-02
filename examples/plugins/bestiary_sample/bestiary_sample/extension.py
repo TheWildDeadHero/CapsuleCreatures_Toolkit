@@ -1,4 +1,4 @@
-"""!Registers the sample's importer, validator, tab and command (plugin API 3)."""
+"""!Registers the sample's importer, validator, tab and command (plugin API 4)."""
 from __future__ import annotations
 
 import argparse
@@ -9,6 +9,7 @@ from capsule_studio.core import bestiary as bs
 from capsule_studio.plugins.registry import BestiaryImporter
 
 from . import summary
+from .tab import SummaryTab
 
 if TYPE_CHECKING:
    from capsule_studio.core.bestiary import Bestiary
@@ -38,15 +39,6 @@ class CsvValues(BestiaryImporter):
       return summary.import_values(bestiary, data, source)
 
 
-def _tab(page: Any) -> Any:
-   """!Builds the Summary tab (Qt is imported here, by the page only).
-   @param page  the Bestiary page
-   @return SummaryTab
-   """
-   from .tab import SummaryTab
-   return SummaryTab(page)
-
-
 def _summary(args: argparse.Namespace) -> int:
    """!`capsule-studio example.bestiary_sample summary PROJECT`: what the Summary tab shows.
    @param args  parsed arguments
@@ -64,6 +56,6 @@ def register(ctx: ExtensionContext) -> None:
    """
    ctx.add_bestiary_importer(CsvValues())
    ctx.add_bestiary_validator(summary.check)
-   ctx.add_bestiary_tab("summary", "Summary", _tab)
+   ctx.add_bestiary_tab("summary", "Summary", SummaryTab)
    ctx.add_command("summary", "entries per habitat area (the Summary tab)",
                    lambda q: q.add_argument("project", help="the game's reference/project.json"), _summary)

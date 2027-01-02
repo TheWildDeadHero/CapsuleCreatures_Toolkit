@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import configparser
 import json
-import re
 import unittest
 import xml.etree.ElementTree as ElementTree
 from pathlib import Path
@@ -16,10 +15,6 @@ MANIFESTS = ROOT / "packaging" / "flatpak"
 ## Each editor's folder with its desktop entry, by its Flatpak ID.
 ENTRIES = {"org.capsulecreatures.lapis": ROOT / "lapis" / "app",
            "org.capsulecreatures.carnelian": ROOT / "carnelian"}
-## A Python package's file name: its name and version.
-WHEEL = re.compile(r".*/([A-Za-z0-9_]+)-([0-9.]+)-[^/]*\.whl")
-## The processor types built.
-ARCHES = {"x86_64", "aarch64"}
 
 
 def manifest(app_id: str) -> dict[str, Any]:
@@ -31,7 +26,7 @@ def manifest(app_id: str) -> dict[str, Any]:
 
 
 class Flatpak(unittest.TestCase):
-   """The manifests, the desktop entries, the store descriptions and the pinned packages."""
+   """The manifests, the desktop entries and the store descriptions."""
 
    def test_names_agree(self) -> None:
       """The ID is the same everywhere, and the command is what the desktop entry starts."""
@@ -45,17 +40,12 @@ class Flatpak(unittest.TestCase):
          self.assertEqual(info.findtext("id"), app_id)
          self.assertEqual(info.findtext("launchable"), f"{app_id}.desktop")
 
-   def test_python_packages_are_the_pinned_ones(self) -> None:
-      """Every processor type gets the versions of toolkit/requirements/ui.txt."""
-      text = (ROOT / "toolkit" / "requirements" / "ui.txt").read_text(encoding="utf-8")
-      pins = {name.lower().replace("-", "_"): version
-              for name, version in re.findall(r"^([\w-]+)==([\d.]+)$", text, re.M)}
-      modules = {module["name"]: module for module in manifest("org.capsulecreatures.carnelian")["modules"]}
-      found: dict[str, dict[str, str]] = {arch: {} for arch in ARCHES}
-      for source in modules["python-packages"]["sources"]:
-         name, version = WHEEL.fullmatch(source["url"]).groups()
-         found[source["only-arches"][0]][name] = version
-      self.assertEqual(found, {arch: pins for arch in ARCHES})
+   def test_python_brings_no_packages(self) -> None:
+      """Plugins run with Python's own library alone, so no package comes with Python packages."""
+      for app_id in ENTRIES:
+         sources = [source for module in manifest(app_id)["modules"] for source in module.get("sources", [])
+                    if isinstance(source, dict)]
+         self.assertEqual([source for source in sources if source.get("url", "").endswith(".whl")], [])
 
 
 if __name__ == "__main__":

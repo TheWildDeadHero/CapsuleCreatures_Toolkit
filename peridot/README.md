@@ -21,8 +21,12 @@ reading a package never runs anything in it.
 - **Built in:** every folder below `targets/` with a `target.json`.
 - **From a game:** folders listed in its `reference/project.json`, relative to
   the game's folder: `"target_packages": ["targets/my-handheld"]`. An editor
-  asks before it first uses one, as it does for plugins, because building with
-  it runs its CMake code. A game's package can't replace a built-in one.
+  asks before it first builds with one, because that runs the programs it names
+  (`capsule-studio build` needs `--own-packages`). Listing it and checking a
+  game against its limits runs nothing, so neither asks. The game's `"targets"`
+  names it by its `id`. A game's package can't replace a built-in one. Only the
+  Python editor reads them so far. Until packages carry CMake code, `presets`
+  has to name presets the engine has.
 
 ## target.json
 
@@ -39,6 +43,7 @@ errors, except `x-...` keys, which are notes.
 | `kind` | yes | `game` (a game can choose it), `base` (only extended), `support` (HAL parts others use), `check` (automatic checks only) |
 | `extends` | | the id of a package to take everything from that this one doesn't say |
 | `default_for_new_games` | | `true`: new games start with it |
+| `order` | | a number: lower ones are listed first, after this computer's own target |
 | `docs` | | the package's README |
 | `platform` | game, check | the engine's `CAPSULE_PLATFORM` |
 | `hosts` | game, check | systems that can build it: `linux`, `macos`, `windows`, `haiku` |
@@ -52,7 +57,7 @@ errors, except `x-...` keys, which are notes.
 | `licenses` | | libraries in the result: `name`, `license`, `notice`, `url` |
 
 With `extends`, objects combine key by key; lists and single values are
-replaced whole. `schema`, `id`, `name`, `version`, `api`, `kind`, `docs` and
+replaced whole. `schema`, `id`, `name`, `version`, `api`, `kind`, `docs`, `order` and
 `default_for_new_games` are never taken over. A path keeps pointing into the
 package that wrote it.
 
@@ -61,10 +66,10 @@ package that wrote it.
 | Key | Meaning |
 |---|---|
 | `cmake`, `hooks` | the toolchain file, and the package's CMake hooks |
-| `locations` | named folders or files: an environment variable (`env`), else the first usual place (`default`, by system or `any`) that exists |
+| `locations` | named folders or files: an environment variable (`env`), else the first usual place (`default`, by system or `any`) that exists; on Windows also when the variable's place doesn't exist |
 | `path` | by system, `folders` put in front of `PATH` for the build, `unless` a program is on `PATH` already |
-| `definitions` | CMake variables to set |
-| `requires` | parts that have to be there: any of `programs` (the one a variable `env` names first; `min_version` when it has to be new enough) or any of `files`; `hint` says what to do; `hosts` limits it to some systems |
+| `definitions` | by system or `any`, CMake variables to set |
+| `requires` | parts that have to be there: any of `programs` (the one a variable `env` names first; `min_version` when it has to be new enough) or any of `files`; `hint` says what to do and may name places; `hosts` limits it to some systems |
 | `setup` | by system, the script that installs it |
 
 Places may hold `{package}`, `{home}`, `{workspace}` (the folder the
@@ -81,7 +86,7 @@ on a computer is skipped. On Windows, `.exe` is tried too.
   device.
 
 `run.env` names a variable with a whole command that replaces the search, such
-as `CAPSULE_GBA_EMULATOR`. Each emulator, the preferred one first:
+as `CAPSULE_GBA_EMULATOR`; `run.note` is what to say when none is found. Each emulator, the preferred one first:
 
 | Key | Meaning |
 |---|---|

@@ -10,12 +10,12 @@
    "presets": {"debug": "desktop-debug", "release": "desktop-release"},
    "toolchain": {
       "requires": [
-         {"name": "CMake", "programs": ["cmake"], "min_version": "3.24"},
+         {"name": "CMake", "programs": ["cmake"], "min_version": "3.24", "hint": "cmake on PATH"},
          {
             "name": "a C++20 compiler",
             "env": "CXX",
             "programs": ["c++", "g++", "clang++", "cl"],
-            "hint": "on PATH, or named by CXX"
+            "hint": "c++, g++, clang++, cl on PATH, or CXX"
          }
       ]
    },

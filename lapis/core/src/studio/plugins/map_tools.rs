@@ -4,10 +4,13 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use super::native_view::{NativeView, Said};
 use crate::error::{Outcome, StudioError};
 use crate::plugins::registry::{MapOverlay, MapTool, Registry};
 use crate::plugins::{self, OverlayCell};
+use crate::studio::GameRef;
 use crate::studio::canvas::Paint;
+use crate::studio::form::{Element, Input, Kind};
 use crate::studio::maps::{
    CellMark, CellMarks, MapContext, MapExtensions, OverlayExtension, StrokeKind, ToolExtension,
 };
@@ -18,7 +21,7 @@ use crate::worlds::{Cell, CellArea, map_cells};
 const ID_MARK: char = '/';
 
 /// The plugins' tools, overlays and hover texts.
-pub fn map_extensions() -> MapExtensions {
+pub fn map_extensions(game: &GameRef) -> MapExtensions {
    let Some(plugins) = plugins::active() else {
       return MapExtensions::default();
    };
@@ -27,6 +30,11 @@ pub fn map_extensions() -> MapExtensions {
    for tool in &plugins.tools {
       added.tools.push(Rc::new(PluginTool {
          plugins: Rc::clone(&plugins),
+         game: Rc::clone(game),
+         settings: tool
+            .settings
+            .clone()
+            .map(|panel| RefCell::new(NativeView::new(panel))),
          tool: tool.clone(),
       }));
    }
@@ -59,7 +67,20 @@ pub fn map_extensions() -> MapExtensions {
 /// A plugin's tool.
 struct PluginTool {
    plugins: Rc<Registry>,
+   game: GameRef,
+   /// Its settings, kept by the tool on the Python side.
+   settings: Option<RefCell<NativeView>>,
    tool: MapTool,
+}
+
+/// What a row holds, without the row: the map's tools are in one already, which a view can lay out only when it holds the
+/// controls themselves.
+fn side_by_side(element: Element) -> Vec<Element> {
+   if element.kind == Kind::Row {
+      element.children.into_iter().flat_map(side_by_side).collect()
+   } else {
+      vec![element]
+   }
 }
 
 impl ToolExtension for PluginTool {
@@ -101,6 +122,29 @@ impl ToolExtension for PluginTool {
       }
 
       Ok(())
+   }
+
+   fn options(&self, _map: &MapContext) -> Vec<Element> {
+      let form = self.settings.as_ref().map(|view| view.borrow().form(&self.game));
+      form.map_or(Vec::new(), side_by_side)
+   }
+
+   fn option_changed(&self, map: &MapContext, id: &str, input: &Input) {
+      let Some(settings) = &self.settings else {
+         return;
+      };
+      let mut view = settings.borrow_mut();
+      let Said {
+         status,
+         refused,
+         changed,
+      } = view.input(&self.game, id, input);
+      let refused = refused.map(|(label, problem)| format!("{label}: {problem}"));
+      refused
+         .or(status)
+         .into_iter()
+         .for_each(|line| map.show_status(line));
+      changed.into_iter().for_each(|document| map.follow(document));
    }
 }
 

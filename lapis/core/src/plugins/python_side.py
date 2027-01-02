@@ -21,7 +21,7 @@ from typing import Any  # noqa: E402
 
 from capsule_studio.core import engine, plugin_data  # noqa: E402
 from capsule_studio.core.document import Document, DocumentError  # noqa: E402
-from capsule_studio.plugins import loader, manifest, project, purity, registry, view  # noqa: E402
+from capsule_studio.plugins import loader, manifest, native_remote, project, purity, registry, view  # noqa: E402
 
 sys.dont_write_bytecode = True   # plugins are read from the game's folder, which gets no files of Python's own
 
@@ -57,6 +57,8 @@ class Loaded:
 GAMES: dict[str, Loaded] = {}
 ## Loaded connectors by the game's project manifest: {plugin id: connectors.Plugin}.
 CONNECTORS: dict[str, dict[str, Any]] = {}
+## The native panels on screen by the game's project manifest.
+PANELS: dict[str, native_remote.Panels] = {}
 
 
 def loaded(request: dict[str, Any]) -> Loaded:
@@ -169,13 +171,14 @@ def load(request: dict[str, Any]) -> dict[str, Any]:
    @return {"plugins", "errors", one list per kind}
    """
    found = GAMES[request["project"]] = Loaded(request["folders"])
+   PANELS.pop(request["project"], None)   # they are of the plugins as they were before
    reg, own = found.registry, found.own
    shown = {
       "panel": lambda o: {"plugin": o.plugin, "id": o.panel_id, "title": o.title, "hosts": list(o.hosts),
                           "shown": o.shown_if is None or bool(o.shown_if(reg)), "needs": o.needs,
                           "suffixes": list(o.suffixes)},
       "tool": lambda o: {"id": o.id, "label": o.label, "tooltip": o.tooltip, "stroke": o.stroke,
-                         "options": type(o).options is not registry.MapTool.options},
+                         "options": o.has_options()},
       "overlay": lambda o: {"id": o.id, "title": o.title},
       "command": lambda o: {"plugin": o.plugin, "group": o.group, "name": o.name, "help": o.help},
       "template": str,
@@ -277,6 +280,18 @@ def preview(request: dict[str, Any]) -> str:
    """
    shown = loaded(request).registry.find("preview", request["preview"])
    return str(shown.render(data_of(request), request["point"], request["name"], request["block"]))
+
+
+# -- native panels -----------------------------------------------------------------------------------------------------
+
+def panel(request: dict[str, Any]) -> dict[str, Any]:
+   """!A native panel's form, after what the user did.
+   @param request  "view", "part", "panel", "event" (see plugins/native_remote.py)
+   @return {"form", "steps", "problems", "status", "opened"}
+   """
+   if request["project"] not in PANELS:
+      PANELS[request["project"]] = native_remote.Panels(request["project"], loaded(request).registry)
+   return PANELS[request["project"]].answer(request)
 
 
 # -- validators, renames, the bestiary, map tools ----------------------------------------------------------------------
@@ -403,8 +418,8 @@ def tool(request: dict[str, Any]) -> dict[str, Any]:
 
 
 ## The requests answered.
-CALLS = {fn.__name__: fn for fn in (load, connectors, hooks, export, changes, preview, validate, rename,
-                                    check_bestiary, import_bestiary, overlay, hover, tool)}
+CALLS = {fn.__name__: fn for fn in (load, connectors, hooks, export, changes, preview, panel, validate,
+                                    rename, check_bestiary, import_bestiary, overlay, hover, tool)}
 
 
 def answer(request: dict[str, Any]) -> dict[str, Any]:

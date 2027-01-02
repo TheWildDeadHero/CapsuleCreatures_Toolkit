@@ -40,14 +40,11 @@ fn groups(session: &std::rc::Rc<BattleSession>) -> Vec<Group> {
          structure::panels(session),
       ),
       Group::new("logic", "Logic", Manifest::Ruleset, logic::panels(session)),
-      Group::new("plugins", "Plugins", Manifest::Content, plugin_panels(session)),
+      Group::new(
+         "plugins",
+         "Plugins",
+         Manifest::Content,
+         plugins::battle_panels(session),
+      ),
    ]
-}
-
-/// The panels of the game's plugins.
-fn plugin_panels(session: &std::rc::Rc<BattleSession>) -> Vec<Box<dyn Panel>> {
-   plugins::panels_for(&[plugins::BATTLE_HOST])
-      .into_iter()
-      .map(|panel| Box::new(plugins::BattlePanel::new(session, panel)) as Box<dyn Panel>)
-      .collect()
 }

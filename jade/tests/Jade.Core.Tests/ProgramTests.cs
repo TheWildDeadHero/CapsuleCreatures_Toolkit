@@ -11,7 +11,7 @@ namespace Jade.Core.Tests;
 public sealed class ProgramTests : IDisposable
 {
    /// <summary>Seconds a program gets that never ends; a shell takes a while to start on a busy Windows.</summary>
-   private const int SHORT_LIMIT = 3;
+   private const int SHORT_LIMIT = 15;
 
    private readonly Func<ProgramStart, IRunningProgram> usual = Programs.starter;
 
@@ -62,6 +62,25 @@ public sealed class ProgramTests : IDisposable
       ProgramRun run = Programs.run(PythonEditor.script(script), TimeSpan.FromSeconds(30), new byte[100_000]);
       Directory.Delete(Path.GetDirectoryName(script)!, true);
       Assert.True(run.output == "100000 read\n", $"{run} after {time.Elapsed}");
+   }
+
+   [Fact]
+   public void a_shipped_python_comes_before_the_computers()
+   {
+      string folder = Directory.CreateTempSubdirectory("jade-python-").FullName;
+      Assert.Null(ShippedPython.program_in(folder));
+      string program = Path.Combine(folder, OperatingSystem.IsWindows() ? "python.exe" : "bin/python3");
+      Directory.CreateDirectory(Path.GetDirectoryName(program)!);
+      File.WriteAllText(program, "");
+      Assert.Equal(program, ShippedPython.program_in(folder));
+
+      Dictionary<string, string?> environment = new() { ["PATH"] = "/usr/bin" };
+      ShippedPython.put_first(environment, null);
+      Assert.Equal("/usr/bin", environment["PATH"]);
+      ShippedPython.put_first(environment, program);
+      Assert.Equal(Path.GetDirectoryName(program) + Path.PathSeparator + "/usr/bin", environment["PATH"]);
+      Assert.Equal(program, Programs.find(Path.GetFileNameWithoutExtension(program), environment["PATH"]));
+      Directory.Delete(folder, true);
    }
 
    [Fact]

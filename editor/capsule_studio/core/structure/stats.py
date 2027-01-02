@@ -25,7 +25,7 @@ a stage when the manifest's "stages" list one for it (core.structure.stages);
 the stage flag here adds or removes that stage, and renaming or removing a
 stat follows its stage.
 
-Limits: the engine's per-platform limits (build_settings.PLATFORM_LIMITS:
+Limits: each platform's, from the target packages (core.targets:
 10 stats on the GBA, 32 otherwise; at most 3 + stats - 1 stages) and the
 game's declared targets (its reference/project.json "targets", default
 ["gba"]).
@@ -37,6 +37,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import battle, engine, logic
+from .. import targets as build_targets
 from ..document import Document, DocumentError
 from . import stages as stage_model
 
@@ -64,7 +65,7 @@ TRANSFER_KEY = "transfer"
 EDITOR_KEY = "editor"
 ## Key of a stat's abbreviation under "editor".
 SHORT_KEY = "short"
-## Targets a game without a "targets" list builds for.
+## Targets a game without a "targets" list builds for: what the missing list means in the file format.
 DEFAULT_TARGETS = ["gba"]
 ## The project manifest's list of target platforms.
 TARGETS_KEY = "targets"
@@ -195,30 +196,26 @@ def transfer_key_holder(doc: Document, key: str, current: str | None = None) -> 
 # -- limits -----------------------------------------------------------------------------------------------------------
 
 def max_stats(platform: str | None = None) -> int:
-   """!Most stats a creature has on a platform (the engine's build_settings.PLATFORM_LIMITS).
-   @param platform  a build_settings.PLATFORMS name, or None for the engine's default (the GBA)
+   """!Most stats a creature has on a platform (core.targets.platform_limits()).
+   @param platform  one of platforms(), or None for the engine's default (the GBA)
    @return count
    @throws DocumentError for an unknown platform
    """
-   bs = engine.tool("build_settings")
-   try:
-      return bs.platform_limits(platform)["max_stats"]
-   except bs.SettingsError as e:
-      raise DocumentError(str(e)) from None
+   return int(build_targets.platform_limits(platform)["max_stats"])
 
 
 def platforms() -> list[str]:
-   """!The platform names a project's targets may list (the engine's build_settings.PLATFORMS).
+   """!The platform names a project's targets may list (core.targets.platforms()).
    @return names
    """
-   return list(engine.tool("build_settings").PLATFORMS)
+   return build_targets.platforms()
 
 
 def project_targets(path: str | Path | None) -> list[str]:
    """!The platforms a game builds for: its reference/project.json "targets".
    @param path  any file of the game (its battle.json, say), or None
    @return the targets; DEFAULT_TARGETS when the file is in no game or the project declares none
-   @throws DocumentError when the project lists a platform the engine does not know
+   @throws DocumentError when the project lists a platform that neither the engine nor a package of the game knows
    """
    from .. import codepage, manifest_io   # local: codepage imports core.battle
 
@@ -232,10 +229,14 @@ def project_targets(path: str | Path | None) -> list[str]:
    given = data.get(TARGETS_KEY) if isinstance(data, dict) else None
    if given is None:
       return list(DEFAULT_TARGETS)
-   known = platforms()
+   try:
+      own = {str(t): t for t in build_targets.own_targets(Path(found).parent.parent)}
+   except build_targets.library.PackageError as e:
+      raise DocumentError(str(e)) from None
+   known = platforms() + list(own)
    if not isinstance(given, list) or not given or not all(isinstance(t, str) and t in known for t in given):
       raise DocumentError(f"{found}: {TARGETS_KEY} lists platforms ({', '.join(known)}), got {given!r}")
-   return list(dict.fromkeys(given))
+   return [own.get(t, t) for t in dict.fromkeys(given)]
 
 
 def stat_limit(targets: list[str] | None = None) -> int:

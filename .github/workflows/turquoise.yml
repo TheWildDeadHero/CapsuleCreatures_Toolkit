@@ -1,0 +1,190 @@
+# Builds and tests ProjectTurquoise, the macOS application in turquoise/, when it or what it is compared with changes:
+#   core: unit tests, and the comparison with the Python editor and the engine's compilers (Linux)
+#   macos: unit tests, and every page started on the sample games and photographed
+#   application: the same pages in the universal application, which is kept as an artifact
+# Actions are pinned to full commit SHAs; the comment names the release tag.
+name: turquoise
+
+on:
+   push:
+      paths: ["turquoise/**", "jade/tests/parity/**", "editor/capsule_studio/core/**",
+              "peridot/**", "packaging/complete_editor.py", "packaging/notices/python/**",
+              ".github/workflows/turquoise.yml"]
+   pull_request:
+      paths: ["turquoise/**", "jade/tests/parity/**", "editor/capsule_studio/core/**",
+              "peridot/**", "packaging/complete_editor.py", "packaging/notices/python/**",
+              ".github/workflows/turquoise.yml"]
+   workflow_dispatch:
+
+concurrency:
+   group: ${{ github.workflow }}-${{ github.ref }}
+   cancel-in-progress: true
+
+permissions:
+   contents: read
+
+env:
+   ENGINE_REPO: TheWildDeadHero/CapsuleCreatures_Engine
+   PYTHONDONTWRITEBYTECODE: "1"
+
+jobs:
+   core:
+      runs-on: ubuntu-24.04
+      container: swift:6.2-noble
+      timeout-minutes: 60
+      steps:
+         - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+           with:
+              path: toolkit
+         - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+           with:
+              repository: ${{ env.ENGINE_REPO }}
+              path: engine
+         # CMake and the C++ compiler build the engine's player, which the listening comparison uses.
+         - name: Tools
+           run: apt-get update && apt-get install -y --no-install-recommends python3 zlib1g-dev cmake make g++
+         - name: Unit tests
+           run: TURQUOISE_TEST_ENGINE="$PWD/engine" swift test --package-path toolkit/turquoise
+         # What follows runs also after a failed test: one run then shows all there is to repair.
+         - name: Command line
+           if: ${{ !cancelled() }}
+           run: swift build --package-path toolkit/turquoise -c release --product turquoise
+         - name: Comparison with the Python editor
+           if: ${{ !cancelled() }}
+           run: |
+              python3 toolkit/jade/tests/parity/compare_with_onyx.py --engine engine --toolkit toolkit \
+                 --jade "$PWD/toolkit/turquoise/.build/release/turquoise" --rounds 4
+         - name: Comparison with the engine's compilers
+           if: ${{ !cancelled() }}
+           run: |
+              swift build --package-path toolkit/turquoise -c release --product TurquoiseProbe -Xswiftc -enable-testing
+              python3 toolkit/turquoise/Tests/parity/compare_compilers.py --engine engine \
+                 --probe toolkit/turquoise/.build/release/TurquoiseProbe --rounds 1000
+         # All of them, also after one that differs: one run then shows all there is to repair.
+         - name: Comparison with the Python editor's pages
+           if: ${{ !cancelled() }}
+           run: |
+              failed=""
+
+              compare()
+              {
+                 name="$1"
+                 shift
+                 python3 "toolkit/turquoise/Tests/parity/compare_$name.py" --engine engine \
+                    --probe toolkit/turquoise/.build/release/TurquoiseProbe "$@" || failed="$failed $name"
+              }
+
+              for page in scripts_page tilesets world_edits project
+              do
+                 compare "$page" --rounds 300
+              done
+
+              for page in assets audio audio_manifest listening
+              do
+                 compare "$page"
+              done
+
+              compare battle --compiles 200 --edits 300
+              compare bestiary --games 100
+
+              if [ -n "$failed" ]
+              then
+                 echo "These comparisons found differences:$failed" >&2
+                 exit 1
+              fi
+
+   macos:
+      runs-on: macos-15
+      timeout-minutes: 60
+      steps:
+         - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+           with:
+              path: toolkit
+         - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+           with:
+              repository: ${{ env.ENGINE_REPO }}
+              path: engine
+         - name: Unit tests
+           run: TURQUOISE_TEST_ENGINE="$PWD/engine" swift test --package-path toolkit/turquoise
+         # The application without optimizing: what goes wrong in it names its source line. It shows a page, writes a
+         # picture of its window and quits. Also after a failed test: one run then shows all there is to repair.
+         - name: Start every page
+           if: ${{ !cancelled() }}
+           timeout-minutes: 15
+           run: |
+              export CAPSULE_ENGINE="$PWD/engine"
+              swift build --package-path toolkit/turquoise --product ProjectTurquoise
+              toolkit/turquoise/packaging/show_pages.sh "$PWD/toolkit/turquoise/.build/debug/ProjectTurquoise" \
+                 "$PWD/engine" "$PWD/report" native --parts
+         # The other layout has the same pages, so a picture of each page is enough; then the first start's question.
+         - name: Start every page in the Python editor's layout
+           if: ${{ !cancelled() }}
+           timeout-minutes: 10
+           run: |
+              export CAPSULE_ENGINE="$PWD/engine"
+              program="$PWD/toolkit/turquoise/.build/debug/ProjectTurquoise"
+              toolkit/turquoise/packaging/show_pages.sh "$program" "$PWD/engine" "$PWD/python" python
+              for picture in python/*.png
+              do
+                 mv "$picture" "report/python-$(basename "$picture")"
+              done
+              "$program" --view ask --snapshot "$PWD/report/first-start.png" \
+                 "$PWD/engine/apps/sandbox_map/reference/project.json"
+         # Small copies as text, for whoever can read the log but not fetch the report.
+         - name: Print the pictures
+           if: ${{ !cancelled() }}
+           run: toolkit/turquoise/packaging/print_pictures.sh report
+         - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+           if: always()
+           with:
+              name: turquoise-macos-report
+              path: report
+
+   # The application as it is given out, for both processors. Optimizing it takes much longer than all the rest.
+   application:
+      runs-on: macos-15
+      timeout-minutes: 60
+      steps:
+         - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+           with:
+              path: toolkit
+         - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+           with:
+              repository: ${{ env.ENGINE_REPO }}
+              path: engine
+         - name: Application
+           run: toolkit/turquoise/packaging/make_app.sh "$PWD/app"
+         - name: Start every page
+           timeout-minutes: 15
+           run: |
+              toolkit/turquoise/packaging/show_pages.sh \
+                 "$PWD/app/CapsuleCreatures Studio.app/Contents/MacOS/ProjectTurquoise" "$PWD/engine" "$PWD/report" \
+                 native
+         # Small copies as text, for whoever can read the log but not fetch the report.
+         - name: Print the pictures
+           if: ${{ !cancelled() }}
+           run: toolkit/turquoise/packaging/print_pictures.sh report
+         - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+           if: always()
+           with:
+              name: turquoise-application-report
+              path: report
+         # Its own Python on each processor type, and the signature after everything in it has run: nothing may have changed.
+         - name: Check its Python and its signature
+           run: |
+              app="$PWD/app/CapsuleCreatures Studio.app"
+
+              for processor in arm64 x86_64
+              do
+                 arch "-$processor" "$app/Contents/Resources/python/bin/python3" -I -B -c \
+                    "import ctypes, platform, sqlite3, ssl; print(platform.machine(), platform.python_version())"
+              done
+
+              codesign --verify --deep --strict "$app"
+         # Zipped here: an artifact alone would lose the permission to run the program.
+         - name: Pack it
+           run: ditto -c -k --keepParent "app/CapsuleCreatures Studio.app" ProjectTurquoise-macos-universal.zip
+         - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+           with:
+              name: ProjectTurquoise-macos-universal
+              path: ProjectTurquoise-macos-universal.zip

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """!Native panels without Qt (plugin API 4, plugins/native.py): the forms check_form() takes and refuses, how a
-plugin registers one, and the sample examples/plugins/opponents_sample with its commands. The drawing is tested in
-test_qt_native_panels.py.
+plugin registers one, the sample examples/plugins/opponents_sample with its commands, and what an editor in another
+language gets from plugins/native_remote.py. The drawing is tested in test_qt_native_panels.py.
 """
 from __future__ import annotations
 
@@ -15,14 +15,17 @@ import tempfile
 import textwrap
 import unittest
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from capsule_studio.cli.main import main as cli  # noqa: E402
 from capsule_studio.core import project as project_core  # noqa: E402
+from capsule_studio.core.document import DocumentError  # noqa: E402
 from capsule_studio.plugins import loader, registry  # noqa: E402
 from capsule_studio.plugins import native as n  # noqa: E402
+from capsule_studio.plugins import native_remote  # noqa: E402
 from sample_data import copy_engine_apps  # noqa: E402
 
 ## The sample plugin.
@@ -115,7 +118,7 @@ class FormTests(unittest.TestCase):
       """!The module a plugin uses imports no Qt, so an editor of another system can run the plugin.
       @return None
       """
-      code = ("import sys\nfrom capsule_studio.plugins import native, registry\n"
+      code = ("import sys\nfrom capsule_studio.plugins import native, native_remote, registry\n"
               "sys.exit(any(m.startswith('PySide6') for m in sys.modules))")
       self.assertEqual(subprocess.run([sys.executable, "-c", code], cwd=EDITOR, check=False).returncode, 0)
 
@@ -154,6 +157,20 @@ class RegistrationTests(unittest.TestCase):
       spec = reg.panels(registry.AUDIO_EDITOR)[0]
       self.assertEqual((spec.panel_id, spec.title, spec.native), ("p", "P", n.NativePanel))
 
+   def test_settings_and_tabs(self) -> None:
+      """!A map tool's settings and a tab of the Bestiary page are native panels, which plugin API 3 did not have.
+      @return None
+      """
+      tool = ("tool = type('T', (registry.MapTool,), {'id': 't', 'label': 'T', "
+              "'options': lambda self, host: native.NativePanel(host)})(); ctx.add_map_tool(tool)")
+      tab = "ctx.add_bestiary_tab('t', 'T', native.NativePanel)"
+      self.assertEqual(self.load(4, tab).bestiary_tabs()[0].factory, n.NativePanel)
+      found = self.load(4, tool).map_tools()[0]
+      self.assertTrue(found.has_options())
+      self.assertFalse(registry.MapTool().has_options())
+      for call, message in ((tab, "bestiary tabs need plugin API 4"), (tool, "the settings of map tools need plugin")):
+         self.assertIn(message, self.load(3, call).errors[0][1])
+
    def test_refusals(self) -> None:
       """!An older plugin API, and a panel for files, are refused.
       @return None
@@ -165,8 +182,8 @@ class RegistrationTests(unittest.TestCase):
          self.assertIn(message, reg.errors[0][1])
 
 
-class SampleTests(unittest.TestCase):
-   """!The sample plugin's commands on a copy of the map sandbox game."""
+class SampleCase(unittest.TestCase):
+   """!A copy of the map sandbox game with the sample plugin."""
 
    def setUp(self) -> None:
       """!Copies the game and lists the sample in it.
@@ -186,6 +203,16 @@ class SampleTests(unittest.TestCase):
       ## The game's battle data.
       self.battle = project_core.game_files(project_core.open_project(self.project))["battle"]
 
+   def rewards(self) -> dict[str, int]:
+      """!The saved rewards.
+      @return {party: reward}
+      """
+      return {p["name"]: p["reward"] for p in json.loads(self.battle.read_text(encoding="utf-8"))["parties"]}
+
+
+class SampleTests(SampleCase):
+   """!The sample plugin's commands."""
+
    def run_cli(self, *args: object) -> tuple[int, str]:
       """!Runs one of the sample's commands.
       @param args  its arguments after the plugin's id
@@ -195,12 +222,6 @@ class SampleTests(unittest.TestCase):
       with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
          status = cli(["--project", str(self.project), SAMPLE_ID, *map(str, args)])
       return status, out.getvalue()
-
-   def rewards(self) -> dict[str, int]:
-      """!The saved rewards.
-      @return {party: reward}
-      """
-      return {p["name"]: p["reward"] for p in json.loads(self.battle.read_text(encoding="utf-8"))["parties"]}
 
    def test_commands(self) -> None:
       """!The commands list what the panel lists and change what its button changes.
@@ -216,6 +237,220 @@ class SampleTests(unittest.TestCase):
       self.assertEqual(self.rewards(), {"Novice Kit": 22, "Scholar Wen": 33, "Duo Ash & Bly": 28})
       status, out = self.run_cli("raise", self.project, 0)
       self.assertNotEqual(status, 0)
+
+
+class RemoteTests(SampleCase):
+   """!native_remote.Panels: what an editor written in another language sends and gets."""
+
+   def setUp(self) -> None:
+      """!Loads the sample.
+      @return None
+      """
+      super().setUp()
+      reg = registry.Registry()
+      loader.load_folders(reg, [self.project.parent.parent / "plugins" / "opponents_sample"])
+      self.assertEqual(reg.errors, [])
+      ## The panels of the editor that asks.
+      self.panels = native_remote.Panels(self.project, reg)
+
+   def ask(self, event: dict[str, Any] | None = None, sources: dict[str, Any] | None = None) -> dict[str, Any]:
+      """!Asks about the sample's panel.
+      @param event    what the user did
+      @param sources  {path: data} of the files with unsaved changes
+      @return the answer, as the editor reads it
+      """
+      request = {"view": 1, "panel": "opponents", "sources": sources or {}, "event": event}
+      return json.loads(json.dumps(self.panels.answer(request)))
+
+   def table(self, form: n.Node) -> n.Node:
+      """!The table of opponents.
+      @param form  the panel's form
+      @return its Node
+      """
+      pending = [form]
+      while pending:
+         node = pending.pop()
+         if node["kind"] == "table" and "Reward" in node["columns"]:
+            return node
+         pending += node.get("children", [])
+      self.fail("the form has no table of rewards")
+
+   def shown(self, answer: dict[str, Any]) -> dict[str, str]:
+      """!The rewards in an answer's form.
+      @param answer  the answer
+      @return {party: reward}
+      """
+      table = self.table(answer["form"])
+      reward = table["columns"].index("Reward")
+      return {row["cells"][0]: row["cells"][reward] for row in table["rows"]}
+
+   def test_steps(self) -> None:
+      """!An action answers the changed file and the new form, and writes nothing itself.
+      @return None
+      """
+      first = self.ask()
+      self.assertEqual((first["steps"], first["problems"]), ([], []))
+      self.assertIn([str(self.battle.resolve()), "capsule.battle/1"], first["opened"])
+      answer = self.ask({"id": "raise", "do": "press"})
+      (_label, files), = answer["steps"]
+      (path, schema, data), = files
+      self.assertEqual((path, schema), (str(self.battle.resolve()), "capsule.battle/1"))
+      self.assertEqual([p["reward"] for p in data["parties"]], [22, 33, 28])
+      self.assertEqual(self.shown(answer)["Scholar Wen"], "33")
+      self.assertEqual(self.rewards()["Scholar Wen"], 30)
+
+   def test_follows(self) -> None:
+      """!The form shows the editor's unsaved data, then the file again, also when that changed on disk.
+      @return None
+      """
+      data = json.loads(self.battle.read_text(encoding="utf-8"))
+      data["parties"][1]["reward"] = 501
+      self.assertEqual(self.shown(self.ask(sources={str(self.battle): data}))["Scholar Wen"], "501")
+      self.assertEqual(self.shown(self.ask())["Scholar Wen"], "30")
+      data["parties"][1]["reward"] = 50200
+      self.battle.write_text(json.dumps(data), encoding="utf-8")
+      self.assertEqual(self.shown(self.ask())["Scholar Wen"], "50200")
+
+   def test_problems(self) -> None:
+      """!A refused value is a problem and no step; a broken file shows why there is no form; a panel that the game
+      does not have is refused.
+      @return None
+      """
+      table = self.table(self.ask()["form"])
+      row = table["rows"][1]["key"]
+      answer = self.ask({"id": table["id"], "do": "edit", "value": "abc", "row": row,
+                         "column": table["columns"].index("Reward")})
+      self.assertEqual(answer["steps"], [])
+      self.assertIn("not 'abc'", answer["problems"][0][1])
+      self.battle.write_text("{", encoding="utf-8")
+      with contextlib.redirect_stderr(io.StringIO()) as log:
+         form = self.ask()["form"]
+      self.assertIn("Opponents cannot be shown: form()", form["children"][0]["label"])
+      self.assertIn("Opponents cannot be shown", log.getvalue())
+      with self.assertRaisesRegex(DocumentError, "no native panel 'other'"):
+         self.panels.answer({"view": 2, "panel": "other", "sources": {}, "event": None})
+
+
+class PartTests(unittest.TestCase):
+   """!native_remote.Panels: a tab of the Bestiary page and the settings of a map tool."""
+
+   def setUp(self) -> None:
+      """!Copies the map sandbox with a bestiary and a plugin.
+      @return None
+      """
+      ## Temporary root.
+      self.root = copy_engine_apps(Path(tempfile.mkdtemp(prefix="capsule_native_parts_")), ["sandbox_map"],
+                                   ("data", "reference"))
+      self.addCleanup(shutil.rmtree, self.root.parent, True)
+      game = self.root / "sandbox_map"
+      ## The project manifest.
+      self.project = game / "reference" / "project.json"
+      ## The bestiary.
+      self.bestiary = game / "data" / "bestiary.json"
+      data = json.loads(self.project.read_text(encoding="utf-8"))
+      data["bestiary"] = "data/bestiary.json"
+      self.project.write_text(json.dumps(data), encoding="utf-8")
+      self.bestiary.write_text(json.dumps({"schema": "capsule.bestiary/1", "entries": []}), encoding="utf-8")
+      folder = self.root / "parts"
+      (folder / "parts").mkdir(parents=True)
+      (folder / "parts" / "__init__.py").write_text("", encoding="utf-8")
+      (folder / "parts" / "extension.py").write_text(textwrap.dedent("""
+         from capsule_studio.plugins import native, registry
+
+         class Entries(native.NativePanel):
+             def form(self):
+                 bestiary = self.host.bestiary()
+                 return native.column("page", [
+                     native.text("entries", ",".join(bestiary.entry_keys())),
+                     native.text("maps", ",".join(bestiary.world.map_names())),
+                     native.button("add", "Add")])
+
+             def handle(self, event):
+                 bestiary = self.host.bestiary()
+                 entry = {"key": "fern", "species": "Sproutle"}
+                 self.host.edit("Add", bestiary.doc, lambda: bestiary.doc.data["entries"].append(entry))
+
+         class Settings(native.NativePanel):
+             def __init__(self, host, tool):
+                 super().__init__(host)
+                 self.tool = tool
+
+             def form(self):
+                 return native.column("page", [native.number("size", "Size", self.tool.size, 1, 9)])
+
+             def handle(self, event):
+                 self.tool.size = event.value
+
+         class Brush(registry.MapTool):
+             id = "brush"
+             label = "Brush"
+             size = 1
+
+             def options(self, host):
+                 return Settings(host, self)
+
+         class Plain(registry.MapTool):
+             id = "plain"
+             label = "Plain"
+
+         def register(ctx):
+             ctx.add_bestiary_tab("entries", "Entries", Entries)
+             ctx.add_map_tool(Brush())
+             ctx.add_map_tool(Plain())
+         """), encoding="utf-8")
+      (folder / "plugin.json").write_text(json.dumps({
+         "schema": "capsule.plugin/1", "id": "acme.parts", "version": "2027.01.01.0000", "api": 4,
+         "extension": {"module": "parts.extension"}}), encoding="utf-8")
+      ## The plugin.
+      self.reg = registry.Registry()
+      loader.load_folders(self.reg, [folder])
+      self.assertEqual(self.reg.errors, [])
+      ## The panels of the editor that asks.
+      self.panels = native_remote.Panels(self.project, self.reg)
+
+   def ask(self, part: str, panel: str, event: dict[str, Any] | None = None,
+           sources: dict[str, Any] | None = None) -> dict[str, Any]:
+      """!Asks about a panel.
+      @param part     what it is
+      @param panel    its id
+      @param event    what the user did
+      @param sources  {path: data} of the files with unsaved changes
+      @return the answer
+      """
+      view = list(native_remote.PARTS).index(part)
+      return self.panels.answer({"view": view, "part": part, "panel": panel, "sources": sources or {},
+                                 "event": event})
+
+   def test_bestiary_tab(self) -> None:
+      """!The tab reads the bestiary and its world with the editor's unsaved changes, and changes it as one step.
+      @return None
+      """
+      labels = [c.get("label") for c in self.ask("bestiary_tab", "entries")["form"]["children"]]
+      self.assertEqual(labels[0], "")
+      self.assertIn("showcase", labels[1].split(","))
+      unsaved = {"schema": "capsule.bestiary/1", "entries": [{"key": "moss", "species": "Sproutle"}]}
+      world = json.loads((self.bestiary.parent / "world.json").read_text(encoding="utf-8"))
+      first = next(iter(world["maps"]))
+      del world["maps"][first]
+      answer = self.ask("bestiary_tab", "entries", {"id": "add", "do": "press"},
+                        {str(self.bestiary): unsaved, str(self.bestiary.parent / "world.json"): world})
+      (_label, ((path, schema, data),)), = answer["steps"]
+      self.assertEqual((path, schema), (str(self.bestiary.resolve()), "capsule.bestiary/1"))
+      self.assertEqual([e["key"] for e in data["entries"]], ["moss", "fern"])
+      self.assertNotIn(first, answer["form"]["children"][1]["label"].split(","))
+      self.assertEqual(json.loads(self.bestiary.read_text(encoding="utf-8"))["entries"], [])
+
+   def test_tool_settings(self) -> None:
+      """!A tool's settings change the tool that paints; a tool without settings has no panel.
+      @return None
+      """
+      brush = self.reg.map_tools()[0]
+      self.ask("tool", brush.id)
+      answer = self.ask("tool", brush.id, {"id": "size", "do": "change", "value": 4})
+      self.assertEqual((answer["steps"], brush.size), ([], 4))
+      self.assertEqual(answer["form"]["children"][0]["value"], 4)
+      with self.assertRaisesRegex(DocumentError, "no native tool 'acme.parts/plain'"):
+         self.panels.answer({"view": 9, "part": "tool", "panel": "acme.parts/plain", "sources": {}, "event": None})
 
 
 if __name__ == "__main__":

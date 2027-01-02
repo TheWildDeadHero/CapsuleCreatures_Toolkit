@@ -1,15 +1,17 @@
 //! What a game's plugins add to the Studio's pages: their data on the World page, their tools for the map editor, and
-//! their own panels, which are pages of the Python editor and open there.
+//! their own panels, which show here as any other page.
 
 mod data_fields;
 mod data_panel;
 mod map_tools;
-mod python_page;
-mod python_view;
+mod native_form;
+mod native_page;
+mod native_view;
 
 use std::path::PathBuf;
 use std::rc::Rc;
 
+use super::battle::{BattleSession, Panel as BattlePagePanel};
 use super::game::{Game, GameRef};
 use super::page::Page;
 use super::worlds::Tab;
@@ -19,8 +21,8 @@ use crate::plugins::{self, project};
 use crate::worlds::World;
 
 pub use map_tools::map_extensions;
-pub use python_page::{BattlePanel, PythonPage};
-pub use python_view::{Deed, PythonView};
+pub use native_page::{NativeBattlePanel, NativePage};
+pub use native_view::{NativeView, Said};
 
 /// The pages of the Python editor whose panels the World page shows.
 const WORLD_HOSTS: [&str; 2] = ["studio", "map-editor"];
@@ -29,7 +31,7 @@ const WORLD_HOSTS: [&str; 2] = ["studio", "map-editor"];
 pub const ASSETS_HOST: &str = "scene-editor";
 
 /// The page of the Python editor whose panels the Battle page shows.
-pub const BATTLE_HOST: &str = "battle-editor";
+const BATTLE_HOST: &str = "battle-editor";
 
 /// The page of the Python editor whose panels the Project page shows.
 pub const PROJECT_HOST: &str = "project-settings";
@@ -77,7 +79,7 @@ pub fn loaded_text() -> String {
 }
 
 /// The plugins' panels for some pages of the Python editor.
-pub fn panels_for(hosts: &[&str]) -> Vec<Panel> {
+fn panels_for(hosts: &[&str]) -> Vec<Panel> {
    let active = plugins::active();
    active
       .iter()
@@ -89,7 +91,15 @@ pub fn panels_for(hosts: &[&str]) -> Vec<Panel> {
 pub fn tabs_for(game: &GameRef, hosts: &[&str]) -> Vec<Box<dyn Page>> {
    panels_for(hosts)
       .into_iter()
-      .map(|panel| Box::new(PythonPage::new(game, panel)) as Box<dyn Page>)
+      .map(|panel| Box::new(NativePage::new(game, panel)) as Box<dyn Page>)
+      .collect()
+}
+
+/// The plugins' panels for the Battle page.
+pub fn battle_panels(session: &Rc<BattleSession>) -> Vec<Box<dyn BattlePagePanel>> {
+   panels_for(&[BATTLE_HOST])
+      .into_iter()
+      .map(|panel| Box::new(NativeBattlePanel::new(session, panel)) as Box<dyn BattlePagePanel>)
       .collect()
 }
 
