@@ -214,7 +214,7 @@ class QtBuildTests(QtTestCase):
       with mock.patch.object(game_build, "plans", side_effect=ValueError("planned")) as plans:
          with mock.patch.object(build_bar, "ask", return_value=no) as ask:
             self.assertFalse(bar.build())
-            self.assertIn(str(folder), ask.call_args.args[2])
+            self.assertIn(str(folder.resolve()), ask.call_args.args[2])
          plans.assert_not_called()
          with mock.patch.object(build_bar, "ask", return_value=yes) as ask:
             bar.build()
