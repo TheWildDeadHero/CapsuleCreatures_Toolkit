@@ -38,7 +38,6 @@
             "name": "Flycast",
             "homepage": "https://github.com/flyinghead/flycast",
             "programs": ["flycast"],
-            "flatpak": "org.flycast.Flycast",
             "license": "GPL-2.0",
             "source": "https://github.com/flyinghead/flycast"
          },
@@ -48,7 +47,14 @@
             "homepage": "https://redream.io",
             "programs": ["redream"]
          },
-         {"id": "lxdream", "name": "lxdream", "programs": ["lxdream"]}
+         {"id": "lxdream", "name": "lxdream", "programs": ["lxdream"]},
+         {
+            "id": "flycast-flatpak",
+            "name": "Flycast (Flatpak)",
+            "homepage": "https://github.com/flyinghead/flycast",
+            "flatpak": "org.flycast.Flycast",
+            "x-note": "Last, as the editors have it: any installed Dreamcast emulator goes before the Flatpak."
+         }
       ]
    },
    "limits": {

@@ -135,6 +135,12 @@ class TargetPackageTests(unittest.TestCase):
       script = self.program(self.root / "environ.sh")
       host = hosts.Host("linux", {"PATH": str(self.root), "KOS_ENVIRON": str(script)})
       self.assertNotIn("KallistiOS", " ".join(host.missing_tools(package)))
+      # The Flatpak counts only while no emulator is installed as a program.
+      (self.root / ".local/share/flatpak/app/org.flycast.Flycast").mkdir(parents=True)
+      self.program(self.root / f"flatpak{EXE}")
+      with mock.patch.object(Path, "home", lambda: self.root):
+         host = hosts.Host("linux", {"PATH": str(self.root), "KOS_ENVIRON": str(script)})
+      self.assertEqual(host.emulators(package)[0].command, ["flatpak", "run", "org.flycast.Flycast"])
       for program in ("lxdream", "redream", "flycast"):
          path = self.program(self.root / f"{program}{EXE}")
          self.assertEqual([Path(w) for w in host.emulators(package)[0].command], [path])

@@ -31,6 +31,8 @@ EXE_SUFFIX = ".exe"
 WINE = "wine"
 ## Where Flatpak keeps applications: for everyone, and for one person (below the home folder).
 FLATPAK_FOLDERS = ("/var/lib/flatpak/app", "{home}/.local/share/flatpak/app")
+## The program that starts them, named as a person would type it.
+FLATPAK = "flatpak"
 ## A version in a program's answer.
 VERSION = re.compile(r"(\d+)\.(\d+)")
 ## Seconds a program has to tell its version.
@@ -223,11 +225,10 @@ class Host:
       @param app_id  its Flatpak id
       @return the command, or None
       """
-      flatpak = self._which("flatpak")
       folders = [self._expanded(f, self._names) for f in FLATPAK_FOLDERS]
-      if flatpak is None or not any(f is not None and (f / app_id).is_dir() for f in folders):
+      if self._which(FLATPAK) is None or not any(f is not None and (f / app_id).is_dir() for f in folders):
          return None
-      return [flatpak, "run", app_id]
+      return [FLATPAK, "run", app_id]
 
    def _command(self, emulator: Mapping[str, Any], names: Mapping[str, str]) -> list[str] | None:
       """!One emulator's command. The person's own variable wins, then the copy in the package (the one the package

@@ -8,10 +8,10 @@ name: turquoise
 on:
    push:
       paths: ["turquoise/**", "jade/tests/parity/**", "editor/capsule_studio/core/**",
-              ".github/workflows/turquoise.yml"]
+              "peridot/**", ".github/workflows/turquoise.yml"]
    pull_request:
       paths: ["turquoise/**", "jade/tests/parity/**", "editor/capsule_studio/core/**",
-              ".github/workflows/turquoise.yml"]
+              "peridot/**", ".github/workflows/turquoise.yml"]
    workflow_dispatch:
 
 concurrency:
