@@ -31,6 +31,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from .. import battle, engine, logic
+from .. import targets as build_targets
 from ..document import Document, DocumentError
 
 ## A parsed JSON object.
@@ -91,13 +92,12 @@ def _bc() -> Any:
 
 
 def _limit(key: str, targets: list[str] | None) -> int:
-   """!A limit of the engine's build settings on every target.
+   """!A limit on every target (core.targets.platform_limits()).
    @param key      its name
    @param targets  platform names (None: every platform)
    @return the smallest
    """
-   bs = engine.tool("build_settings")
-   return min(int(bs.platform_limits(p)[key]) for p in targets or list(bs.PLATFORMS))
+   return build_targets.strictest(key, targets or build_targets.platforms())
 
 
 def max_entries(kind: str, targets: list[str] | None = None) -> int:

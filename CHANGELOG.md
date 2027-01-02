@@ -11,7 +11,8 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
   `peridot/targets` holds today's targets in this form (GBA, Dreamcast, Linux,
   macOS, Windows, and Haiku for ProjectJasper). `python3 peridot/peridot.py`
   lists, checks and shows packages. The Python editor builds and runs games from
-  them and has no build list of its own any more; the native editors still do.
+  them, and checks a game's data against their limits; it has no build list of
+  its own any more. The native editors still do.
 - **Native panels** (plugin API 4): a plugin can describe a panel as data
   (`ctx.add_native_panel()`, `capsule_studio.plugins.native`) instead of
   building it with PySide6. Each editor can then draw it with its own

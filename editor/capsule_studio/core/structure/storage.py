@@ -9,7 +9,7 @@ record layout's bytes); "names" is one text with {n} (the box number, from
 party goes to the storage (the current box first, Structure > Recruit); the
 script statements deposit_box / withdraw_box / count_boxed / open_boxes move
 records between the party and the boxes. The platform bounds the boxes,
-their slots and their record bytes (build_settings PLATFORM_LIMITS
+their slots and their record bytes (core.targets.platform_limits()
 max_boxes / max_box_slots / max_storage_bytes), and the save image keeps
 every slot (the Boxes section: tools/save_layout.py).
 
@@ -32,6 +32,7 @@ from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any, TypedDict
 
 from .. import battle, engine, logic
+from .. import targets as build_targets
 from ..document import Document, DocumentError
 from . import stats
 
@@ -127,12 +128,8 @@ def limits(targets: list[str] | None = None) -> dict[str, int]:
    @return {"max_boxes", "max_box_slots", "max_storage_bytes"}
    @throws DocumentError for an unknown platform
    """
-   bs = engine.tool("build_settings")
-   try:
-      chosen = [bs.platform_limits(t) for t in (targets or stats.DEFAULT_TARGETS)]
-   except bs.SettingsError as e:
-      raise DocumentError(str(e)) from None
-   return {k: min(c[k] for c in chosen) for k in (BOX_LIMIT_KEY, SLOT_LIMIT_KEY, BYTES_LIMIT_KEY)}
+   chosen = targets or stats.DEFAULT_TARGETS
+   return {k: build_targets.strictest(k, chosen) for k in (BOX_LIMIT_KEY, SLOT_LIMIT_KEY, BYTES_LIMIT_KEY)}
 
 
 # -- reading ----------------------------------------------------------------------------------------------------------

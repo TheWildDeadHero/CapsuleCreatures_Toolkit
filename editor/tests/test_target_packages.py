@@ -22,7 +22,8 @@ sys.path.insert(0, str(ROOT / "editor"))
 sys.path.insert(0, str(ROOT / "peridot"))
 
 import peridot  # noqa: E402
-from capsule_studio.core import engine  # noqa: E402
+from capsule_studio.core import engine, targets  # noqa: E402
+from capsule_studio.core.document import DocumentError  # noqa: E402
 from target_packages import hosts, library, limits, manifest  # noqa: E402
 
 ## A program's suffix on the computer the tests run on.
@@ -123,6 +124,24 @@ class TargetPackageTests(unittest.TestCase):
             limits_of_engine = settings.platform_limits(package.data["platform"])
             self.assertEqual({k: package.limits.get(k) for k in limits_of_engine}, limits_of_engine)
             self.assertLessEqual(set(package.data["presets"].values()), names)
+
+   def test_the_editor_takes_limits_from_packages(self) -> None:
+      """!A platform several packages share has the strictest of their limits; one without one has the engine's."""
+      settings = engine.tool("build_settings")
+      self.assertEqual(targets.platforms(), list(settings.PLATFORMS))
+      headless = settings.platform_limits("headless")
+      self.assertEqual(targets.platform_limits("headless"), headless)
+      few = {**GBA, "platform": "desktop", "limits": {"max_stats": 12}}
+      self.write({**few, "id": "small"})
+      self.write({**few, "id": "large", "limits": {"max_stats": 20}})
+      self.write({**few, "id": "toy", "platform": "toy", "limits": {"max_stats": 3}})
+      with mock.patch.object(targets, "built_in", lambda: library.Library(self.targets)):
+         self.assertEqual(targets.strictest("max_stats", ["desktop"]), 12)
+         self.assertEqual(targets.strictest("max_stats", ["desktop", "toy"]), 3)
+         self.assertEqual(targets.loosest("max_stats"), headless["max_stats"])
+         self.assertEqual(targets.platforms()[-1], "toy")
+         with self.assertRaises(DocumentError):
+            targets.platform_limits("vita")
 
    def test_new_games(self) -> None:
       """!A new game starts with the five targets of D-1 section 7."""
