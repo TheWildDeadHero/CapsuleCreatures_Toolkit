@@ -9,8 +9,8 @@
                                          a console's game in one of its emulators); --emulator CMD
                                          names the emulator's command instead of looking for one
     build GAME --list                    the targets this computer builds, their presets and what is missing
-    build GAME --own-packages            lets the build use target packages the game brings along; without it, a
-                                         target of the game's own is refused
+    build GAME --own-packages            lets the build use target packages that did not come with the editor: the
+                                         game's own and imported ones; without it, such a target is refused
     build GAME --dry-run                 print the commands without running them
 """
 from __future__ import annotations
@@ -42,7 +42,8 @@ def register(sub: argparse._SubParsersAction) -> None:
                   help="Build and Debug: the debug preset, then start the result")
    p.add_argument("--emulator", default=None, metavar="CMD", help="the emulator's command for --run")
    p.add_argument("--own-packages", action="store_true",
-                  help="trust the target packages the game brings along (building with one runs its programs)")
+                  help="trust the target packages the game brings along and imported ones (building with one "
+                       "runs its programs)")
    p.add_argument("--list", action="store_true", help="list the targets this computer builds and stop")
    p.add_argument("--dry-run", action="store_true", help="print the commands without running them")
    p.set_defaults(run=cmd_build)
@@ -50,7 +51,7 @@ def register(sub: argparse._SubParsersAction) -> None:
 
 def _listed(game: str) -> list[game_build.BuildTarget]:
    """!What --list shows.
-   @param game  the game's reference/project.json, or its folder (any other path lists the built-in targets)
+   @param game  the game's reference/project.json, or its folder (any other path lists the targets every game can use)
    @return targets
    """
    try:
@@ -67,8 +68,9 @@ def cmd_build(args: argparse.Namespace) -> int:
    """
    if args.list:
       for t in _listed(args.game):
-         if t.package.external and not args.own_packages:
-            print(f"{t.target_id}: {t.title} ({t.debug_preset} / {t.release_preset}) - the game's own, "
+         if t.package.needs_trust and not args.own_packages:
+            source = "imported" if t.package.imported else "the game's own"
+            print(f"{t.target_id}: {t.title} ({t.debug_preset} / {t.release_preset}) - {source}, "
                   "needs --own-packages")
             continue
          missing = game_build.build_problems(t)
@@ -82,7 +84,8 @@ def cmd_build(args: argparse.Namespace) -> int:
    try:
       own = [] if args.own_packages else game_build.own_targets(args.game, ids)
       if own:
-         raise CommandError("the game brings its own target packages: " + ", ".join(str(t.package.folder) for t in own)
+         raise CommandError("these target packages did not come with the editor: "
+                            + ", ".join(str(t.package.folder) for t in own)
                             + "; building with them runs their programs (--own-packages allows it)")
       builds = game_build.plans(args.game, ids, debug=args.debug or args.start, run=args.start, command=command)
    except KeyError as e:

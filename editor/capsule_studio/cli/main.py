@@ -47,6 +47,8 @@ COMMAND_MODULES = ["assets_cmds", "sprite_cmds", "text_cmds", "world_cmds", "fie
                    "exclude_cmds",
                    # the Studio's Build and Build and Debug buttons (core.game_build)
                    "build_cmds",
+                   # the targets those buttons build for, and importing more (core.targets, peridot/)
+                   "target_cmds",
                    # the engine's bestiary module: a game's bestiary (core.bestiary, the Bestiary page)
                    "bestiary_cmds",
                    # the world's worlds tree: worlds, regions, subregions and their rules (core.world_regions)

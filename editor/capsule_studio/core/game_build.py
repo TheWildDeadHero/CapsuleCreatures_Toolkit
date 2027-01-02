@@ -141,8 +141,8 @@ def _from_package(package: TargetPackage) -> BuildTarget:
 
 
 def targets(game: Path | None = None) -> list[BuildTarget]:
-   """!The targets this computer can build, this computer's own first, those a game brings along last.
-   @param game  the game's folder, or None for the built-in targets only
+   """!The targets this computer can build, this computer's own first, imported ones and those a game brings along last.
+   @param game  the game's folder, or None for the targets every game can use
    @return targets
    @throws ValueError when one of the game's own packages does not fit
    """
@@ -154,14 +154,15 @@ def targets(game: Path | None = None) -> list[BuildTarget]:
 
 
 def own_targets(path: str | Path, target_ids: Sequence[str] | None) -> list[BuildTarget]:
-   """!The targets among some that the game brings along: to be asked about before anything of theirs runs.
+   """!The targets among some that did not come with the editor, but with the game or by an import: to be asked about
+   before anything of theirs runs.
    @param path        the game's reference/project.json, or its folder
    @param target_ids  ids, or None for all
    @return targets
    @throws ValueError when one of the game's own packages does not fit
    """
    return [t for t in targets(_game_or_none(path))
-           if t.package.external and (target_ids is None or t.target_id in target_ids)]
+           if t.package.needs_trust and (target_ids is None or t.target_id in target_ids)]
 
 
 def host_target() -> BuildTarget:

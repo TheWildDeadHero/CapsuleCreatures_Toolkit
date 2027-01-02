@@ -24,7 +24,7 @@ from capsule_studio.core.structure import stats  # noqa: E402
 ## A game's project manifest for the tests.
 MANIFEST = '{"schema": "capsule.project/1", "name": "demo"}'
 ## The Dreamcast, which Windows does not build: made from its package, so the tests run there too.
-DREAMCAST = game_build._from_package(targets.built_in().game("dreamcast"))
+DREAMCAST = game_build._from_package(targets.installed().game("dreamcast"))
 ## Exit status of a step made to fail.
 FAIL_STATUS = 3
 
@@ -70,7 +70,7 @@ class GameBuildTests(unittest.TestCase):
       @param changes  manifest keys that differ
       @return the package's folder
       """
-      data = dict(targets.built_in().game("gba").data)
+      data = dict(targets.installed().game("gba").data)
       del data["docs"]
       emulator = {"id": "mine", "name": "Mine", "programs": ["my-emulator"]}
       data.update({"id": "my-handheld", "name": "My Handheld", "order": 0, "limits": {"max_stats": 7},

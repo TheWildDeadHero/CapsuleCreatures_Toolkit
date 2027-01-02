@@ -1,8 +1,9 @@
-"""!Finding target packages: the built-in ones, and those a game brings along."""
+"""!Finding target packages: the built-in ones, imported ones, and those a game brings along."""
 from __future__ import annotations
 
 import json
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 
 from . import limits, manifest
@@ -16,13 +17,25 @@ PROJECT_MANIFEST = Path("reference") / "project.json"
 PACKAGES_KEY = "target_packages"
 
 
+def newer(package: TargetPackage, other: TargetPackage) -> bool:
+   """!Whether a package is newer than another.
+   @param package  the package
+   @param other    the other one
+   @return True when its version is later (calendar versions sort as texts)
+   """
+   return package.data["version"] > other.data["version"]
+
+
 class Library:
    """!The packages an editor or a build knows, each checked and with its `extends` applied."""
 
-   def __init__(self, built_in: Path = BUILT_IN, external: Sequence[Path] = ()) -> None:
+   def __init__(self, built_in: Path = BUILT_IN, external: Sequence[Path] = (),
+                imported: Sequence[Path] = ()) -> None:
       """!Reads the packages.
       @param built_in  the folder of built-in packages
       @param external  folders of packages a game brings along
+      @param imported  folders of packages the person imported. One takes the place of a built-in package when it is
+                       newer; a game's own package goes before an imported one
       @throws PackageError for a package that does not fit, or an id used twice
       """
       ## The limit registry.
@@ -38,10 +51,26 @@ class Library:
          if other is not None:
             raise PackageError(f"two packages are called {package.target_id}: {other.folder} and {package.folder}")
          self._read[package.target_id] = package
+      for folder in imported:
+         self._take(manifest.read(folder, external=True, imported=True))
       for target_id in self._read:
          self.packages[target_id] = self._whole(target_id, [])
       for package in self.packages.values():
          self._check(package)
+
+   def _take(self, package: TargetPackage) -> None:
+      """!Takes an imported package in, unless the one that is there goes before it.
+      @param package  the package
+      @return None
+      @throws PackageError when two imported packages have one id
+      """
+      other = self._read.get(package.target_id)
+      if other is None:
+         self._read[package.target_id] = package
+      elif other.imported:
+         raise PackageError(f"two packages are called {package.target_id}: {other.folder} and {package.folder}")
+      elif not other.external and newer(package, other):
+         self._read[package.target_id] = replace(package, external=False)
 
    def _whole(self, target_id: str, chain: list[str]) -> TargetPackage:
       """!A package with its `extends` applied, from the far end of the chain on.

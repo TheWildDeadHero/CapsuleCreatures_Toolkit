@@ -135,7 +135,7 @@ class TargetPackageTests(unittest.TestCase):
       self.write({**few, "id": "small"})
       self.write({**few, "id": "large", "limits": {"max_stats": 20}})
       self.write({**few, "id": "toy", "platform": "toy", "limits": {"max_stats": 3}})
-      with mock.patch.object(targets, "built_in", lambda: library.Library(self.targets)):
+      with mock.patch.object(targets, "installed", lambda: library.Library(self.targets)):
          self.assertEqual(targets.strictest("max_stats", ["desktop"]), 12)
          self.assertEqual(targets.strictest("max_stats", ["desktop", "toy"]), 3)
          self.assertEqual(targets.loosest("max_stats"), headless["max_stats"])
