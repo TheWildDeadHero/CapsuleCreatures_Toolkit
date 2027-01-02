@@ -1,7 +1,9 @@
 using System.Runtime.InteropServices;
 using Agate.App.Controls;
 using Agate.App.Native;
+using Agate.App.Views;
 using Jade.Core.Pages;
+using Jade.Core.Pages.Native;
 
 namespace Agate.App;
 
@@ -64,7 +66,15 @@ internal static class Program
       {
          size = (uint)Marshal.SizeOf<CommonControls>(), classes = SystemCode.COMMON_CLASSES,
       });
-      MainWindow window = new(new Studio(UserSettings.of_user));
+      UserSettings settings = UserSettings.of_user;
+
+      // Before the first use the user chooses how the program looks.
+      if (StudioViews.chosen(settings, View.APPLICATION) is null && !ViewChoice.ask_first(settings))
+      {
+         return;
+      }
+
+      MainWindow window = new(new Studio(settings));
       Win32.ShowWindow(window.handle, ShowMode.SHOW);
 
       if (file is not null)

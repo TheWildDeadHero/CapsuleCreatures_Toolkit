@@ -52,6 +52,12 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
   list's actions as icons, in its context menu and on keys. The Python
   editor's layout stays as the other view. The first start asks which one to
   use, and the settings change it at any time. Plugins for plugin API 4 load.
+- **Classic Windows view in ProjectAgate**: the program now looks and works
+  like other programs for older Windows: a toolbar, a tree of every page,
+  panes that can be closed and resized, a list's actions above it, in its
+  context menu and on keys, and a status bar. The Python editor's layout
+  stays as the other view. The first start asks which one to use, and
+  Tools > Options changes it at any time.
 - The Field frame's Steps page names the hook run as a script releases the
   field, and the hooks that translate a game's own metatile and movement type
   numbers for a script's map edits. Needs an engine with D-36 §3.2 F4c.

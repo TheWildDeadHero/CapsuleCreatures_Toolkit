@@ -188,6 +188,11 @@ internal static class KeyNames
    /// <summary>The key with a name as menus write it ("S", "1", "F5", "Delete"), or null.</summary>
    public static int? find(string name)
    {
+      if (name == ",")
+      {
+         return InputCode.KEY_COMMA;
+      }
+
       if (name.Length == 1)
       {
          return char.ToUpperInvariant(name[0]);

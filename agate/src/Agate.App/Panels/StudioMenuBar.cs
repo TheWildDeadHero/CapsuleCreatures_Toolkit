@@ -12,6 +12,7 @@ internal sealed unsafe class StudioMenuBar(Element window, Func<IReadOnlyList<Ja
 {
    private Menu? bar;
    private string? shown;
+   private string? shown_titles;
 
    /// <summary>The system's handle of the keys.</summary>
    public nint shortcuts { get; private set; }
@@ -45,8 +46,24 @@ internal sealed unsafe class StudioMenuBar(Element window, Func<IReadOnlyList<Ja
       Win32.DrawMenuBar(window.handle);
       bar?.remove();
       bar = made;
+      string titles = string.Join('\n', menus.Select(menu => menu.title));
+
+      if (titles != shown_titles)
+      {
+         // ReactOS draws the menus of before while the window is filled.
+         shown_titles = titles;
+         MessageLoop.later(redraw);
+      }
+
       Win32.DestroyAcceleratorTable(shortcuts);
       shortcuts = make_shortcuts(made.shortcuts.ToList());
+   }
+
+   /// <summary>Draws the bar again, with the frame it is part of.</summary>
+   private void redraw()
+   {
+      const int WHOLE_FRAME = 1;
+      Win32.SendMessageW(window.handle, WindowMessage.PAINT_FRAME, WHOLE_FRAME, 0);
    }
 
    private static string describe(IReadOnlyList<MenuEntry> entries)
@@ -66,6 +83,8 @@ internal sealed unsafe class StudioMenuBar(Element window, Func<IReadOnlyList<Ja
 
    private void choose(int[] place)
    {
+      // A menu leaves the keyboard where it is: what is being typed there counts.
+      TextBox.hand_in_typing();
       IReadOnlyList<MenuEntry> entries = read()[place[0]].entries;
 
       foreach (int index in place[1..^1])

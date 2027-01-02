@@ -27,10 +27,14 @@ internal sealed class MapTree : Window
    private string? built_for;
 
    /// <summary>Creates the tree.</summary>
-   public MapTree(Element parent, Tips tips) : base(parent)
+   /// <param name="parent">The window it is in.</param>
+   /// <param name="tips">The tips of the map editor.</param>
+   /// <param name="has_title">Whether what is around it has a title, so that it needs none itself.</param>
+   public MapTree(Element parent, Tips tips, bool has_title) : base(parent)
    {
       heading = new Label(this, "Maps (type to filter)");
-      filter = new TextBox(this);
+      heading.show(!has_title);
+      filter = new TextBox(this) { hint = has_title ? "Type to filter" : "" };
       tree = new TreeList(this)
       {
          can_drag = true,
@@ -63,7 +67,12 @@ internal sealed class MapTree : Window
    protected override void arrange(int w, int h)
    {
       PixelRect space = new(0, 0, w, h);
-      heading.place(Metrics.take_top(ref space, Metrics.LINE));
+
+      if (heading.is_visible)
+      {
+         heading.place(Metrics.take_top(ref space, Metrics.LINE));
+      }
+
       filter.place(Metrics.take_top(ref space));
       PixelRect buttons = Metrics.take_bottom(ref space);
       new_map.place(Metrics.take_left(ref buttons, (w - Metrics.SPACING) / 2));

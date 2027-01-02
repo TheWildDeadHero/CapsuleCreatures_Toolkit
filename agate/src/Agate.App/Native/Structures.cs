@@ -327,6 +327,27 @@ internal unsafe struct TipRequest
    public nint data;
 }
 
+/// <summary>A button of a toolbar (TBBUTTON, as 32-bit programs know it).</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal unsafe struct ToolButton
+{
+   public int image;
+   public int command;
+   public byte state;
+   public byte style;
+   public ushort reserved;
+   public nint data;
+   public char* text;
+}
+
+/// <summary>What happened to a toolbar's button (NMTOOLBARW, its first fields).</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct ToolNotification
+{
+   public Notification header;
+   public int item;
+}
+
 /// <summary>An entry about to be drawn (NMTVCUSTOMDRAW, NMLVCUSTOMDRAW: the fields both have).</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct DrawNotification

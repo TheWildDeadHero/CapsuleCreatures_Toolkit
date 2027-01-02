@@ -1,3 +1,4 @@
+using Agate.App.Classic;
 using Agate.App.Controls;
 using Agate.App.Native;
 using Agate.App.Panels;
@@ -11,6 +12,7 @@ namespace Agate.App.Maps;
 
 /// <summary>
 /// The map editor: the maps on the left, the map and its tools in the middle, the layers and the palette on the right.
+/// In the Windows view it is the middle alone, and the others are panes of the page around it.
 /// </summary>
 internal sealed class MapView : Window
 {
@@ -23,6 +25,13 @@ internal sealed class MapView : Window
 
    /// <summary>The settings of a tool take at most this part of the height.</summary>
    private const int OPTIONS_PART = 3;
+
+   /// <summary>Height of the tabs above the palette.</summary>
+   private const int SETTINGS_HEIGHT = 262;
+
+   private const string MAPS = "map/maps";
+   private const string LAYERS = "map/layers";
+   private const string METATILES = "map/metatiles";
 
    /// <summary>Space beside the text of a tool, and of a check box.</summary>
    private const int TOOL_EDGES = 14;
@@ -40,7 +49,11 @@ internal sealed class MapView : Window
 
    private readonly MapTree maps;
    private readonly MapCanvas canvas;
-   private readonly MapSidePane side;
+   private readonly MapSettingsPane settings;
+   private readonly PalettePane palette;
+
+   /// <summary>The tools, as the buttons of a bar in the Windows view and else as buttons of their own.</summary>
+   private readonly ToolBar? tool_bar;
    private readonly List<CheckBox> tools = [];
    private readonly List<(CheckBox button, AddedTool tool)> added_tools = [];
    private readonly Tips tips;
@@ -58,8 +71,6 @@ internal sealed class MapView : Window
    private AddedTool? options_of;
    private FormPanel? options_form;
    private PanelView? options;
-   private MapSession? session;
-
    private int left_width = 190;
    private int right_width = 270;
 
@@ -67,12 +78,17 @@ internal sealed class MapView : Window
    private int resized;
 
    /// <summary>Creates the editor.</summary>
-   public MapView(Element parent) : base(parent)
+   /// <param name="parent">The window it is in.</param>
+   /// <param name="pane_of">Gives the windows its panes are made in, for the Windows view; null: they are beside
+   /// the map.</param>
+   public MapView(Element parent, Func<string, Element>? pane_of = null) : base(parent)
    {
+      bool is_native = pane_of is not null;
       tips = new Tips(this);
-      maps = new MapTree(this, tips);
+      maps = new MapTree(pane_of?.Invoke(MAPS) ?? this, tips, is_native);
+      tool_bar = is_native ? new ToolBar(this, true) : null;
 
-      foreach ((MapTool tool, string label, string tip) in tool_buttons)
+      foreach ((MapTool tool, string label, string tip) in is_native ? [] : tool_buttons)
       {
          CheckBox button = new(this, label, () => choose_tool(tool), true);
          tips.add(button, tip);
@@ -89,7 +105,8 @@ internal sealed class MapView : Window
       summary = new Controls.Label(this, "", true);
       problem = new Controls.Label(this, "", true, LabelLook.Error);
       notices = new Controls.Label(this, "", true, LabelLook.Warning);
-      side = new MapSidePane(this, tips);
+      settings = new MapSettingsPane(pane_of?.Invoke(LAYERS) ?? this, tips);
+      palette = new PalettePane(pane_of?.Invoke(METATILES) ?? this, tips);
       tips.add(zoom, "Zoom (also Ctrl and the mouse wheel)");
 
       tips.add(overlay, "What is drawn over painted cells: the attribute chosen on the attribute layer, or what " +
@@ -99,9 +116,33 @@ internal sealed class MapView : Window
       overlay.changed += choose_overlay;
       zoom.changed += () => canvas.zoom = MapCanvas.ZOOM_LEVELS[zoom.selected];
       canvas.zoomed += show_zoom;
-      canvas.hovered += cell => cell_info.text = cell is Cell under ? session?.describe(under) ?? "" : "";
+      canvas.hovered += cell => describe(cell is Cell under ? session?.describe(under) ?? "" : "");
+
+      if (is_native)
+      {
+         // These are buttons of the bar, and the status bar tells of the cell.
+         grid.show(false);
+         fade.show(false);
+         cell_info.show(false);
+      }
+
       refresh();
    }
+
+   /// <summary>Raised with what the cell under the mouse holds.</summary>
+   public event Action<string>? described;
+
+   /// <summary>The world shown, or null.</summary>
+   public MapSession? session { get; private set; }
+
+   /// <summary>The panes beside the map in the Windows view.</summary>
+   public IReadOnlyList<DockPart> parts =>
+   [
+      new DockPart(MAPS, "Maps", new DockPane(DockSide.Left, left_width), maps),
+      new DockPart(LAYERS, "Layers and border", new DockPane(DockSide.Right, right_width, height: SETTINGS_HEIGHT),
+                   settings),
+      new DockPart(METATILES, "Metatiles", new DockPane(DockSide.Right, right_width, true), palette),
+   ];
 
    /// <summary>Shows another world, or none.</summary>
    public void open(MapSession? wanted)
@@ -130,20 +171,36 @@ internal sealed class MapView : Window
    protected override void arrange(int w, int h)
    {
       PixelRect space = new(0, 0, w, h);
-      int widest = Math.Max(NARROWEST_PANE, (space.w - NARROWEST_MAP) / 2);
-      int left = Math.Min(left_width, widest);
-      int right = Math.Min(right_width, widest);
 
-      maps.place(Metrics.take_left(ref space, left));
-      side.place(new PixelRect(space.right - right, space.y, right, space.h));
-      space = space with { w = Math.Max(0, space.w - right - Metrics.SPACING) };
+      if (tool_bar is null)
+      {
+         arrange_panes(ref space);
+      }
 
       arrange_tools(ref space);
       notices.place(notices.is_visible ? take_text(ref space, notices) : default);
       problem.place(problem.is_visible ? take_text(ref space, problem) : default);
       summary.place(take_text(ref space, summary));
-      cell_info.place(Metrics.take_bottom(ref space, Metrics.LINE));
+
+      if (cell_info.is_visible)
+      {
+         cell_info.place(Metrics.take_bottom(ref space, Metrics.LINE));
+      }
+
       canvas.place(space);
+   }
+
+   private void arrange_panes(ref PixelRect space)
+   {
+      int widest = Math.Max(NARROWEST_PANE, (space.w - NARROWEST_MAP) / 2);
+      int left = Math.Min(left_width, widest);
+      int right = Math.Min(right_width, widest);
+
+      maps.place(Metrics.take_left(ref space, left));
+      PixelRect column = new(space.right - right, space.y, right, space.h);
+      settings.place(Metrics.take_top(ref column, SETTINGS_HEIGHT));
+      palette.place(column);
+      space = space with { w = Math.Max(0, space.w - right - Metrics.SPACING) };
    }
 
    /// <inheritdoc/>
@@ -177,6 +234,12 @@ internal sealed class MapView : Window
       }
    }
 
+   private void describe(string cell)
+   {
+      cell_info.text = cell;
+      described?.Invoke(cell);
+   }
+
    private static int width_of(Element element, int edges) => Fonts.measure(element.text).w + edges;
 
    /// <summary>Takes the room a text needs off the bottom.</summary>
@@ -189,6 +252,12 @@ internal sealed class MapView : Window
    private void arrange_tools(ref PixelRect space)
    {
       List<(Element element, int width)> row = tools.Select(t => ((Element)t, width_of(t, TOOL_EDGES))).ToList();
+
+      if (tool_bar is not null)
+      {
+         row.Add((tool_bar, tool_bar.wanted_width));
+      }
+
       row.AddRange(added_tools.Select(t => ((Element)t.button, width_of(t.button, TOOL_EDGES))));
 
       if (options is null)
@@ -208,7 +277,9 @@ internal sealed class MapView : Window
    {
       return
       [
-         (grid, width_of(grid, CHECK_EDGES)), (fade, width_of(fade, CHECK_EDGES)),
+         .. tool_bar is null
+            ? new (Element, int)[] { (grid, width_of(grid, CHECK_EDGES)), (fade, width_of(fade, CHECK_EDGES)) }
+            : [],
          (overlay_label, width_of(overlay_label, 0)), (overlay, OVERLAY_WIDTH), (zoom, ZOOM_WIDTH),
       ];
    }
@@ -239,6 +310,11 @@ internal sealed class MapView : Window
    /// <summary>The pane whose edge is at a place: -1 left, 1 right, 0 none.</summary>
    private int splitter_at(int x)
    {
+      if (tool_bar is not null)
+      {
+         return 0;
+      }
+
       (int w, _) = inner_size;
       int widest = Math.Max(NARROWEST_PANE, (w - NARROWEST_MAP) / 2);
       int left_edge = Math.Min(left_width, widest);
@@ -304,9 +380,13 @@ internal sealed class MapView : Window
    /// <summary>Has the Tab key go the way the eye does.</summary>
    private void order_controls()
    {
+      Element[] bar = tool_bar is null ? [] : [tool_bar];
+      Element[] before = tool_bar is null ? [maps] : [];
+      Element[] after = tool_bar is null ? [settings, palette] : [];
       stack([
-         maps, .. tools, .. added_tools.Select(t => t.button), .. options is null ? Array.Empty<Element>() : [options],
-         grid, fade, overlay_label, overlay, zoom, canvas, cell_info, summary, problem, notices, side,
+         .. before, .. bar, .. tools, .. added_tools.Select(t => t.button),
+         .. options is null ? Array.Empty<Element>() : [options],
+         grid, fade, overlay_label, overlay, zoom, canvas, cell_info, summary, problem, notices, .. after,
       ]);
    }
 
@@ -362,7 +442,8 @@ internal sealed class MapView : Window
    {
       maps.show(session);
       canvas.show(session);
-      side.show(session);
+      settings.show(session);
+      palette.show(session);
       string old_texts = summary.text + problem.text + notices.text;
       summary.text = session?.summary() ?? "";
       problem.text = session?.error is string error ? $"Not compiling: {error}" : "";
@@ -388,13 +469,44 @@ internal sealed class MapView : Window
          tools[i].is_checked = session?.added_tool is null && tool_buttons[i].tool == current;
       }
 
+      show_tool_bar();
+
       foreach ((CheckBox button, AddedTool tool) in added_tools)
       {
          button.is_checked = tool == session?.added_tool;
       }
 
       show_options();
-      side.show_pick();
+      settings.show_pick();
+      palette.show_pick();
       canvas.refresh_hover();
+   }
+
+   /// <summary>Shows the tools, and how the map is shown, in the bar.</summary>
+   private void show_tool_bar()
+   {
+      MapTool? current = session?.added_tool is null ? session?.tool : null;
+      tool_bar?.show(
+      [
+         .. tool_buttons.Select(button => new ToolItem(Icons.of(button.tool), $"{button.label}: {button.tip}",
+                                                       () => choose_tool(button.tool))
+         {
+            is_pushed = button.tool == current,
+         }),
+         null,
+         new ToolItem(Glyph.Grid, "Grid: lines between the cells", () => turn(grid)) { is_pushed = grid.is_checked },
+         new ToolItem(Glyph.Fade, "Fade: layers in front of the current one are faint", () => turn(fade))
+         {
+            is_pushed = fade.is_checked,
+         },
+      ]);
+   }
+
+   /// <summary>Ticks a box that is not on the screen, or takes the tick away.</summary>
+   private void turn(CheckBox box)
+   {
+      box.is_checked = !box.is_checked;
+      box.on_command(ButtonCode.CLICKED);
+      show_tool_bar();
    }
 }

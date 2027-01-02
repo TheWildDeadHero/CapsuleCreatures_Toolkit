@@ -4,6 +4,7 @@ namespace Agate.App.Native;
 internal static class WindowMessage
 {
    public const uint DESTROY = 0x0002;
+   public const uint ACTIVATE = 0x0006;
    public const uint FOCUS_GOT = 0x0007;
    public const uint FOCUS_LOST = 0x0008;
    public const uint SET_TEXT = 0x000C;
@@ -17,7 +18,12 @@ internal static class WindowMessage
    public const uint SET_REDRAW = 0x000B;
    public const uint SET_FONT = 0x0030;
    public const uint NOTIFY = 0x004E;
+   public const uint PAINT_FRAME = 0x0085;
    public const uint KEY_DOWN = 0x0100;
+
+   /// <summary>A key goes down while Alt is held.</summary>
+   public const uint ALT_KEY_DOWN = 0x0104;
+
    public const uint COMMAND = 0x0111;
    public const uint SCROLL_ACROSS = 0x0114;
    public const uint SCROLL_DOWN = 0x0115;
@@ -46,6 +52,10 @@ internal static class WindowMessage
 internal static class WindowStyle
 {
    public const uint TAB_STOP = 0x00010000;
+
+   /// <summary>The first of the controls the arrow keys go through.</summary>
+   public const uint GROUP = 0x00020000;
+
    public const uint SCROLL_DOWN = 0x00200000;
    public const uint SCROLL_ACROSS = 0x00100000;
    public const uint CLIP_CHILDREN = 0x02000000;
@@ -94,6 +104,7 @@ internal static class ButtonCode
 {
    public const uint STYLE_DEFAULT = 0x0001;
    public const uint STYLE_CHECK = 0x0003;
+   public const uint STYLE_RADIO = 0x0009;
    public const uint STYLE_LEFT = 0x0100;
    public const uint STYLE_LOOKS_PUSHED = 0x1000;
    public const uint STYLE_WRAPS = 0x2000;
@@ -266,6 +277,47 @@ internal static class TabCode
    public const int SELECTION_CHANGED = -551;
 }
 
+/// <summary>Toolbars (TBSTYLE_*, CCS_*, BTNS_*, TB_*, TBN_*).</summary>
+internal static class ToolCode
+{
+   public const uint STYLE_TIPS = 0x0100;
+   public const uint STYLE_FLAT = 0x0800;
+   public const uint STYLE_TEXT_BESIDE = 0x1000;
+   public const uint STYLE_KEEPS_SIZE = 0x0004;
+   public const uint STYLE_KEEPS_PLACE = 0x0008;
+   public const uint STYLE_NO_LINE = 0x0040;
+   public const int EX_ARROWS = 0x0001;
+
+   /// <summary>Only buttons that ask for it show their text.</summary>
+   public const int EX_SOME_TEXTS = 0x0008;
+
+   public const byte STATE_ENABLED = 0x04;
+   public const int BUTTON_LINE = 0x01;
+   public const int BUTTON_HAS_ARROW = 0x08;
+   public const int BUTTON_FITS = 0x10;
+   public const int BUTTON_SHOWS_TEXT = 0x40;
+   public const int BUTTON_IS_ARROW = 0x80;
+   public const uint ENABLE = 0x0401;
+   public const uint PUSH = 0x0402;
+   public const uint DELETE = 0x0416;
+   public const uint COUNT = 0x0418;
+   public const uint BUTTON_RECT = 0x041D;
+   public const uint SET_BUTTON_SIZE = 0x041E;
+   public const uint FIT = 0x0421;
+   public const uint SET_IMAGES = 0x0430;
+   public const uint ADD = 0x0444;
+   public const uint SET_EXTENDED_STYLE = 0x0454;
+   public const int ARROW_PRESSED = -710;
+   public const int WANTS_TIP = -719;
+}
+
+/// <summary>Status bars (SB_*).</summary>
+internal static class StatusCode
+{
+   public const uint SET_PARTS = 0x0404;
+   public const uint SET_TEXT = 0x040B;
+}
+
 /// <summary>Tips (TTS_*, TTF_*, TTM_*).</summary>
 internal static class TipCode
 {
@@ -389,6 +441,10 @@ internal static class InputCode
    public const int KEY_SUBTRACT = 0x6D;
    public const int KEY_F1 = 0x70;
    public const int KEY_F2 = 0x71;
+   public const int KEY_COMMA = 0xBC;
+
+   /// <summary>Added to a key's number while Alt is held.</summary>
+   public const int WITH_ALT = 0x10000;
 
    public const byte ACCELERATOR_VIRTUAL_KEY = 0x01;
    public const byte ACCELERATOR_SHIFT = 0x04;
@@ -451,6 +507,8 @@ internal static class SystemCode
 
    /// <summary>Drawing a frame (EDGE_*, BF_*).</summary>
    public const uint EDGE_ETCHED = 0x0006;
+   public const uint EDGE_RAISED_THIN = 0x0004;
+   public const uint EDGE_SUNKEN_THIN = 0x0002;
    public const uint EDGE_ALL_ROUND = 0x000F;
 
    /// <summary>Pictures of a list (ILC_*).</summary>

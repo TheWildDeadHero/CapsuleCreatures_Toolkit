@@ -6,18 +6,11 @@ using Jade.Core.Worlds;
 
 namespace Agate.App.Maps;
 
-/// <summary>
-/// The pane beside the map: a tab with its layers and what is painted on the current one, a tab with the border and the
-/// map's settings, and below them the tilesets and the palette.
-/// </summary>
-internal sealed class MapSidePane : Window
+/// <summary>The tilesets of the map and their metatiles, from which the user picks what is painted.</summary>
+internal sealed class PalettePane : Window
 {
-   private const int TABS_HEIGHT = 262;
    private const int TILESETS_WIDTH = 78;
 
-   private readonly TabbedWindows tabs;
-   private readonly LayerPane layers;
-   private readonly BorderPane border;
    private readonly Button choose;
    private readonly Label tilesets;
    private readonly PaletteView palette;
@@ -25,12 +18,8 @@ internal sealed class MapSidePane : Window
    private MapSession? session;
 
    /// <summary>Creates the pane.</summary>
-   public MapSidePane(Element parent, Tips tips) : base(parent)
+   public PalettePane(Element parent, Tips tips) : base(parent)
    {
-      // The pages come first: a window made earlier lies in front of the tabs.
-      layers = new LayerPane(this, tips);
-      border = new BorderPane(this, tips);
-      tabs = new TabbedWindows(this, ("Layers", layers), ("Border and map", border));
       choose = new Button(this, "Tilesets...", choose_tilesets);
       tilesets = new Label(this);
       palette = new PaletteView(this);
@@ -43,8 +32,6 @@ internal sealed class MapSidePane : Window
    public void show(MapSession? shown)
    {
       session = shown;
-      layers.show(session);
-      border.show(session);
       palette.show(session);
       List<string> uses = session?.palette.Select(section => section.tileset).ToList() ?? [];
       tilesets.text = session?.map is null ? "" : uses.Count > 0 ? string.Join(", ", uses) : "none yet";
@@ -56,7 +43,6 @@ internal sealed class MapSidePane : Window
    /// <summary>Shows what is painted next.</summary>
    public void show_pick()
    {
-      layers.show_field();
       palette.refresh_pick();
       show_name(null);
    }
@@ -65,7 +51,6 @@ internal sealed class MapSidePane : Window
    protected override void arrange(int w, int h)
    {
       PixelRect space = new(0, 0, w, h);
-      tabs.place(Metrics.take_top(ref space, TABS_HEIGHT));
       PixelRect row = Metrics.take_top(ref space);
       choose.place(Metrics.take_left(ref row, TILESETS_WIDTH));
       tilesets.place(row with { y = row.y + Metrics.TEXT_DROP, h = Metrics.LINE });

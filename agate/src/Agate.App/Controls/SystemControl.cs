@@ -59,6 +59,11 @@ internal abstract class SystemControl : Element
    {
    }
 
+   /// <summary>The same for a control with several buttons.</summary>
+   /// <param name="code">What happened.</param>
+   /// <param name="id">The number of the button.</param>
+   public virtual void on_command(int code, int id) => on_command(code);
+
    /// <summary>Handles what a common control tells its window.</summary>
    /// <returns>The answer, or null for the usual one.</returns>
    public virtual nint? on_notify(int code, nint details) => null;
@@ -207,6 +212,26 @@ internal sealed class CheckBox : Button
    }
 }
 
+/// <summary>One of several choices that exclude each other. The arrow keys go from one to the next.</summary>
+internal sealed class RadioButton : Button
+{
+   /// <summary>Creates the choice.</summary>
+   /// <param name="parent">The window it is in.</param>
+   /// <param name="label">Its text.</param>
+   /// <param name="click">What choosing it does.</param>
+   /// <param name="is_first">Whether it is the first of the choices.</param>
+   public RadioButton(Element parent, string label, Action click, bool is_first) : base(
+      parent, label, click, ButtonCode.STYLE_RADIO | (is_first ? WindowStyle.GROUP : 0))
+   {
+   }
+
+   /// <summary>Whether it is the chosen one.</summary>
+   public bool is_checked
+   {
+      set => send(ButtonCode.SET_CHECK, value ? 1 : 0);
+   }
+}
+
 /// <summary>What a <see cref="TextBox"/> is for.</summary>
 /// <param name="is_multiline">Whether it holds several lines; Enter then starts a new one.</param>
 /// <param name="is_mono">Whether its letters have one width.</param>
@@ -272,6 +297,15 @@ internal sealed unsafe class TextBox : SystemControl
 
    /// <summary>Selects the whole text, so typing replaces it.</summary>
    public void select_all() => send(TextCode.EDIT_SELECT, 0, -1);
+
+   /// <summary>Takes what is being typed as given, where the keyboard is in a text box.</summary>
+   public static void hand_in_typing()
+   {
+      if (find(Win32.GetFocus()) is TextBox box)
+      {
+         box.left?.Invoke();
+      }
+   }
 
    /// <summary>Forgets what Ctrl+Z could take back, once the typing is taken.</summary>
    public void forget_typing() => send(TextCode.EDIT_FORGET_UNDO);
