@@ -22,6 +22,8 @@ struct DataTableHost: NSViewRepresentable
       view.registerForDraggedTypes([Coordinator.ROW_TYPE])
       view.on_enter = { [weak coordinator = context.coordinator] in coordinator?.activate_selected() }
       view.on_right_click = { [weak coordinator = context.coordinator] in coordinator?.click($0, $1, .right) }
+      view.on_role = { [weak coordinator = context.coordinator] in coordinator?.run($0) == true }
+      view.make_menu = { [weak coordinator = context.coordinator] in coordinator?.menu(at: $0) }
       context.coordinator.view = view
 
       let scroller = ResizingScroller()
@@ -375,6 +377,43 @@ struct DataTableHost: NSViewRepresentable
          return shown
       }
 
+      // -- its actions, in the Mac layout ---------------------------------------------------------------------------
+
+      /// Runs the action of a key for the chosen rows; says whether there is one.
+      func run(_ role: ActionRole) -> Bool
+      {
+         guard let action = table?.actions.first(where: { $0.role == role }) else
+         {
+            return false
+         }
+
+         action.is_enabled ? action.click() : NSSound.beep()
+         return true
+      }
+
+      /// The menu of a right click, which also chooses the row; rows that are chosen together stay so.
+      func menu(at row: Int) -> NSMenu?
+      {
+         guard let view, let table, !table.actions.isEmpty else
+         {
+            return nil
+         }
+
+         let is_on_row = table.rows.indices.contains(row)
+
+         if is_on_row, !view.selectedRowIndexes.contains(row)
+         {
+            view.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+         }
+
+         return RowActions.menu(table.actions, is_on_row: is_on_row)
+         { [weak self] label in
+            RowActions.run(label) { [weak self] in
+               self?.table.flatMap { !is_on_row || $0.selected == row || $0.picked.contains(row) ? $0.actions : nil }
+            }
+         }
+      }
+
       // -- dragging rows ---------------------------------------------------------------------------------------------
 
       func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting?
@@ -624,16 +663,26 @@ final class ResizingScroller: NSScrollView
    }
 }
 
-/// A table view that tells when Enter is pressed and which cell is clicked with the right button.
+/// A table view that tells when Enter or the key of an action is pressed and which cell is clicked with the right
+/// button, and has a menu for each row.
 final class KeyedTableView: NSTableView
 {
    var on_enter: () -> Void = {}
    var on_right_click: (_ row: Int, _ column: Int) -> Void = { _, _ in }
 
+   /// Runs the action of a key; says whether there is one.
+   var on_role: (ActionRole) -> Bool = { _ in false }
+   var make_menu: (_ row: Int) -> NSMenu? = { _ in nil }
+
    override func rightMouseDown(with event: NSEvent)
    {
       let place = convert(event.locationInWindow, from: nil)
       on_right_click(row(at: place), column(at: place))
+
+      if let menu = make_menu(row(at: place))
+      {
+         NSMenu.popUpContextMenu(menu, with: event, for: self)
+      }
    }
 
    override func keyDown(with event: NSEvent)
@@ -642,7 +691,7 @@ final class KeyedTableView: NSTableView
       {
          on_enter()
       }
-      else
+      else if RowActions.role(of: event).map(on_role) != true
       {
          super.keyDown(with: event)
       }

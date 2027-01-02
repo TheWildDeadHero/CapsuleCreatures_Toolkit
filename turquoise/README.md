@@ -28,10 +28,24 @@ work on a Mac yet.
 | Project | settings, code page, builds, test saves, upgrades, new games from templates, import |
 | Plugins | which plugins a game uses, their data, commands, checks and windows |
 
+## Two layouts
+
+The first start asks how the program should look; Settings (Cmd+,) changes it at any time, without closing the game:
+
+- **Mac** (the default): every page and its parts in a sidebar with a search, back and forward, the builds as buttons
+  in the toolbar, what belongs to the chosen thing in an inspector at the right (Ctrl+Cmd+I), and a page's explanation
+  behind a help button. A list's actions are below it as + and -, in its context menu and on keys (Delete, Option+Up
+  and Option+Down).
+- **Python editor**: the layout and the buttons of the Python editor, for those who use both.
+
+Both show the same pages and change the same files. The choice and the panes' sizes are kept in
+`~/Library/Application Support/CapsuleCreatures/studio.json`. `--view native`, `--view python` or `--view ask` on the
+command line shows one this time only.
+
 What differs from the Python editor:
 
-- A plugin's own panel opens in the Python editor: most are Qt windows, and the native panels of plugin API 4 aren't
-  drawn here yet. Map tools, map overlays and bestiary tabs of plugins are there only, too.
+- A plugin's own panel opens in the Python editor: the native panels of plugin API 4 aren't drawn here yet, and a plugin
+  that brings Qt windows of its own is refused. Map tools, map overlays and bestiary tabs of plugins are there only, too.
 - "Record performance" in the Help menu is left out: it measures the Python program.
 - `turquoise` has the commands of `jade`, not every command of `capsule-studio`.
 - A whole number written as `true` is refused. Python reads it as 1.
@@ -79,7 +93,8 @@ control. So the tests use a page as a person does, without a window.
 | `Sources/TurquoiseCore/Assets`, `Audio`, `Battle`, `Bestiary`, `Project`, `Plugins`, `Scripts` | what each page edits, without the page |
 | `Sources/TurquoiseCore/Panels` | the nodes, questions to the user, and `SilentHost`, which answers them in tests |
 | `Sources/TurquoiseCore/Pages`, `WorldPanels` | `Studio` (the open game), its pages, and the World page's tabs |
-| `Sources/TurquoiseApp` | the application: `Panels/` draws the nodes, `Maps/` is the map editor, `Controls/` what both share |
+| `Sources/TurquoiseCore/Pages/Native` | how the Mac layout arranges those same pages: places, panes, the actions of lists |
+| `Sources/TurquoiseApp` | the application: `Panels/` draws the nodes, `Maps/` is the map editor, `Controls/` what both share, `Native/` the Mac layout, `Views/` the choice between the layouts |
 | `Sources/TurquoiseCli` | the `turquoise` command |
 | `Sources/TurquoiseProbe` | answers the comparisons' questions; not part of the application |
 | `python/plugin_host.py` | runs plugins in a program of their own |

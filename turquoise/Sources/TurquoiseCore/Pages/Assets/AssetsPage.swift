@@ -299,6 +299,10 @@ public final class AssetsPage: StudioPage
       refresh()
    }
 
+   public override var parts: [PagePart] { data_view == nil ? pages.map { PagePart($0.id, $0.title) } : [] }
+   public override var front_part: String? { panel == nil || data_view != nil ? nil : part }
+   public override func show_part(_ id: String) { show(id) }
+
    public override func view() -> Node
    {
       if let data_view

@@ -6,7 +6,6 @@ use std::env;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
-use std::rc::Rc;
 
 use crate::engine;
 use crate::error::{Outcome, StudioError};
@@ -170,13 +169,6 @@ pub fn run_command_line(words: &[String]) -> Outcome<u8> {
       .unwrap_or(1))
 }
 
-/// The command that runs one of the Python editor's modules, for a window of its own.
-pub fn module(name: &str) -> Outcome<Command> {
-   let mut command = python()?;
-   command.args(["-m", name]);
-   Ok(command)
-}
-
 fn start() -> Outcome<Running> {
    let mut child = python()?
       .args(["-X", "utf8", "-c", ANSWERING])
@@ -245,68 +237,4 @@ pub fn ask(call: &str, question: Json) -> Result<Json, Failure> {
 pub fn stop() {
    let running = RUNNING.with_borrow_mut(Option::take);
    drop(running);
-}
-
-/// A window of the Python editor that runs beside this program.
-pub struct Window {
-   child: RefCell<Child>,
-   /// What it is, for messages.
-   title: String,
-   /// Where its error text goes.
-   log: PathBuf,
-}
-
-/// The most characters of a window's last words that are shown.
-const LAST_WORDS: usize = 600;
-
-impl Window {
-   /// Starts a module of the Python editor in a window of its own.
-   pub fn open(title: &str, name: &str, words: &[String]) -> Outcome<Rc<Self>> {
-      let failed =
-         |e: std::io::Error| StudioError::new(format!("{title}: the Python editor did not start: {e}"));
-      let started = std::time::SystemTime::now()
-         .duration_since(std::time::UNIX_EPOCH)
-         .map_or(0, |since| since.as_nanos());
-      let log = env::temp_dir().join(format!("capsule-window-{}-{started}.log", std::process::id()));
-      let errors = std::fs::File::create_new(&log).map_err(failed)?;
-      let child = module(name)?
-         .args(words)
-         .stdin(Stdio::null())
-         .stdout(Stdio::null())
-         .stderr(errors)
-         .spawn()
-         .map_err(failed)?;
-      Ok(Rc::new(Self {
-         child: RefCell::new(child),
-         title: title.to_string(),
-         log,
-      }))
-   }
-
-   /// Whether it still runs. When it ended badly, its last words are the error.
-   pub fn is_open(&self) -> Outcome<bool> {
-      let ended = self.child.borrow_mut().try_wait().ok().flatten();
-
-      match ended {
-         None => Ok(true),
-         Some(status) if status.success() => Ok(false),
-         Some(_) => {
-            let said = std::fs::read_to_string(&self.log).unwrap_or_default();
-            let said = said.trim();
-            let skipped = said.chars().count().saturating_sub(LAST_WORDS);
-            let shown: String = said.chars().skip(skipped).collect();
-            refuse!(
-               "{}: the Python editor's window closed with an error:\n{shown}",
-               self.title
-            )
-         }
-      }
-   }
-}
-
-impl Drop for Window {
-   fn drop(&mut self) {
-      // The window stays: it may hold unsaved changes of its own.
-      let _ = std::fs::remove_file(&self.log);
-   }
 }

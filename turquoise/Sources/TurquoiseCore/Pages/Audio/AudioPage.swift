@@ -143,6 +143,10 @@ public final class AudioPage: StudioPage
       ])]
    }
 
+   public override var parts: [PagePart] { document == nil ? [] : panels.map { PagePart($0.id, $0.title) } }
+   public override var front_part: String? { document == nil ? nil : shown.id }
+   public override func show_part(_ id: String) { show_panel(id) }
+
    public override func view() -> Node
    {
       guard let document else

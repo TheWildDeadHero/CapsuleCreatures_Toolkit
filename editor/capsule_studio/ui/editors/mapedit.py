@@ -14,6 +14,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from ...core import mapgroups, maps, mapview, world_regions
 from ...plugins import MapView, Registry
+from ..native_panel import NativeEditorPanel
 from ..panel import EditorPanel
 from ..qtimage import to_qimage
 from ..panes import mark_panel, split_box
@@ -648,7 +649,7 @@ class MapPanel(EditorPanel):
       ## Where extension tool buttons go.
       self._tool_bar = bar
       bar.addStretch(1)
-      ## Settings of the chosen extension tool (MapTool.options()).
+      ## Settings of the chosen extension tool (MapTool.options(), or settings_widget() of the studio's own).
       self.tool_options = QtWidgets.QStackedWidget()
       mark_panel(self.tool_options, False)   # [RZ] the tool's option strip belongs to the canvas under it
       self.tool_options.addWidget(QtWidgets.QWidget())
@@ -849,13 +850,30 @@ class MapPanel(EditorPanel):
    def current_document(self) -> Document | None:
       """!Undo / Redo target: the edited map, or the world file right after
       a change to it from this tab (map groups, a new map), so Undo takes
-      that back first.
+      that back first; the file a plugin's tool settings changed, when that
+      was the last change.
       @return Document, or None
       """
       p = self.project()
+      settings = self.tool_options.currentWidget()
+      if isinstance(settings, NativeEditorPanel) and settings.own_documents():
+         return settings.own_documents()[0]
       if p is not None and self._world_last and (p.world.undo_label() or p.world.redo_label()):
          return p.world
       return self.map_doc()
+
+   def _tool_settings(self) -> list[NativeEditorPanel]:
+      """!The settings of plugins' tools shown so far.
+      @return NativeEditorPanels
+      """
+      pages = [self.tool_options.widget(i) for i in range(self.tool_options.count())]
+      return [w for w in pages if isinstance(w, NativeEditorPanel)]
+
+   def extra_documents(self) -> list[Document]:
+      """!The files the settings of plugins' tools opened.
+      @return Documents
+      """
+      return [d for w in self._tool_settings() for d in w.extra_documents()]
 
    def _run_edit(self, label: str, fn: Callable[[], object], doc: Document) -> bool:
       """!Runs an edit through the host, remembering whether it changed the world file (for Undo).
@@ -866,6 +884,8 @@ class MapPanel(EditorPanel):
       """
       p = self.project()
       self._world_last = p is not None and doc is p.world
+      for settings in self._tool_settings():
+         settings.forget_last_edit()
       return self.host.run_edit(label, fn, doc)
 
    def document_replaced(self) -> None:
@@ -978,15 +998,28 @@ class MapPanel(EditorPanel):
       if t is not None:
          if t.id not in self._option_pages:
             try:
-               w = t.options(self.tool_options)
+               w = t.settings_widget(self.tool_options)
+               if w is None and t.has_options():
+                  w = NativeEditorPanel(self.host, t.options)
+                  w.title = t.label
+                  w.document_replaced()
             except Exception as e:
                self.host.show_status(f"tool {t.label}: {e}")
                w = None
             self._option_pages[t.id] = self.tool_options.addWidget(w) if w is not None else 0   # 0: no options
          page = self._option_pages[t.id]
+         self._refresh_options()
       self.tool_options.setCurrentIndex(page)
       self.tool_options.setVisible(page != 0)
       self.canvas.update()
+
+   def _refresh_options(self) -> None:
+      """!Draws the shown settings of a plugin's tool again: the game's data may have changed.
+      @return None
+      """
+      w = self.tool_options.currentWidget()
+      if isinstance(w, NativeEditorPanel):
+         w.refresh()
 
    def _extension_diagnostics(self) -> str:
       """!Validator findings about the edited map (warnings and errors), as text.
@@ -1022,6 +1055,7 @@ class MapPanel(EditorPanel):
       finally:
          self._filling = False
       self._rebuild()
+      self._refresh_options()
 
    def tileset_pictures(self, name: str, context: Sequence[str] | None = None) -> Pictures:
       """!Pictures of every metatile of a tileset (compiled once per tileset change). I2: a fixed tileset's

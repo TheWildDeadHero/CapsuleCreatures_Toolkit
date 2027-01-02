@@ -27,8 +27,7 @@ the computer's own is built, and how to publish; games are packed with `tools/fl
   install. It costs about 450 MB more of download on GNOME and 950 MB on KDE.
 - **The engine and SDL2's source are inside**, so a game builds without a network, and the package asks for none. An
   engine checkout named in the editor or in `CAPSULE_ENGINE` is used instead.
-- **Python comes with the package** (the SDK's). KDE's SDK has PySide6 too; for GNOME the manifest adds the version of
-  `toolkit/requirements/ui.txt`, which plugins' own panels need.
+- **Python comes with the package** (the SDK's). Plugins and the engine's build need nothing else.
 - **All of the user's files** (`--filesystem=host`): a game's folder can be anywhere and its files name each other by
   relative paths, which a file handed over by the desktop's file chooser alone would break. It also shows the
   editor devkitPro and KallistiOS in `/opt`.

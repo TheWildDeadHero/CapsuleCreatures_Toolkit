@@ -66,13 +66,12 @@ control needs work in `app/src` and in `../carnelian/src`.
 ## Plugins
 
 A plugin's connector and its data forms work here. Its Python code runs in one Python process beside the window, and
-its native panels (plugin API 4) are pages and tabs of this window, drawn with its own controls: the process sends a
-panel's form and the changes the user's actions make, and the window shows the form and makes each change as one undo
+its panels, Bestiary tabs and map tools' settings are part of this window, drawn with its own controls: the process
+sends a panel's form and the changes the user's actions make, and the window shows the form and makes each change as one undo
 step. That needs Python and the toolkit, beside the program or in `CAPSULE_TOOLKIT`, but no PySide6.
 
-A panel a plugin builds with PySide6 opens in a window of the Python editor on the same game, which needs the packages
-in `toolkit/requirements/` too. Nothing else needs Python, except building a game, as the engine's build runs its own
-tools.
+A plugin that builds windows with PySide6 is refused, as in the Python editor. Nothing else needs Python, except
+building a game, as the engine's build runs its own tools.
 
 ## Checks
 

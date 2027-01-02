@@ -22,7 +22,7 @@ All of it was tried on Haiku (a nightly build of the 64-bit version).
 
 Differences that are meant:
 
-- A plugin's own panel is a PySide6 window, so it opens in the Python editor. On Haiku that needs the package
+- A plugin's own panel, map tool or Bestiary tab opens in the Python editor. On Haiku its windows need the package
   `pyside6_python3.14` (or the one for your Python) from HaikuPorts, because PyPI has no PySide6 for Haiku.
 - Commands that the Python editor has only on its command line (`capsule-studio ...`) stay there.
 - GIF and JPEG pictures are read by Haiku's Translation Kit.

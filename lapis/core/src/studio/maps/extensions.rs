@@ -17,6 +17,7 @@ pub struct MapContext {
    world: Rc<World>,
    map_name: String,
    status: RefCell<Option<String>>,
+   changed: RefCell<Option<DocumentRef>>,
 }
 
 impl MapContext {
@@ -26,6 +27,7 @@ impl MapContext {
          world: world.clone(),
          map_name: map_name.to_string(),
          status: RefCell::default(),
+         changed: RefCell::default(),
       }
    }
 
@@ -64,6 +66,16 @@ impl MapContext {
    /// The message to show, once.
    pub fn take_status(&self) -> Option<String> {
       self.status.take()
+   }
+
+   /// Undo and Redo act on another document than the map from now on: a change was made in it.
+   pub fn follow(&self, document: DocumentRef) {
+      self.changed.replace(Some(document));
+   }
+
+   /// The other document Undo and Redo are to act on, once.
+   pub fn take_changed(&self) -> Option<DocumentRef> {
+      self.changed.take()
    }
 }
 
@@ -144,7 +156,8 @@ pub struct MapExtensions {
 }
 
 impl MapExtensions {
-   /// What the areas add for a game, in the order of their names: encounters, events, locations, objects, overrides, and the game's plugins.
+   /// What the areas add for a game, in the order of their names: encounters, events, locations, objects, overrides, and the
+   /// game's plugins.
    /// An area adds its own lines here; what its tool shares with its tab it keeps in [`Game::shared`].
    ///
    /// [`Game::shared`]: crate::studio::Game::shared
@@ -154,7 +167,7 @@ impl MapExtensions {
          tools,
          overlays,
          hover_texts,
-      } = plugins::map_extensions();
+      } = plugins::map_extensions(game);
       extensions.tools.extend(tools);
       extensions.overlays.extend(overlays);
       extensions.hover_texts.extend(hover_texts);

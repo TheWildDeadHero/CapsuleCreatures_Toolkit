@@ -83,7 +83,7 @@ class OverrideTool(MapTool):
          view.edit("Paint override cells", lambda: override_sets.paint(doc, name, cells, layer,
                                                                        SELECTION.get("metatile")))
 
-   def options(self, parent: QtWidgets.QWidget) -> QtWidgets.QWidget:
+   def settings_widget(self, parent: QtWidgets.QWidget) -> QtWidgets.QWidget:
       """!Paint or erase (Qt).
       @param parent  QWidget
       @return QWidget

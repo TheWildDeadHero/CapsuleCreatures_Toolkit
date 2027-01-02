@@ -20,12 +20,14 @@ thread_local! {
 }
 
 /// What the page around the view tells the user after something was done.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Default)]
 pub struct Said {
    /// A line for the status bar.
    pub status: Option<String>,
    /// A change that was refused: what it is called, and why.
    pub refused: Option<(String, String)>,
+   /// The document it changed: what Undo acts on now.
+   pub changed: Option<DocumentRef>,
 }
 
 /// What a form was made from: the running Python program, and the documents with their changes.
@@ -178,6 +180,7 @@ impl NativeView {
       let mut said = Said {
          status: answer.status.last().cloned(),
          refused: answer.problems.last().cloned(),
+         changed: None,
       };
 
       for step in answer.steps {
@@ -189,6 +192,8 @@ impl NativeView {
             said.refused = Some((label, problem.to_string()));
             return said;
          }
+
+         said.changed = self.last.clone();
       }
 
       self.keep(game, answer.form);

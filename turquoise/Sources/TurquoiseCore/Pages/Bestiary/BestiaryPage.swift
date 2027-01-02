@@ -401,6 +401,10 @@ public final class BestiaryPage: StudioPage
       refresh()
    }
 
+   public override var parts: [PagePart] { pages.map { PagePart($0.id, $0.title) } }
+   public override var front_part: String? { panel == nil ? nil : part }
+   public override func show_part(_ id: String) { show(id) }
+
    public override func view() -> Node
    {
       guard let bestiary, let panel else

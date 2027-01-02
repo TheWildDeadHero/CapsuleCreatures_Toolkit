@@ -31,6 +31,15 @@ open class StudioPage: Panel
    /// Its own menus.
    open var menus: [PageMenu] { [] }
 
+   /// The parts it shows one at a time, such as its tabs; empty: it is one piece.
+   open var parts: [PagePart] { [] }
+
+   /// The id of the part in front, or nil.
+   open var front_part: String? { nil }
+
+   /// Brings a part to the front.
+   open func show_part(_ id: String) {}
+
    /// Opens a file. When that fails, the page is closed.
    public func open(_ path: String) throws
    {

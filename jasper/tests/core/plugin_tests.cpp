@@ -32,7 +32,7 @@ constexpr const char* kParty = "Novice Kit";
 constexpr const char* kRival = "Scholar Wen";
 
 constexpr std::string_view kToolsManifest = R"({
-  "schema": "capsule.plugin/1", "id": "sample.tools", "version": "2026.01.01.0000", "api": 3,
+  "schema": "capsule.plugin/1", "id": "sample.tools", "version": "2026.01.01.0000", "api": 4,
   "title": "Tools", "extension": {"module": "tools_plugin"}
 }
 )";
@@ -40,6 +40,7 @@ constexpr std::string_view kToolsManifest = R"({
 constexpr std::string_view kToolsCode = R"py(
 import json
 
+from capsule_studio.plugins.native import NativePanel, heading
 from capsule_studio.plugins.registry import BestiaryImporter, Diagnostic
 
 
@@ -75,14 +76,19 @@ class Counts(BestiaryImporter):
       return ["counted " + source.name]
 
 
+class Page(NativePanel):
+   def form(self):
+      return heading("title", "a page of Tools")
+
+
 def register(ctx):
    ctx.add_rename_hook(follow)
    ctx.add_validator(lambda world, name: [Diagnostic("warning", name + " is dull", map=name)])
    ctx.add_bestiary_validator(lambda found: [Diagnostic("info", found.path.name + " is short")])
    ctx.add_bestiary_importer(Counts())
-   ctx.add_bestiary_tab("counts", "Counting", None)
-   ctx.add_panel("on_world", "World tool", None)
-   ctx.add_panel("on_battle", "Battle tool", None, hosts=("battle-editor", "scene-editor"))
+   ctx.add_bestiary_tab("counts", "Counting", Page)
+   ctx.add_native_panel("on_world", "World tool", Page)
+   ctx.add_native_panel("on_battle", "Battle tool", Page, hosts=("battle-editor", "scene-editor"))
    ctx.add_command("rename", "gives the game a name", arguments, rename)
 )py";
 

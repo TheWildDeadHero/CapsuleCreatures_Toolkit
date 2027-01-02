@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 from PySide6 import QtCore, QtWidgets
 
 from ..core.document import Document
+from ..core.world import Project as World
 from ..plugins import native
 from ..plugins.native_host import Host, failure_form, failure_text
 from .native_form import FormView
@@ -76,6 +77,22 @@ class _Host(Host):
       if hasattr(project, "document"):   # a world: it saves the files opened through it
          return project.document(path, schema)
       return Document.open(path, schema, keep_layout=True)
+
+   def _unsaved(self) -> list[tuple[Path, str]]:
+      """!See Host._unsaved().
+      @return (resolved file, schema) for each
+      """
+      workspace = getattr(self._page, "workspace", None)
+      dirty = workspace.dirty() if workspace is not None else []
+      return [(Path(d.path).resolve(), d.schema) for d in dirty if d.path is not None]
+
+   def _open_world(self, project: Document) -> World | None:
+      """!See Host._open_world(): the page's own world when it shows one.
+      @param project  the project manifest
+      @return core.world.Project, or None when the game has none
+      """
+      world = getattr(self._page, "project", None)
+      return world if isinstance(world, World) else super()._open_world(project)
 
    def _run_edit(self, label: str, change: Callable[[], None], document: Document) -> bool:
       """!See Host._run_edit(): the page does it, and shows what is refused.
@@ -154,6 +171,12 @@ class NativeEditorPanel(EditorPanel):
       @return Documents
       """
       return [self._last_edited] if self._last_edited is not None else []
+
+   def forget_last_edit(self) -> None:
+      """!The page edited something of its own since: Undo acts on that.
+      @return None
+      """
+      self._last_edited = None
 
    def extra_documents(self) -> list[Document]:
       """!The files the panel opened, which the page saves with its own.

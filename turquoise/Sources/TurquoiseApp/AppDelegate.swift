@@ -32,9 +32,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
    private static let PART_DELAY = 0.8
    private static let PARTS_TIME = 240.0
 
+   /// Command line option that names the layout to show this time: "native", "python", or "ask" for the question of
+   /// the first start.
+   private static let VIEW_OPTION = "--view"
+   private static let ASK = "ask"
+
    private static let FAILED: Int32 = 1
 
    private let model = StudioModel()
+   private lazy var state = ViewState(model.studio.settings)
+   private lazy var shell = NativeShell(model, state) { [weak self] in self?.end_typing() }
+   private lazy var settings = SettingsWindow(state)
    private let recent_menu = NSMenu(title: "Open Recent")
    private var window: StudioWindow!
 
@@ -49,15 +57,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
    func applicationDidFinishLaunching(_ notification: Notification)
    {
-      // The window comes first: AppKit may ask which menu items are possible as soon as there is a menu.
-      window = make_window()
-      NSApp.mainMenu = make_menu()
-      model.on_change = { [weak self] in self?.refresh_window() }
-      refresh_window()
-
       var arguments = Array(CommandLine.arguments.dropFirst())
       let snapshot = AppDelegate.take_option(AppDelegate.SNAPSHOT_OPTION, of: &arguments)
       let page = AppDelegate.take_option(AppDelegate.PAGE_OPTION, of: &arguments)
+      let view = AppDelegate.take_option(AppDelegate.VIEW_OPTION, of: &arguments)
+
+      // Nobody answers the question of the first start while pictures are taken.
+      if view != nil || snapshot != nil
+      {
+         state.try_out(view == AppDelegate.ASK ? nil : view.flatMap(StudioLayout.init) ?? .native)
+      }
+
+      // The window comes first: AppKit may ask which menu items are possible as soon as there is a menu.
+      window = make_window()
+      show_layout()
+      model.on_change = { [weak self] in self?.refresh_window() }
+
+      // Later: the click that changes the layout is still at work in the view that goes away.
+      state.on_change = { [weak self] in DispatchQueue.main.async { self?.show_layout() } }
 
       if let path = arguments.first(where: { !$0.hasPrefix("-") && $0.hasSuffix(".json") }) ?? waiting_file
       {
@@ -70,6 +87,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       }
 
       window.makeKeyAndOrderFront(nil)
+
+      // AppKit gives the keys to the first field it finds, which would be a search.
+      window.makeFirstResponder(nil)
       NSApp.activate(ignoringOtherApps: true)
 
       if let snapshot
@@ -135,11 +155,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       let made = StudioWindow(contentRect: NSRect(origin: .zero, size: AppDelegate.START_SIZE),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered,
                               defer: false)
-      let content = NSHostingView(rootView: StudioView(model: model))
-
-      // The user gives the window its size, not what is in it.
-      content.sizingOptions = []
-      made.contentView = content
       made.contentMinSize = AppDelegate.SMALLEST_SIZE
       made.isReleasedWhenClosed = false
       made.delegate = self
@@ -156,9 +171,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       return made
    }
 
+   /// Shows the chosen layout in the window, or the question for it, and makes the menus that belong to it.
+   private func show_layout()
+   {
+      if window.contentViewController != nil
+      {
+         NativeShell.remove(from: window)
+      }
+
+      switch state.layout
+      {
+         case .native:
+            shell.install(in: window)
+
+         case .python:
+            show(StudioView(model: model))
+
+         case nil:
+            show(WelcomeView { [weak self] in self?.state.choose($0) })
+      }
+
+      NSApp.mainMenu = make_menu()
+      page_menus = []
+      refresh_window()
+   }
+
+   private func show<Content: View>(_ content: Content)
+   {
+      let view = NSHostingView(rootView: content)
+
+      // The user gives the window its size, not what is in it.
+      view.sizingOptions = []
+      window.contentView = view
+   }
+
    private func refresh_window()
    {
-      window.title = model.studio.window_title
+      // The Mac layout has the page below the game's name; the other one has both in the title.
+      let game = model.studio.game_name ?? Studio.NAME
+      window.title = state.layout == .native ? game : model.studio.window_title
+      window.subtitle = state.layout == .native ? model.studio.place_title : ""
       window.representedURL = model.file.map { URL(fileURLWithPath: $0) }
       window.isDocumentEdited = model.dirty
       refresh_page_menus()
@@ -166,7 +218,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
    private func write_snapshot(to path: String)
    {
-      guard let view = window.contentView, let picture = view.bitmapImageRepForCachingDisplay(in: view.bounds) else
+      // The toolbar is outside the window's content.
+      let content = window.contentView
+      let shown = state.layout == .native ? content?.superview : content
+
+      guard let view = shown, let picture = view.bitmapImageRepForCachingDisplay(in: view.bounds) else
       {
          exit(AppDelegate.FAILED)
       }
@@ -273,6 +329,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       refresh_window()
    }
 
+   @objc private func show_settings(_ sender: Any?) { settings.show() }
+
    @objc private func save_all(_ sender: Any?)
    {
       end_typing()
@@ -296,7 +354,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       if let id = sender.representedObject as? String
       {
          end_typing()
-         model.studio.show_page(id)
+         model.studio.go_to(Place(id))
       }
    }
 
@@ -311,6 +369,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
    func validateMenuItem(_ item: NSMenuItem) -> Bool
    {
       let page = model.studio.page
+
+      // Only the layout is asked for at first.
+      guard state.layout != nil else
+      {
+         return false
+      }
 
       switch item.action
       {
@@ -391,7 +455,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
    {
       let titles = model.studio.menus.map(\.title)
 
-      guard let bar = NSApp.mainMenu, page_menus.map(\.title) != titles else
+      guard state.layout != nil, let bar = NSApp.mainMenu, page_menus.map(\.title) != titles else
       {
          return
       }
@@ -461,6 +525,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       add(to: bar, AppDelegate.APP_NAME,
           [system_item("About \(AppDelegate.APP_NAME)", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""),
            .separator(),
+           own_item("Settings...", #selector(show_settings), ","),
+           .separator(),
            system_item("Hide \(AppDelegate.APP_NAME)", #selector(NSApplication.hide), "h"),
            hide_others,
            system_item("Show All", #selector(NSApplication.unhideAllApplications), ""),
@@ -487,7 +553,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
       page_menu_start = bar.items.count
 
-      add(to: bar, "View", page_items() +
+      add(to: bar, "View", native_items() + page_items() +
           [.separator(),
            own_item("Zoom In", #selector(zoom_in), "+"), own_item("Zoom Out", #selector(zoom_out), "-"),
            own_item("Grid", #selector(toggle_grid), "g"), .separator(),
@@ -497,7 +563,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                             [system_item("Minimize", #selector(NSWindow.performMiniaturize), "m"),
                              system_item("Zoom", #selector(NSWindow.performZoom), "")])
       NSApp.windowsMenu = window_menu
+
+      if state.layout == .native
+      {
+         // The system puts its search for menu entries into it.
+         NSApp.helpMenu = add(to: bar, "Help", [])
+      }
+
       return bar
+   }
+
+   /// What the View menu has for the Mac layout alone.
+   private func native_items() -> [NSMenuItem]
+   {
+      guard state.layout == .native else
+      {
+         return []
+      }
+
+      let sidebar = system_item("Show Sidebar", #selector(NSSplitViewController.toggleSidebar), "s")
+      sidebar.keyEquivalentModifierMask = [.command, .control]
+      let inspector = own_item("Show Inspector", #selector(NativeShell.toggle_inspector), "i")
+      inspector.keyEquivalentModifierMask = [.command, .control]
+      let items = [own_item("Back", #selector(NativeShell.go_back), "["),
+                   own_item("Forward", #selector(NativeShell.go_forward), "]"), inspector]
+      items.forEach { $0.target = shell }
+      return [items[0], items[1], .separator(), sidebar, inspector, .separator()]
    }
 
    @discardableResult

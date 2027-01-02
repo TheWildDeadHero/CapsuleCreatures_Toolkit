@@ -37,7 +37,29 @@ pub struct Plugin {
    pub has_connector: bool,
 }
 
-/// A panel of a plugin.
+/// What a native panel is part of, by the names the Python side has for them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PanelPart {
+   /// A page or tab of its own.
+   Page,
+   /// A tab of the Bestiary.
+   BestiaryTab,
+   /// The settings of a map tool.
+   MapTool,
+}
+
+impl PanelPart {
+   /// Its name on the Python side.
+   pub const fn name(self) -> &'static str {
+      match self {
+         Self::Page => "panel",
+         Self::BestiaryTab => "bestiary_tab",
+         Self::MapTool => "tool",
+      }
+   }
+}
+
+/// A native panel of a plugin: described as data, and drawn here.
 #[derive(Clone, Debug)]
 pub struct Panel {
    /// The plugin.
@@ -48,8 +70,8 @@ pub struct Panel {
    pub title: String,
    /// The pages that show it.
    pub hosts: Vec<String>,
-   /// Whether it is described as data that every editor draws; otherwise it is a page of the Python editor.
-   pub is_native: bool,
+   /// What it is part of.
+   pub part: PanelPart,
 }
 
 /// A tool for the map.
@@ -63,6 +85,8 @@ pub struct MapTool {
    pub tooltip: String,
    /// How cells are chosen: "line", "rect" or "click".
    pub stroke: String,
+   /// Its settings; nothing when it has none.
+   pub settings: Option<Panel>,
 }
 
 /// Something drawn over a map.
@@ -161,7 +185,7 @@ pub struct Registry {
    pub formats: Vec<Format>,
    /// Previews.
    pub previews: Vec<Preview>,
-   /// Tabs of the bestiary, in the Python editor.
+   /// Tabs of the bestiary.
    pub bestiary_tabs: Vec<Panel>,
    /// Importers for the bestiary.
    pub importers: Vec<Importer>,
@@ -347,15 +371,15 @@ impl Registry {
             .collect()
       };
       let contributions = |kind: &str| added(kind).into_iter().map(|(_, own)| own);
-      let panels = |kind: &str| -> Vec<Panel> {
-         contributions(kind)
+      let panels = |part: PanelPart| -> Vec<Panel> {
+         contributions(part.name())
             .filter(|own| own.get("shown").is_none_or(Json::is_true))
             .map(|own| Panel {
                plugin: text(&own, "plugin"),
                id: text(&own, "id"),
                title: text(&own, "title"),
                hosts: texts(&own, "hosts"),
-               is_native: own.get("native").is_some_and(Json::is_true),
+               part,
             })
             .collect()
       };
@@ -374,14 +398,26 @@ impl Registry {
             _ => None,
          })
          .collect();
-      self.panels = panels("panel");
-      self.bestiary_tabs = panels("bestiary_tab");
-      self.tools = contributions("tool")
-         .map(|own| MapTool {
+      self.panels = panels(PanelPart::Page);
+      self.bestiary_tabs = panels(PanelPart::BestiaryTab);
+      let settings = |plugin: &str, own: &Json| Panel {
+         plugin: plugin.to_string(),
+         id: text(own, "id"),
+         title: text(own, "label"),
+         hosts: Vec::new(),
+         part: PanelPart::MapTool,
+      };
+      self.tools = added(PanelPart::MapTool.name())
+         .into_iter()
+         .map(|(plugin, own)| MapTool {
             id: text(&own, "id"),
             label: text(&own, "label"),
             tooltip: text(&own, "tooltip"),
             stroke: text(&own, "stroke"),
+            settings: own
+               .get("options")
+               .is_some_and(Json::is_true)
+               .then(|| settings(&plugin, &own)),
          })
          .collect();
       self.overlays = contributions("overlay")

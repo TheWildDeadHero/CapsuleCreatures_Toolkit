@@ -221,6 +221,10 @@ public final class PluginsPage: StudioPage, PluginStore
       appear()
    }
 
+   public override var parts: [PagePart] { tabs.map { PagePart($0.id, $0.title) } }
+   public override var front_part: String? { panel == nil ? nil : part }
+   public override func show_part(_ id: String) { show(id) }
+
    public override func view() -> Node
    {
       guard let panel else

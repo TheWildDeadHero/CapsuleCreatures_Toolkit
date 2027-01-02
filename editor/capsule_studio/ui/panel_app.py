@@ -11,7 +11,8 @@ What opens depends on the panel's needs (plugins.registry add_panel(needs=)):
   - "game": a window of its own on the game (ui/panel_window.py): the project manifest open, the game's other files
     shared through its workspace; no Studio and no world;
   - "file" or "nothing": the same window without a game (a game given still loads its plugins); a panel that
-    needs "file" is handed a FILE of a suffix it registered (add_panel(suffixes=), EditorPanel.open_file()).
+    needs "file" (only one of the studio's own extensions can) is handed a FILE of a suffix it registered
+    (add_panel(suffixes=), EditorPanel.open_file()).
 
 The Studio still shows the same panels on its pages; this only opens one without the rest of the Studio.
 """
