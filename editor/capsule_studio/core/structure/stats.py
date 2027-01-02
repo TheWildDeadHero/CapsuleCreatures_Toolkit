@@ -215,7 +215,7 @@ def project_targets(path: str | Path | None) -> list[str]:
    """!The platforms a game builds for: its reference/project.json "targets".
    @param path  any file of the game (its battle.json, say), or None
    @return the targets; DEFAULT_TARGETS when the file is in no game or the project declares none
-   @throws DocumentError when the project lists a platform the engine does not know
+   @throws DocumentError when the project lists a platform that neither the engine nor a package of the game knows
    """
    from .. import codepage, manifest_io   # local: codepage imports core.battle
 
@@ -229,10 +229,14 @@ def project_targets(path: str | Path | None) -> list[str]:
    given = data.get(TARGETS_KEY) if isinstance(data, dict) else None
    if given is None:
       return list(DEFAULT_TARGETS)
-   known = platforms()
+   try:
+      own = {str(t): t for t in build_targets.own_targets(Path(found).parent.parent)}
+   except build_targets.library.PackageError as e:
+      raise DocumentError(str(e)) from None
+   known = platforms() + list(own)
    if not isinstance(given, list) or not given or not all(isinstance(t, str) and t in known for t in given):
       raise DocumentError(f"{found}: {TARGETS_KEY} lists platforms ({', '.join(known)}), got {given!r}")
-   return list(dict.fromkeys(given))
+   return [own.get(t, t) for t in dict.fromkeys(given)]
 
 
 def stat_limit(targets: list[str] | None = None) -> int:

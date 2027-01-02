@@ -9,6 +9,8 @@
                                          a console's game in one of its emulators); --emulator CMD
                                          names the emulator's command instead of looking for one
     build GAME --list                    the targets this computer builds, their presets and what is missing
+    build GAME --own-packages            lets the build use target packages the game brings along; without it, a
+                                         target of the game's own is refused
     build GAME --dry-run                 print the commands without running them
 """
 from __future__ import annotations
@@ -39,9 +41,23 @@ def register(sub: argparse._SubParsersAction) -> None:
    p.add_argument("--run", dest="start", action="store_true",
                   help="Build and Debug: the debug preset, then start the result")
    p.add_argument("--emulator", default=None, metavar="CMD", help="the emulator's command for --run")
+   p.add_argument("--own-packages", action="store_true",
+                  help="trust the target packages the game brings along (building with one runs its programs)")
    p.add_argument("--list", action="store_true", help="list the targets this computer builds and stop")
    p.add_argument("--dry-run", action="store_true", help="print the commands without running them")
    p.set_defaults(run=cmd_build)
+
+
+def _listed(game: str) -> list[game_build.BuildTarget]:
+   """!What --list shows.
+   @param game  the game's reference/project.json, or its folder (any other path lists the built-in targets)
+   @return targets
+   """
+   try:
+      folder = game_build.game_folder(game)
+   except ValueError:
+      folder = None
+   return game_build.targets(folder)
 
 
 def cmd_build(args: argparse.Namespace) -> int:
@@ -50,7 +66,11 @@ def cmd_build(args: argparse.Namespace) -> int:
    @return 0, a failing step's exit status, or MISSING_STATUS (--dry-run with something missing)
    """
    if args.list:
-      for t in game_build.targets():
+      for t in _listed(args.game):
+         if t.package.external and not args.own_packages:
+            print(f"{t.target_id}: {t.title} ({t.debug_preset} / {t.release_preset}) - the game's own, "
+                  "needs --own-packages")
+            continue
          missing = game_build.build_problems(t)
          state = "ready" if not missing else "missing " + "; ".join(missing)
          print(f"{t.target_id}: {t.title} ({t.debug_preset} / {t.release_preset}) - {state}")
@@ -60,6 +80,10 @@ def cmd_build(args: argparse.Namespace) -> int:
    ids = None if args.target == ALL_TARGETS else [args.target or game_build.host_target().target_id]
    command = shlex.split(args.emulator) if args.emulator else None
    try:
+      own = [] if args.own_packages else game_build.own_targets(args.game, ids)
+      if own:
+         raise CommandError("the game brings its own target packages: " + ", ".join(str(t.package.folder) for t in own)
+                            + "; building with them runs their programs (--own-packages allows it)")
       builds = game_build.plans(args.game, ids, debug=args.debug or args.start, run=args.start, command=command)
    except KeyError as e:
       raise CommandError(e.args[0]) from None
