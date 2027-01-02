@@ -12,7 +12,7 @@ list has no bag.
 
 The engine's tools/battlec/inventory.py is the one authority (re-exported by
 battle_compiler): compile_pockets() checks the list (names, quantities, sort
-rules, the platform's most pockets and slots: build_settings PLATFORM_LIMITS
+rules, the platform's most pockets and slots: core.targets.platform_limits()
 max_pockets / max_bag_slots); the battle compiler checks the items' pockets
 and the shops against it.
 
@@ -31,6 +31,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, TypedDict
 
 from .. import battle, engine, logic
+from .. import targets as build_targets
 from ..document import Document, DocumentError
 from . import stats
 
@@ -56,7 +57,7 @@ SORT_KEY = "sort"
 ITEM_POCKET_KEY = "pocket"
 ## The fields set_field() sets.
 FIELDS = (LABEL_KEY, CAPACITY_KEY, QUANTITY_KEY, SORT_KEY)
-## The platform limits (build_settings.PLATFORM_LIMITS).
+## The platform limits (core.targets.platform_limits()).
 POCKET_LIMIT_KEY = "max_pockets"
 ## The platform limit of the slots of every pocket together.
 SLOT_LIMIT_KEY = "max_bag_slots"
@@ -123,16 +124,12 @@ def max_quantity() -> int:
 
 def _limit(key: str, targets: list[str] | None) -> int:
    """!The smallest limit of the targets.
-   @param key      PLATFORM_LIMITS key
+   @param key      its key in core.targets.platform_limits()
    @param targets  platforms, or None for the default targets
    @return the limit
    @throws DocumentError for an unknown platform
    """
-   bs = engine.tool("build_settings")
-   try:
-      return min(bs.platform_limits(t)[key] for t in (targets or stats.DEFAULT_TARGETS))
-   except bs.SettingsError as e:
-      raise DocumentError(str(e)) from None
+   return build_targets.strictest(key, targets or stats.DEFAULT_TARGETS)
 
 
 def max_pockets(targets: list[str] | None = None) -> int:

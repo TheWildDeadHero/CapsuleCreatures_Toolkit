@@ -39,6 +39,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from .. import battle, engine, logic
+from .. import targets as build_targets
 from ..document import Document, DocumentError
 
 ## A parsed JSON object.
@@ -155,23 +156,19 @@ def default_cycle_steps() -> int:
 
 
 def max_slots(targets: list[str] | None = None) -> int:
-   """!The most nursery slots on every target (build_settings max_nursery_slots).
+   """!The most nursery slots on every target (its max_nursery_slots).
    @param targets  platform names (None: every platform)
    @return slots
    """
-   bs = engine.tool("build_settings")
-   names = targets or list(bs.PLATFORMS)
-   return min(int(bs.platform_limits(p)["max_nursery_slots"]) for p in names)
+   return build_targets.strictest("max_nursery_slots", targets or build_targets.platforms())
 
 
 def max_nurseries(targets: list[str] | None = None) -> int:
-   """!The most nurseries on every target (build_settings max_nurseries).
+   """!The most nurseries on every target (its max_nurseries).
    @param targets  platform names (None: every platform)
    @return nurseries
    """
-   bs = engine.tool("build_settings")
-   names = targets or list(bs.PLATFORMS)
-   return min(int(bs.platform_limits(p)["max_nurseries"]) for p in names)
+   return build_targets.strictest("max_nurseries", targets or build_targets.platforms())
 
 
 def default_nursery_name() -> str:

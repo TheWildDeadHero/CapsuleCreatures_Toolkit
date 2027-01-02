@@ -30,7 +30,7 @@ resource_names()). In short:
   stay below the most hit points (paying never faints: the engine's
   check_costs()).
 
-The caps are the engine's per platform (build_settings.PLATFORM_LIMITS
+The caps are each platform's (core.targets.platform_limits()
 max_battler_resources / max_move_resources: hit points included) for every
 target of the game. What follows a change: renaming a resource renames the
 moves' cost keys, the move field it reads when that field is named after it,
@@ -58,6 +58,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import battle, engine, logic
+from .. import targets as build_targets
 from ..document import Document, DocumentError
 from . import stats
 
@@ -96,7 +97,7 @@ REGEN_RUN = "regen"
 WHERE = "structure"
 ## A bench scenario's keys that hold resource values: members (record values) and pokes.
 BENCH_KEYS = ("members", "pokes")
-## The platform limit of each scope (build_settings.PLATFORM_LIMITS).
+## The platform limit of each scope (core.targets.platform_limits()).
 LIMIT_KEYS = {BATTLER: "max_battler_resources", MOVE: "max_move_resources"}
 ## The structure's transformation section and its record role holding the form (no resource's to take).
 FORM_SECTION = "transformation"
@@ -312,11 +313,7 @@ def max_resources(scope: str, targets: list[str] | None = None) -> int:
    @return the smallest limit
    @throws DocumentError for an unknown platform
    """
-   bs = engine.tool("build_settings")
-   try:
-      return min(bs.platform_limits(t)[LIMIT_KEYS[scope]] for t in (targets or stats.DEFAULT_TARGETS))
-   except bs.SettingsError as e:
-      raise DocumentError(str(e)) from None
+   return build_targets.strictest(LIMIT_KEYS[scope], targets or stats.DEFAULT_TARGETS)
 
 
 def budget(doc: Document, targets: list[str] | None = None) -> list[Budget]:
@@ -356,7 +353,7 @@ def compile_check(doc: Document, targets: list[str] | None = None) -> tuple[list
       rs_name = project.ruleset.path.name if project is not None else battle.RULESET_FILE
       enc = bc.Texts(turn._page(doc))
       # the stats as any platform takes them (each target's stat limit is the Stats page's budget)
-      most_stats = max(lim["max_stats"] for lim in engine.tool("build_settings").PLATFORM_LIMITS.values())
+      most_stats = build_targets.loosest("max_stats")
       compiled_stats = bc.compile_stats(copy.deepcopy(d.get("stats")), ruleset, rs_name, most_stats, WHERE, enc)
       layout, error = record.compile_record(doc)
       if layout is None:
