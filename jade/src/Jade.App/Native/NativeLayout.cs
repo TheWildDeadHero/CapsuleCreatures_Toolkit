@@ -28,7 +28,7 @@ internal sealed class NativeLayout : IStudioLayout
    private readonly TitleBar title = new() { IsPaneToggleButtonVisible = true, IsBackButtonVisible = true };
    private readonly CommandRow commands;
    private readonly NavigationList navigation;
-   private readonly TextBlock status = new() { TextTrimming = TextTrimming.CharacterEllipsis };
+   private readonly StatusLine status = new();
    private readonly ContentControl front = filling();
    private readonly Grid work = new();
    private readonly Grid root;
@@ -56,15 +56,15 @@ internal sealed class NativeLayout : IStudioLayout
       navigation.view.Content = work;
       work.RowDefinitions.Add(new RowDefinition { Height = Build.share() });
       work.Children.Add(front);
-      Looks.apply(status, TextStyle.Muted);
+      Looks.apply(status.text, TextStyle.Muted);
 
       title.Content = new SearchField(studio).box;
       title.BackRequested += (_, _) => go_back();
       title.PaneToggleRequested += (_, _) => navigation.view.IsPaneOpen = !navigation.view.IsPaneOpen;
       root = Build.rows((title, GridLength.Auto), (commands.bar, GridLength.Auto), (navigation.view, Build.share()),
-                        (status, GridLength.Auto));
+                        (status.text, GridLength.Auto));
       root.RowSpacing = 0;
-      status.Margin = new Thickness(Build.MARGIN, Build.SPACING / 2, Build.MARGIN, Build.SPACING / 2);
+      status.text.Margin = new Thickness(Build.MARGIN, Build.SPACING / 2, Build.MARGIN, Build.SPACING / 2);
    }
 
    /// <inheritdoc/>
@@ -74,7 +74,7 @@ internal sealed class NativeLayout : IStudioLayout
    public UIElement? title_bar => title;
 
    /// <inheritdoc/>
-   public void show_status(string message) => status.Text = message;
+   public void show_status(string message) => status.show(message);
 
    /// <inheritdoc/>
    public void refresh() => show_soon();

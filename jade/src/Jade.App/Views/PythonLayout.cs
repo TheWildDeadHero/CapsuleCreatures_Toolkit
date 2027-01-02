@@ -11,7 +11,7 @@ namespace Jade.App.Views;
 internal sealed class PythonLayout : IStudioLayout
 {
    private readonly StudioMenuBar menus;
-   private readonly TextBlock status = new() { TextTrimming = TextTrimming.CharacterEllipsis };
+   private readonly StatusLine status = new();
    private readonly Grid root;
    private readonly Action<StudioView> choose;
 
@@ -22,9 +22,9 @@ internal sealed class PythonLayout : IStudioLayout
    {
       this.choose = choose;
       menus = new StudioMenuBar(() => studio.menus);
-      status.Margin = new Thickness(Build.MARGIN, 0, Build.MARGIN, Build.SPACING);
+      status.text.Margin = new Thickness(Build.MARGIN, 0, Build.MARGIN, Build.SPACING);
       root = Build.rows((menus.bar, GridLength.Auto), (new PanelView(studio), Build.share()),
-                        (status, GridLength.Auto));
+                        (status.text, GridLength.Auto));
    }
 
    /// <inheritdoc/>
@@ -37,7 +37,7 @@ internal sealed class PythonLayout : IStudioLayout
    public void refresh() => menus.refresh();
 
    /// <inheritdoc/>
-   public void show_status(string message) => status.Text = message;
+   public void show_status(string message) => status.show(message);
 
    /// <inheritdoc/>
    public void show_settings() => _ = ask();
