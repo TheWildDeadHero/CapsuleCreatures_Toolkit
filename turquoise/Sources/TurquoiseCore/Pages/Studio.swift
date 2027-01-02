@@ -48,6 +48,9 @@ public final class Studio
    /// What the window shows: the start page until a game is open.
    public var front: Panel { file == nil && !is_start_skipped ? start_page : page }
 
+   /// The places the user was at, for the Mac view.
+   var trail = Trail()
+
    /// The window the pages ask.
    public var host: PanelHost = SilentHost()
    {
@@ -195,6 +198,7 @@ public final class Studio
       }
 
       file = full
+      trail = Trail()
       settings.remember_file(full)
       page = pages.first { $0.file != nil } ?? pages[0]
       on_change()

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The window's content: the names of the pages, the page shown and the status bar.
+/// The window's content in the Python editor's layout: the names of the pages, the page shown and the status bar.
 struct StudioView: View
 {
    private static let START = "start"

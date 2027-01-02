@@ -3,7 +3,7 @@
 public struct Node
 {
    /// What the control is.
-   public let kind: NodeKind
+   public private(set) var kind: NodeKind
 
    /// Tells a node from its siblings when their number or order changes. A control keeps its state (text being typed,
    /// scrolling) as long as its place or key and its kind stay the same.
@@ -43,6 +43,52 @@ public struct Node
       made.height = height ?? self.height
       made.is_label_hidden = label_hidden ?? is_label_hidden
       return made
+   }
+
+   /// The node with the same settings around something else.
+   func holding(_ kind: NodeKind) -> Node
+   {
+      var made = self
+      made.kind = kind
+      return made
+   }
+
+   /// The node without a size of its own: it takes what there is.
+   func filling() -> Node
+   {
+      var made = self
+      (made.width, made.height, made.fills) = (nil, nil, true)
+      return made
+   }
+
+   /// The node with what `change` gives in place of each node directly inside. An embedded panel is shown on its own,
+   /// so it stays as it is.
+   func with_children(_ change: (Node) -> Node) -> Node
+   {
+      switch kind
+      {
+         case .column(let items):
+            return holding(.column(items.map(change)))
+
+         case .row(let items):
+            return holding(.row(items.map(change)))
+
+         case .split(let is_horizontal, let panes):
+            return holding(.split(is_horizontal: is_horizontal, panes.map(change)))
+
+         case .scroll(let content):
+            return holding(.scroll(change(content)))
+
+         case .group(let title, let content):
+            return holding(.group(title, change(content)))
+
+         case .tabs(let tabs):
+            return holding(.tabs(Tabs(tabs.tabs, selected: tabs.selected, content: change(tabs.content),
+                                      select: tabs.select)))
+
+         default:
+            return self
+      }
    }
 
    /// The nodes inside this one.
@@ -405,6 +451,17 @@ public struct CodeField
    }
 }
 
+/// A button that changes the entries of the list it belongs to. The Mac view shows it with the list, in the list's
+/// context menu and on a key; the Python editor's layout shows it as a button beside the list.
+public struct ListAction
+{
+   public let role: ActionRole
+   public let label: String
+   public let tip: String?
+   public let is_enabled: Bool
+   public let click: () -> Void
+}
+
 /// An entry of a list or tree.
 public struct ListEntry
 {
@@ -474,6 +531,9 @@ public struct EntryList
    {
       case above, below, on
    }
+
+   /// What can be done with its entries, in the Mac view.
+   public var actions: [ListAction] = []
 
    /// Takes an entry dragged to another one; nil: entries can't be dragged.
    public var drop: ((_ dragged: String, _ target: String, _ place: DropPlace) -> Void)?
@@ -601,6 +661,9 @@ public struct DataTable
    /// The picked rows of a table in which several can be picked; `pick` is called with all of them.
    public var picked: Set<Int> = []
    public var pick: ((Set<Int>) -> Void)?
+
+   /// What can be done with its rows, in the Mac view.
+   public var actions: [ListAction] = []
 
    /// Called with the row and the column of a clicked cell, in a table whose cells are worked on with the mouse.
    public var click: ((Int, Int, PixelPicture.MouseButton) -> Void)?

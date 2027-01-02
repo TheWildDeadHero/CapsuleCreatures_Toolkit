@@ -223,13 +223,16 @@ public final class BuildPanel: Panel
       }
    }
 
+   /// Shows the log, or hides it.
+   public func toggle_log()
+   {
+      is_log_shown.toggle()
+      refresh()
+   }
+
    private var log_entry: MenuEntry
    {
-      return MenuEntry("Show build log", ticked: is_log_shown)
-      { [weak self] in
-         self?.is_log_shown.toggle()
-         self?.refresh()
-      }
+      return MenuEntry("Show build log", ticked: is_log_shown) { [weak self] in self?.toggle_log() }
    }
 
    private var can_build: Bool { project() != nil && !is_building }
@@ -254,18 +257,72 @@ public final class BuildPanel: Panel
    /// The buttons above the pages.
    public var bar: Node
    {
-      let preset = is_debug ? "debug" : "release"
       let choices = project() != nil
+      let button = { (tool: Tool) in
+         Node.button(tool.title) { [weak self] in self?.run(tool) }.with(tip: self.tip(of: tool),
+                                                                          enabled: self.can_run(tool))
+      }
       return .row(
-         .button(BuildPanel.BUILD) { [weak self] in self?.build() }
-            .with(tip: "Build the game for \(title(build_choice)) (\(preset) preset; ⌘B)", enabled: can_build),
-         Node(.menu_button(title(build_choice), build_entries)).with(tip: "What Build builds", enabled: choices),
-         .button(BuildPanel.BUILD_AND_DEBUG) { [weak self] in self?.build_and_debug() }
-            .with(tip: "Build the debug preset for \(title(debug_choice)) and start it (F5)", enabled: can_build),
-         Node(.menu_button(title(debug_choice), debug_entries + [MenuEntry()] + emulator_entries))
+         button(.build),
+         Node(.menu_button(title(build_choice), entries(of: .build))).with(tip: "What Build builds", enabled: choices),
+         button(.debug),
+         Node(.menu_button(title(debug_choice), entries(of: .debug)))
             .with(tip: "What Build and Debug builds and starts", enabled: choices),
-         .button("Stop") { [weak self] in self?.stop() }
-            .with(tip: "Stop the build, or the game it started (⇧F5)", enabled: is_running))
+         button(.stop))
+   }
+
+   /// What the build's buttons do, for a window that shows them in its own way.
+   public enum Tool: String, CaseIterable
+   {
+      case build, debug, stop
+
+      public var title: String
+      {
+         switch self
+         {
+            case .build: return BuildPanel.BUILD
+            case .debug: return BuildPanel.BUILD_AND_DEBUG
+            case .stop: return "Stop"
+         }
+      }
+   }
+
+   public func can_run(_ tool: Tool) -> Bool { tool == .stop ? is_running : can_build }
+
+   public func run(_ tool: Tool)
+   {
+      switch tool
+      {
+         case .build: build()
+         case .debug: build_and_debug()
+         case .stop: stop()
+      }
+   }
+
+   public func tip(of tool: Tool) -> String
+   {
+      switch tool
+      {
+         case .build:
+            return "Build the game for \(title(build_choice)) (\(is_debug ? "debug" : "release") preset; ⌘B)"
+
+         case .debug:
+            return "Build the debug preset for \(title(debug_choice)) and start it (F5)"
+
+         case .stop:
+            return "Stop the build, or the game it started (⇧F5)"
+      }
+   }
+
+   /// What a button builds, to choose from; empty: there is nothing to choose.
+   public func entries(of tool: Tool) -> [MenuEntry]
+   {
+      switch tool
+      {
+         case .build: return build_entries
+         case .debug: return debug_entries + [MenuEntry()] + emulator_entries
+         case .stop: return []
+      }
    }
 
    /// The log with its buttons.
