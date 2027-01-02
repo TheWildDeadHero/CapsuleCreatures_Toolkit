@@ -32,6 +32,7 @@ internal sealed class ShownCodeField : Shown
    private readonly CompletionList completions;
    private readonly ToolTip note = new();
    private int note_place = -1;
+   private ScrollViewer? scroller;
 
    /// <summary>Creates it.</summary>
    public ShownCodeField()
@@ -39,6 +40,12 @@ internal sealed class ShownCodeField : Shown
       completions = new CompletionList(box);
       Looks.apply(numbers, TextStyle.Muted);
       number_place.Children.Add(numbers);
+
+      // A canvas also shows what is beyond its edge.
+      number_place.SizeChanged += (_, e) => number_place.Clip = new Microsoft.UI.Xaml.Media.RectangleGeometry
+      {
+         Rect = new Windows.Foundation.Rect(0, 0, e.NewSize.Width, e.NewSize.Height),
+      };
       grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
       grid.ColumnDefinitions.Add(new ColumnDefinition { Width = Build.share() });
       Grid.SetColumn(box, 1);
@@ -136,14 +143,51 @@ internal sealed class ShownCodeField : Shown
    {
       int count = text().Count(c => c == '\n') + 1;
       numbers.Text = string.Join('\n', Enumerable.Range(1, count));
+
+      if (box.IsLoaded)
+      {
+         align_numbers();
+      }
    }
 
    private void follow_scrolling()
    {
-      if (find_scroller(box) is ScrollViewer scroller)
+      if (scroller is null && find_scroller(box) is ScrollViewer found)
       {
-         scroller.ViewChanged += (_, _) => Microsoft.UI.Xaml.Controls.Canvas.SetTop(numbers, -scroller.VerticalOffset);
+         scroller = found;
+         scroller.ViewChanged += (_, _) => place_numbers();
       }
+
+      align_numbers();
+   }
+
+   /// <summary>Gives the numbers the height the text's lines have, so that they don't drift apart in a long file.</summary>
+   private void align_numbers()
+   {
+      string source = text();
+      int lines = source.Count(c => c == '\n');
+      int last = source.LastIndexOf('\n') + 1;
+
+      if (lines > 0 && top_of(last) - top_of(0) is double height and > 0)
+      {
+         numbers.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
+         numbers.LineHeight = height / lines;
+      }
+
+      place_numbers();
+   }
+
+   private double top_of(int position)
+   {
+      box.Document.GetRange(position, position).GetRect(
+         PointOptions.ClientCoordinates | PointOptions.AllowOffClient, out Windows.Foundation.Rect place, out _);
+      return place.Top;
+   }
+
+   private void place_numbers()
+   {
+      double text_top = box.BorderThickness.Top + box.Padding.Top;
+      Microsoft.UI.Xaml.Controls.Canvas.SetTop(numbers, text_top - (scroller?.VerticalOffset ?? 0));
    }
 
    private static ScrollViewer? find_scroller(DependencyObject root)

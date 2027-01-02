@@ -15,6 +15,7 @@ internal sealed class ShownEntryList : Shown
    private readonly TreeView tree = new()
    {
       SelectionMode = TreeViewSelectionMode.Single, CanReorderItems = false, AllowDrop = true,
+      ItemTemplate = EntryRows.template(),
    };
 
    private readonly Dictionary<string, TreeViewNode> nodes = [];
@@ -33,24 +34,24 @@ internal sealed class ShownEntryList : Shown
       outer = actions is null ? tree : Build.rows((actions, GridLength.Auto), (tree, Build.share()));
       tree.ItemInvoked += (_, e) => user_did(() =>
       {
-         if (e.InvokedItem is TreeViewNode { Content: EntryRow row } && row.entry.selectable)
+         if (e.InvokedItem is TreeViewNode { Content: EntryItem item } && item.entry.selectable)
          {
-            list.select(row.entry.id);
+            list.select(item.entry.id);
          }
       });
-      tree.DoubleTapped += (_, e) => activate(row_of(e.OriginalSource));
+      tree.DoubleTapped += (_, e) => activate(entry_at(e.OriginalSource));
       tree.KeyDown += (_, e) =>
       {
          if (e.Key == Windows.System.VirtualKey.Enter)
          {
-            activate(tree.SelectedNode?.Content as EntryRow);
+            activate((tree.SelectedNode?.Content as EntryItem)?.entry);
          }
       };
       tree.Expanding += (_, e) => turn(e.Node, true);
       tree.Collapsed += (_, e) => turn(e.Node, false);
       tree.ContextRequested += open_menu;
-      tree.DragItemsStarting += (_, e) => dragged = (e.Items.FirstOrDefault() as TreeViewNode)?.Content is EntryRow row
-         ? row.entry.id
+      tree.DragItemsStarting += (_, e) => dragged = (e.Items.FirstOrDefault() as TreeViewNode)?.Content is EntryItem item
+         ? item.entry.id
          : null;
       tree.DragOver += (_, e) =>
       {
@@ -108,7 +109,7 @@ internal sealed class ShownEntryList : Shown
       {
          TreeViewNode made = new()
          {
-            Content = new EntryRow(entry, (id, ticked) => list.tick?.Invoke(id, ticked)),
+            Content = new EntryItem(entry, (id, ticked) => list.tick?.Invoke(id, ticked)),
             IsExpanded = list.starts_expanded != turned.Contains(entry.id),
          };
          nodes[entry.id] = made;
@@ -121,39 +122,39 @@ internal sealed class ShownEntryList : Shown
    {
       foreach (ListEntry entry in entries)
       {
-         ((EntryRow)nodes[entry.id].Content).show(entry);
+         ((EntryItem)nodes[entry.id].Content).show(entry);
          refresh(entry.entries);
       }
    }
 
    private void turn(TreeViewNode turned_node, bool is_open)
    {
-      if (filling || turned_node.Content is not EntryRow row)
+      if (filling || turned_node.Content is not EntryItem item)
       {
          return;
       }
 
       if (is_open == list.starts_expanded)
       {
-         turned.Remove(row.entry.id);
+         turned.Remove(item.entry.id);
       }
       else
       {
-         turned.Add(row.entry.id);
+         turned.Add(item.entry.id);
       }
    }
 
-   private void activate(EntryRow? row)
+   private void activate(ListEntry? entry)
    {
-      if (row is not null && row.entry.selectable)
+      if (entry is { selectable: true })
       {
-         list.activate?.Invoke(row.entry.id);
+         list.activate?.Invoke(entry.id);
       }
    }
 
    private void open_menu(UIElement sender, ContextRequestedEventArgs e)
    {
-      EntryRow? row = row_of(e.OriginalSource);
+      ListEntry? entry = entry_at(e.OriginalSource);
       bool has_actions = list.actions.Count > 0;
 
       if (!has_actions && list.menu is null)
@@ -162,13 +163,13 @@ internal sealed class ShownEntryList : Shown
       }
 
       // The list's actions work on the picked entry, so the one under the pointer is picked first.
-      if (has_actions && row is { entry.selectable: true } && row.entry.id != list.selected)
+      if (has_actions && entry is { selectable: true } && entry.id != list.selected)
       {
-         list.select(row.entry.id);
+         list.select(entry.id);
       }
 
       bool has_point = e.TryGetPosition(tree, out Windows.Foundation.Point point);
-      string? id = row?.entry.id;
+      string? id = entry?.id;
       e.Handled = true;
       Menus.show(tree, has_point ? point : null, has_actions, () => list.menu?.Invoke(id) ?? [], actions);
    }
@@ -182,10 +183,11 @@ internal sealed class ShownEntryList : Shown
       }
 
       const double EDGE = 0.3;
-      EntryRow? row = row_of(e.OriginalSource);
+      TreeViewItem? place = place_of(e.OriginalSource);
+      string? target = entry_at(e.OriginalSource)?.id;
       e.Handled = true;
 
-      if (dragged is not string id || row?.entry.id == id)
+      if (dragged is not string id || target == id)
       {
          return;
       }
@@ -193,34 +195,36 @@ internal sealed class ShownEntryList : Shown
       dragged = null;
 
       // The upper part of an entry means "before it"; the rest, where the list allows it, "into it".
-      bool is_before = row is not null && e.GetPosition(row).Y < row.ActualHeight * EDGE;
+      bool is_before = place is not null && e.GetPosition(place).Y < place.ActualHeight * EDGE;
 
       if (list.drop_into is not null && (!is_before || list.move is null))
       {
-         list.drop_into(id, row?.entry.id);
+         list.drop_into(id, target);
       }
       else
       {
-         list.move?.Invoke(id, row?.entry.id);
+         list.move?.Invoke(id, target);
       }
    }
 
-   private static EntryRow? row_of(object? source)
+   /// <summary>The entry under something in the tree.</summary>
+   private ListEntry? entry_at(object? source)
    {
-      for (DependencyObject? at = source as DependencyObject; at is not null;
-           at = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(at))
-      {
-         switch (at)
-         {
-            case EntryRow row:
-               return row;
+      return place_of(source) is TreeViewItem place && tree.NodeFromContainer(place)?.Content is EntryItem item
+         ? item.entry
+         : null;
+   }
 
-            case TreeViewItem item:
-               return item.Content as EntryRow ?? (item.Content as TreeViewNode)?.Content as EntryRow;
-         }
+   private static TreeViewItem? place_of(object? source)
+   {
+      DependencyObject? at = source as DependencyObject;
+
+      while (at is not null and not TreeViewItem)
+      {
+         at = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(at);
       }
 
-      return null;
+      return at as TreeViewItem;
    }
 }
 

@@ -29,13 +29,22 @@ internal sealed partial class PaletteView : UserControl
       scroller = new ScrollViewer { Content = canvas, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
       Content = scroller;
       canvas.HorizontalAlignment = HorizontalAlignment.Stretch;
+
+      // At the top: in the middle it would move when the pane gets higher, and then stays empty.
+      canvas.VerticalAlignment = VerticalAlignment.Top;
       canvas.ClearColor = ViewColors.BACKGROUND;
       canvas.RegionsInvalidated += draw_regions;
       canvas.PointerPressed += press;
       canvas.PointerMoved += move;
       canvas.PointerReleased += (_, e) => end_drag(e);
       canvas.PointerCaptureLost += (_, _) => anchor = null;
-      SizeChanged += (_, _) => arrange();
+      SizeChanged += (_, e) =>
+      {
+         if (e.NewSize.Width != e.PreviousSize.Width)
+         {
+            arrange();
+         }
+      };
    }
 
    /// <summary>Raised with the metatile under the mouse, or null.</summary>
