@@ -37,7 +37,7 @@ final class BuildPanelTests: XCTestCase
       let folder = game.folder
       studio.build.computer = { BuildHost(environment: ["PATH": path, "HOME": folder], cores: 2) }
       _ = try? studio.open(game.project)
-      try FileManager.default.createDirectory(atPath: game.path("game/build/desktop-release"),
+      try FileManager.default.createDirectory(atPath: game.path("game/build/desktop-debug"),
                                               withIntermediateDirectories: true)
    }
 
@@ -65,12 +65,12 @@ final class BuildPanelTests: XCTestCase
    func test_a_game_is_built() throws
    {
       XCTAssertEqual(studio.page.id, "project")
-      try studio.build.bar.press("Build")
+      try studio.build.bar.press("Start")
       XCTAssertTrue(studio.build.is_building)
       XCTAssertTrue(studio.build.is_log_shown)
       wait("the build ends") { !self.studio.build.is_running }
       XCTAssertEqual(studio.build.state, "Done")
-      XCTAssertTrue(log.contains("configured desktop-release"))
+      XCTAssertTrue(log.contains("configured desktop-debug"))
       XCTAssertTrue(log.contains("no line end"))
       XCTAssertEqual(log.last, "==== Done")
       XCTAssertTrue(log.contains { $0.hasPrefix("built Test Game for ") && $0.hasSuffix("bin/capsule_Test Game") })
@@ -78,7 +78,7 @@ final class BuildPanelTests: XCTestCase
 
    func test_the_built_game_starts() throws
    {
-      try studio.build.bar.press("Build and Debug")
+      studio.build.build_and_test()
       wait("the game ends") { !self.studio.build.is_running }
       XCTAssertTrue(log.contains { $0.hasPrefix("hello from ") && $0.contains("desktop-debug") })
       XCTAssertTrue(log.contains("the game ended (exit status 0)"))
@@ -88,17 +88,17 @@ final class BuildPanelTests: XCTestCase
    func test_a_failed_build_says_so() throws
    {
       try game.write("game/broken", "")
-      try studio.build.bar.press("Build")
+      try studio.build.bar.press("Start")
       wait("the build ends") { !self.studio.build.is_running }
       XCTAssertTrue(studio.build.state.hasPrefix("Failed: This PC"))
       XCTAssertTrue(log.contains("main.cpp:1: error"))
-      XCTAssertTrue(log.contains("error: building test game (desktop-release) failed (exit status 3)"))
+      XCTAssertTrue(log.contains("error: building test game (desktop-debug) failed (exit status 3)"))
    }
 
    func test_a_build_is_stopped_with_what_it_started() throws
    {
       try game.write("game/slow", "")
-      try studio.build.bar.press("Build")
+      try studio.build.bar.press("Start")
       wait("the build is under way") { self.log.contains("started") }
       try studio.build.bar.press("Stop")
       XCTAssertFalse(studio.build.is_running)
@@ -111,21 +111,35 @@ final class BuildPanelTests: XCTestCase
       try FileManager.default.removeItem(atPath: game.path("bin/cmake"))
       let folder = game.path("bin")
       studio.build.computer = { BuildHost(environment: ["PATH": folder], cores: 2) }
-      try studio.build.bar.press("Build")
+      try studio.build.bar.press("Start")
       XCTAssertFalse(studio.build.is_running)
       XCTAssertTrue(host.asked.last?.contains("CMake 3.24 or newer (cmake on PATH)") == true)
    }
 
    func test_choices_are_remembered_for_the_game() throws
    {
-      let entries = { self.studio.build.menu.entries.first { $0.label == "Build for" }?.entries ?? [] }
-      entries().first { $0.label == "Game Boy Advance" }?.click?()
-      entries().first { $0.label == "Debug preset" }?.click?()
-      XCTAssertEqual(entries().filter(\.is_ticked).map(\.label), ["Game Boy Advance", "Debug preset"])
+      let build = studio.build
+      let choose = { (list: BuildPanel.List, label: String) in
+         build.entries(of: list).first { $0.label == label }?.click?()
+      }
+      let ticked = { BuildPanel.List.allCases.map { build.entries(of: $0).filter(\.is_ticked).map(\.label) } }
+      let this_computer = build.entries(of: .target)[0].label
+      XCTAssertEqual(ticked(), [["Build"], [this_computer]])
+      choose(.target, "Game Boy Advance")
+      XCTAssertEqual(ticked(), [["Build"], ["Game Boy Advance"]])
+
+      // Only a release build is offered for all targets.
+      XCTAssertFalse(build.entries(of: .target).contains { $0.label == "All targets" })
+      choose(.type, "Release build")
+      choose(.target, "All targets")
+      XCTAssertEqual(ticked(), [["Release build"], ["All targets"]])
+      choose(.type, "Build and test")
+      XCTAssertEqual(ticked(), [["Build and test"], [this_computer]])
 
       host.answer(.text("Choose program..."))
       host.answer(.text("/games/emulator.EXE"))
-      studio.build.menu.entries.first { $0.label == "Choose Game Boy Advance emulator..." }?.click?()
+      let emulators = build.menu.entries.first { $0.label == "Emulators" }?.entries
+      emulators?.first { $0.label == "Choose Game Boy Advance emulator..." }?.click?()
       XCTAssertEqual(studio.settings["build/emulator/gba"], "/games/emulator.EXE")
       XCTAssertEqual(Emulators.command(of: "/games/emulator.EXE"), ["wine", "/games/emulator.EXE"])
    }

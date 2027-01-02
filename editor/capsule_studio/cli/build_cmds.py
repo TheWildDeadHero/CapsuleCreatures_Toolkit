@@ -1,11 +1,11 @@
-"""!`capsule-studio build ...`: builds a game and starts it, as the Studio's Build and Build and Debug buttons do
+"""!`capsule-studio build ...`: builds a game and starts it, as the Studio's build types do
 (core.game_build; the same build as ./build PRESET --game FOLDER).
 
     build GAME                           build GAME (its reference/project.json or its folder) for this computer
     build GAME --target ID               ... for one target (--list says which build here)
     build GAME --target all              ... for every target this computer builds
     build GAME --debug                   with the debug preset (release otherwise)
-    build GAME --run                     Build and Debug: the debug preset, then start the result (the executable,
+    build GAME --run                     Build and test: the debug preset, then start the result (the executable,
                                          a console's game in one of its emulators); --emulator CMD
                                          names the emulator's command instead of looking for one
     build GAME --list                    the targets this computer builds, their presets and what is missing
@@ -39,7 +39,7 @@ def register(sub: argparse._SubParsersAction) -> None:
                   + f" or {ALL_TARGETS} (default: this computer, {game_build.host_target().target_id})")
    p.add_argument("--debug", action="store_true", help="use the debug preset (release otherwise)")
    p.add_argument("--run", dest="start", action="store_true",
-                  help="Build and Debug: the debug preset, then start the result")
+                  help="Build and test: the debug preset, then start the result")
    p.add_argument("--emulator", default=None, metavar="CMD", help="the emulator's command for --run")
    p.add_argument("--own-packages", action="store_true",
                   help="trust the target packages the game brings along (building with one runs its programs)")

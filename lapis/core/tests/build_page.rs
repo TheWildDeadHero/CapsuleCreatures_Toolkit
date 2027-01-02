@@ -84,13 +84,13 @@ fn a_build_runs_beside_the_window_and_starts_the_game() {
    let place = Place::new();
    let mut window = open(&place, &format!("mkdir -p \"$2\"; {MAKE}"));
    let front = window.current();
-   window.command("build.debug");
+   window.command("build.test");
    assert!(window.is_moving());
    assert_eq!(window.current(), front, "the page in front stays");
    wait(&mut window, |window| !window.is_moving());
    let log = log(&window);
    let said = |line: &str| assert!(log.lines().any(|own| own.contains(line)), "{line} in:\n{log}");
-   said("==== Build and Debug: demo for");
+   said("==== Build and test: demo for");
    said(&format!("configuring {}", own_target().debug_preset));
    said("compiling");
    said("built demo for");
@@ -169,16 +169,23 @@ fn choices_are_remembered_for_the_game() {
       let ticked = items.filter(|item| item.checked == Some(true));
       ticked.map(|item| item.label).collect::<Vec<_>>()
    };
+   assert_eq!(chosen(&window)[0], "Build");
    window.command("build.target.all");
-   window.command("build.preset");
-   window.command("build.debug_target.gba");
    assert_eq!(
-      chosen(&window),
-      ["All targets", "Debug preset", "Game Boy Advance"]
+      chosen(&window)[1],
+      own_target().title,
+      "only a release build takes all"
    );
+   window.command("build.type.release");
+   window.command("build.target.all");
+   assert_eq!(chosen(&window), ["Release build", "All targets"]);
+   window.command("build.type.test");
+   assert_eq!(chosen(&window), ["Build and test", own_target().title.as_str()]);
+   window.command("build.type.release");
+   assert_eq!(chosen(&window), ["Release build", "All targets"]);
    let game = place.file("game/reference/project.json");
    window.open(&game);
-   assert_eq!(chosen(&window).len(), 3);
+   assert_eq!(chosen(&window), ["Release build", "All targets"]);
 
    // The emulator: a program of the user's, or the first one found.
    window.command("build.emulator.gba");
@@ -198,10 +205,10 @@ fn choices_are_remembered_for_the_game() {
    // The page does the same.
    window.command("build.log");
    let page = window.page_mut().expect("the page");
-   page.input("build_choice", Input::Value("gba".to_string()));
-   page.input("debug_preset", Input::Value("false".to_string()));
+   page.input("target_choice", Input::Value("gba".to_string()));
+   page.input("type_choice", Input::Value("build".to_string()));
    page.input("copy", Input::Press);
    window.follow_wishes();
-   assert_eq!(chosen(&window), ["Game Boy Advance", "Game Boy Advance"]);
+   assert_eq!(chosen(&window), ["Build", "Game Boy Advance"]);
    assert!(window.take_copied().is_some());
 }

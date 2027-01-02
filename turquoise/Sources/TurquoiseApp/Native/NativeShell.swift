@@ -4,8 +4,7 @@ import TurquoiseCore
 
 /// The Mac layout's window: the sidebar, the toolbar and what is beside the sidebar.
 @MainActor
-final class NativeShell: NSObject, NSToolbarDelegate, NSToolbarItemValidation, NSMenuItemValidation,
-                         NSMenuDelegate
+final class NativeShell: NSObject, NSToolbarDelegate, NSToolbarItemValidation, NSMenuItemValidation
 {
    private static let SIDEBAR_WIDTH: CGFloat = 220
    private static let WIDEST_SIDEBAR: CGFloat = 400
@@ -25,9 +24,6 @@ final class NativeShell: NSObject, NSToolbarDelegate, NSToolbarItemValidation, N
    private let model: StudioModel
    private let state: ViewState
    private let end_typing: () -> Void
-
-   /// The menus of the build's buttons, which are filled when they open.
-   private var build_menus: [(tool: BuildPanel.Tool, menu: NSMenu)] = []
 
    /// - Parameter end_typing: ends what is being typed in the window.
    init(_ model: StudioModel, _ state: ViewState, end_typing: @escaping () -> Void)
@@ -86,10 +82,13 @@ final class NativeShell: NSObject, NSToolbarDelegate, NSToolbarItemValidation, N
 
    private static func id(of tool: BuildPanel.Tool) -> NSToolbarItem.Identifier { .init(tool.rawValue) }
 
+   private static func id(of list: BuildPanel.List) -> NSToolbarItem.Identifier { .init(list.rawValue) }
+
    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier]
    {
       return [.toggleSidebar, .sidebarTrackingSeparator, Item.BACK, Item.FORWARD, .flexibleSpace] +
-         BuildPanel.Tool.allCases.map(NativeShell.id) + [Item.LOG, .space, Item.INSPECTOR]
+         BuildPanel.List.allCases.map { NativeShell.id(of: $0) } +
+         BuildPanel.Tool.allCases.map { NativeShell.id(of: $0) } + [Item.LOG, .space, Item.INSPECTOR]
    }
 
    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier]
@@ -114,8 +113,7 @@ final class NativeShell: NSObject, NSToolbarDelegate, NSToolbarItemValidation, N
    {
       switch tool
       {
-         case .build: return "hammer"
-         case .debug: return "play.fill"
+         case .start: return "play.fill"
          case .stop: return "stop.fill"
       }
    }
@@ -125,7 +123,14 @@ final class NativeShell: NSObject, NSToolbarDelegate, NSToolbarItemValidation, N
    {
       if let tool = BuildPanel.Tool(rawValue: id.rawValue)
       {
-         return build_item(tool, id)
+         let item = NSToolbarItem(itemIdentifier: id)
+         set(item, (NativeShell.symbol(of: tool), tool.title, model.studio.build.tip(of: tool), #selector(run_tool)))
+         return item
+      }
+
+      if let list = BuildPanel.List(rawValue: id.rawValue)
+      {
+         return BuildListItem(list, model.studio.build, identifier: id)
       }
 
       guard let look = look(of: id) else
@@ -136,28 +141,6 @@ final class NativeShell: NSObject, NSToolbarDelegate, NSToolbarItemValidation, N
       let item = NSToolbarItem(itemIdentifier: id)
       set(item, look)
       item.isNavigational = id == Item.BACK || id == Item.FORWARD
-      return item
-   }
-
-   private func build_item(_ tool: BuildPanel.Tool, _ id: NSToolbarItem.Identifier) -> NSToolbarItem
-   {
-      let look = (NativeShell.symbol(of: tool), tool.title, model.studio.build.tip(of: tool), #selector(run_tool))
-
-      guard !model.studio.build.entries(of: tool).isEmpty else
-      {
-         let item = NSToolbarItem(itemIdentifier: id)
-         set(item, look)
-         return item
-      }
-
-      let item = NSMenuToolbarItem(itemIdentifier: id)
-      let menu = NSMenu(title: tool.title)
-      menu.autoenablesItems = false
-      menu.delegate = self
-      build_menus = build_menus.filter { $0.tool != tool } + [(tool, menu)]
-      set(item, look)
-      item.menu = menu
-      item.showsIndicator = true
       return item
    }
 
@@ -204,15 +187,6 @@ final class NativeShell: NSObject, NSToolbarDelegate, NSToolbarItemValidation, N
 
          default:
             return true
-      }
-   }
-
-   func menuNeedsUpdate(_ menu: NSMenu)
-   {
-      if let tool = build_menus.first(where: { $0.menu === menu })?.tool
-      {
-         menu.removeAllItems()
-         model.studio.build.entries(of: tool).map(EntryMenuItem.make).forEach(menu.addItem)
       }
    }
 

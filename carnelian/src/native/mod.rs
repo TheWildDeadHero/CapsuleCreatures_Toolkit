@@ -265,6 +265,7 @@ impl NativeView {
          }
       }
 
+      small.add_setter(&self.build_bar.lists, "visible", Some(&false.to_value()));
       self.widget.add_breakpoint(small);
    }
 

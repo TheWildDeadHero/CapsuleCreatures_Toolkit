@@ -2,7 +2,7 @@
 
 The same build as the umbrella's `./build PRESET --game FOLDER`: CMake is configured from the engine's folder with
 one of its presets (engine/CMakePresets.json) into FOLDER/build/PRESET, with the game in CAPSULE_GAMES and the
-engine's own tests off, then built. "Build and Debug" builds the target's debug preset and starts the result: the
+engine's own tests off, then built. "Build and test" builds the target's debug preset and starts the result: the
 executable on this computer, a console's game in one of its emulators.
 
 Which targets there are, what each needs and what starts its result comes from the target packages (core.targets,
@@ -327,7 +327,7 @@ def plan(path: str | Path, target_id: str, debug: bool = False, run: bool = Fals
    """!The build of one target, as ./build PRESET --game FOLDER does it.
    @param path  the game's reference/project.json, or its folder
    @param target_id  one of targets() for this game
-   @param debug  True for the debug preset ("Build and Debug" always is)
+   @param debug  True for the debug preset ("Build and test" always is)
    @param run  True to start the result afterwards
    @param command  the emulator's command to start it with, or None to look for one
    @return the plan

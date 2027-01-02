@@ -5,7 +5,7 @@ use std::path::Path;
 use super::StudioWindow;
 use crate::project::game_build::{command_of, targets};
 use crate::studio::build::{
-   BUILD_PAGE, BUILD_TARGET, DEBUG, DEBUG_PRESET, DEBUG_TARGET, EMULATOR, News, SHOW_LOG, START, STOP,
+   BUILD_AND_TEST, BUILD_PAGE, BUILD_TARGET, BUILD_TYPE, EMULATOR, News, SHOW_LOG, START, STOP, TEST,
 };
 use crate::studio::form::{Element, Kind};
 use crate::studio::page::{Answer, Ask, AskKind};
@@ -41,22 +41,23 @@ impl StudioWindow {
       self.changes += 1;
 
       match id {
-         START => self.start_build(false),
-         DEBUG => self.start_build(true),
+         START => self.start_build(),
+         TEST => {
+            // While a build runs there is nothing to start, so its choice stays too.
+            if !self.build.borrow().is_building() {
+               self.build.borrow_mut().choose_type(BUILD_AND_TEST.id);
+               self.start_build();
+            }
+         }
          STOP => self.build.borrow_mut().stop(),
          SHOW_LOG => {
             self.show_named(BUILD_PAGE);
          }
-         DEBUG_PRESET => {
-            let mut build = self.build.borrow_mut();
-            let is_debug = build.is_debug();
-            build.set_debug(!is_debug);
-         }
          _ => {
-            if let Some(target) = id.strip_prefix(BUILD_TARGET) {
-               self.build.borrow_mut().choose_build(target);
-            } else if let Some(target) = id.strip_prefix(DEBUG_TARGET) {
-               self.build.borrow_mut().choose_debug(target);
+            if let Some(kind) = id.strip_prefix(BUILD_TYPE) {
+               self.build.borrow_mut().choose_type(kind);
+            } else if let Some(target) = id.strip_prefix(BUILD_TARGET) {
+               self.build.borrow_mut().choose_target(target);
             } else if let Some(target) = id.strip_prefix(EMULATOR).and_then(emulated) {
                self.ask_emulator(target);
             }
@@ -67,7 +68,7 @@ impl StudioWindow {
    }
 
    /// Saves everything and starts a build, then the game when it should.
-   fn start_build(&mut self, starts: bool) {
+   fn start_build(&mut self) {
       if self.build.borrow().is_building() {
          return;
       }
@@ -75,14 +76,14 @@ impl StudioWindow {
       if !self.save() {
          // A question about files another program changed says more.
          if self.ask.is_none() {
-            let title = if starts { "Build and Debug" } else { "Build" };
+            let title = self.build.borrow().build_type().title;
             self.warn(title, "A page could not be saved, so nothing was built.");
          }
 
          return;
       }
 
-      self.build.borrow_mut().start(starts);
+      self.build.borrow_mut().start();
    }
 
    fn ask_emulator(&mut self, target: &str) {

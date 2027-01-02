@@ -190,10 +190,6 @@ ICONS: dict[str, list[Part]] = {
    "convert": [Solid("M 6 11 L 35 11 L 35 4 L 57 18 L 35 31 L 35 24 L 6 24 Z", "green"),
                Solid("M 57 38 L 28 38 L 28 31 L 5 45 L 28 58 L 28 51 L 57 51 Z", "blue")],
    "build": [Line("M 11 53 L 36 26", "brown", 9), Solid("M 21 14 L 32 4 L 59 29 L 48 41 L 40 33 L 30 33 Z", "grey")],
-   "debug": [Line("M 6 22 L 18 31 M 4 41 L 16 41 M 9 58 L 20 50 M 56 22 L 44 31 M 58 41 L 46 41 M 53 58 L 42 50",
-                  "ink", 1),
-             Solid("O 31 15 10", "slate"), Solid("O 31 39 18", "red"), Stroke("M 31 22 L 31 56", "ink"),
-             Fill("O 22 34 4 O 40 34 4 O 23 46 4 O 39 46 4", "ink")],
    "select_all": [Fill("R 13 13 37 37", "blue"),
                   Stroke("M 6 18 L 6 6 L 18 6 M 45 6 L 57 6 L 57 18 M 57 45 L 57 57 L 45 57 M 18 57 L 6 57 L 6 45 "
                          "M 27 6 L 36 6 M 27 57 L 36 57 M 6 27 L 6 36 M 57 27 L 57 36", "ink", OUTLINE)],

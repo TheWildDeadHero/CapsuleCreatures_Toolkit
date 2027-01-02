@@ -46,10 +46,10 @@ Studio > Open data file (read-only)... shows any JSON file as a tree
 world/scripts/story.json, ui/menus.json or overworld/field.json, which no
 page edits.
 
-The Build toolbar and Build menu (ui/build_bar.py, core.game_build) build the open game: Build (Ctrl+B) for
-the target picked in its drop-down (this computer, the GBA, the Dreamcast, or all of them), Build and Debug (F5)
-the debug preset of its drop-down's target, then start it (the executable, the ROM in mGBA or No$GBA, the disc
-image in Flycast). Both save every page with unsaved changes first; the output goes to the Build log.
+The Build toolbar and Build menu (ui/build_bar.py, core.game_build) build the open game: one list picks the build
+type (Build, Release build, or Build and test, which starts the result: the executable, the ROM in mGBA or No$GBA,
+the disc image in Flycast), one the target (all of them for a release build), and Start (Ctrl+B) builds it. Every
+page with unsaved changes is saved first; the output goes to the Build log.
 
 Each page is the standalone tool's own window, embedded: the tools stay one
 code base and run by themselves too (map-editor, encounter-editor,
@@ -647,7 +647,7 @@ class StudioWindow(QtWidgets.QMainWindow):
          self.start.show()
 
    def save_all_pages(self) -> bool:
-      """!Saves every built page with unsaved changes (Build and Build and Debug do, first).
+      """!Saves every built page with unsaved changes (every build does, first).
       @return False when a page could not be saved (it is shown)
       """
       for pid, w in list(self.windows.items()):

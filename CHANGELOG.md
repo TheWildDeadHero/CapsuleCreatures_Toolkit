@@ -5,6 +5,13 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
 
 ## Unreleased
 
+- **Simpler build controls** in every editor, in both of their views: one list
+  for the build type (Build, Release build, Build and test), one for the
+  target, and Start, in place of Build and Build and Debug with a menu each.
+  Build now makes the debug preset, and Release build the release preset; the
+  Debug preset switch is gone. A release build can be made for all targets at
+  once. Ctrl+B starts the chosen build and F5 still builds and starts the game.
+  The emulators are chosen in the Build menu, under Emulators.
 - **Target packages** ([format](peridot/README.md)): a build target can be a
   folder with a `target.json`: its toolchain, limits, outputs and, for
   everything but a PC, its emulators, which a package may carry.

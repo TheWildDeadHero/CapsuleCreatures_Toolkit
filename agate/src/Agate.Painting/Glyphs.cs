@@ -28,6 +28,9 @@ public enum Glyph
    /// <summary>Builds the game.</summary>
    Build,
 
+   /// <summary>What the game is built for.</summary>
+   Target,
+
    /// <summary>Starts something.</summary>
    Run,
 
@@ -284,6 +287,25 @@ public static class Glyphs
          ......#oyo#.....
          ......#oyo#.....
          ......#####.....
+         ................
+         """,
+      [Glyph.Target] =
+         """
+         ................
+         ................
+         ................
+         .##############.
+         #ssssssssssssss#
+         #ss##########ss#
+         #sd#llllllll#rs#
+         #dd#lwwwwlll#ss#
+         #sd#llllllll#rs#
+         #ss#llllllll#ss#
+         #ss##########ss#
+         #ssssssssssssss#
+         .##############.
+         ................
+         ................
          ................
          """,
       [Glyph.Run] =

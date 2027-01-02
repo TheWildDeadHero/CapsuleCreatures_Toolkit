@@ -453,7 +453,7 @@ void StudioWindow::DispatchMessage(BMessage* message, BHandler* target)
    if (message->what == B_KEY_DOWN && message->GetInt32("key", 0) == B_F5_KEY)
    {
       bool is_stop = (message->GetInt32("modifiers", 0) & B_SHIFT_KEY) != 0;
-      after_entries([this, is_stop] { is_stop ? studio_.build().stop_build() : studio_.build().build_and_debug(); });
+      after_entries([this, is_stop] { is_stop ? studio_.build().stop_build() : studio_.build().build_and_test(); });
       return;
    }
 

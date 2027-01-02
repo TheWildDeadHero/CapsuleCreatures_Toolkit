@@ -9,11 +9,13 @@
 
 #include <QElapsedTimer>
 #include <QHash>
+#include <QList>
 #include <QStringList>
 #include <QTimer>
 
 class KHelpMenu;
 class QAction;
+class QComboBox;
 class QLabel;
 class QListWidget;
 class QStackedWidget;
@@ -92,7 +94,7 @@ private:
    /// Makes the Help menu.
    void build_help_menu();
 
-   /// Shows what stands on the build's tool bar, and makes its buttons where they differ.
+   /// Shows what stands on the build's tool bar, and makes its lists and buttons where they differ.
    void show_build_tools();
 
    Studio studio;
@@ -129,6 +131,9 @@ private:
    QHash<QString, QAction*> actions;
    QStringList tool_structure;
    QMultiHash<QString, QAction*> tool_actions;
+
+   /// The lists on the build's tool bar: the build types and the targets.
+   QList<QComboBox*> tool_lists;
    quint64 opened = 0;
    bool is_refreshing_later = false;
 };

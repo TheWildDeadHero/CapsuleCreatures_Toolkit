@@ -1,5 +1,5 @@
 /// @file
-/// Builds the open game with the engine and starts it: the buttons, the Build menu and the log.
+/// Builds the open game with the engine and starts it: the build controls, the Build menu and the log.
 #pragma once
 
 #include <deque>
@@ -12,6 +12,7 @@
 
 #include "builds/build_plan.h"
 #include "builds/build_target.h"
+#include "builds/build_type.h"
 #include "pages/studio_page.h"
 #include "panels/panel.h"
 #include "programs/programs.h"
@@ -45,12 +46,15 @@ public:
    /// The log.
    Node view() override;
 
-   /// The buttons over the page.
+   /// The controls over the page: the lists of build types and targets, Start and Stop.
    Node buttons();
    PageMenu menu();
 
+   /// Starts the chosen build type for the chosen target.
    void build();
-   void build_and_debug();
+
+   /// Chooses Build and test, and starts it.
+   void build_and_test();
 
    /// Ends the build, or the game it started.
    void stop_build();
@@ -61,22 +65,26 @@ private:
 
    bool can_build() const;
 
-   /// @name What is built, by the targets' ids
+   /// @name What is built
    ///@{
-   std::string build_choice() const;
-   std::string debug_choice() const;
-   bool builds_debug() const;
-   std::vector<MenuEntry> build_choices();
-   std::vector<MenuEntry> debug_choices();
+   int type_index() const;
+   const builds::BuildType& type() const;
+
+   /// The ids of the targets the build type can be made for.
+   std::vector<std::string> offered_targets() const;
+
+   /// The target chosen last, or the first when the build type can't be made for it.
+   std::string target_choice() const;
+   std::vector<MenuEntry> type_entries();
+   std::vector<MenuEntry> target_entries();
    MenuEntry emulator_menu(const Target& target);
-   MenuEntry log_entry();
    ///@}
 
    std::string key_of(const std::string& name) const;
    std::string recall(const std::string& name, const std::vector<std::string>& known) const;
    void remember(const std::string& name, const std::string& value);
 
-   void start(const std::string& action, const std::vector<Target>& targets, bool is_debug, bool runs);
+   void start(const builds::BuildType& type, const std::vector<Target>& targets);
    void report_missing(const Plan& missing);
    void next_plan();
    void next_step();
