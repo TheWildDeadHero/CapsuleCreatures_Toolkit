@@ -1,4 +1,5 @@
 using Jade.Core.Documents;
+using Jade.Core.Pages.Native;
 using Jade.Core.Panels;
 
 namespace Jade.Core.Pages;
@@ -52,6 +53,23 @@ public abstract class StudioPage : Panel
 
    /// <summary>The page's own menus; the Studio adds File and Edit.</summary>
    public virtual IReadOnlyList<Menu> menus => [];
+
+   /// <summary>The parts it shows one at a time, such as its tabs; empty: it is one piece.</summary>
+   public virtual IReadOnlyList<PagePart> parts => [];
+
+   /// <summary>The id of the part in front, or null.</summary>
+   public virtual string? front_part => null;
+
+   /// <summary>The panel of the part in front, without what leads to the others.</summary>
+   public virtual Panel front_panel => this;
+
+   /// <summary>What the page tells below the part in front, and offers there.</summary>
+   public virtual IReadOnlyList<Node> front_remarks => [];
+
+   /// <summary>Brings a part to the front.</summary>
+   public virtual void show_part(string id)
+   {
+   }
 
    /// <summary>Opens a file. When it throws, the page is closed.</summary>
    public void open(string path)
@@ -135,6 +153,26 @@ public abstract class TabbedPage : StudioPage
 
    /// <inheritdoc/>
    protected override Document? undo_document => panel.undo_document ?? base.undo_document;
+
+   /// <inheritdoc/>
+   public override IReadOnlyList<PagePart> parts =>
+      file is null ? [] : panels.Select(p => new PagePart(p.id, p.title)).ToList();
+
+   /// <inheritdoc/>
+   public override string? front_part => file is null ? null : panel.id;
+
+   /// <inheritdoc/>
+   public override Panel front_panel
+   {
+      get
+      {
+         connect();
+         return file is null ? this : panel;
+      }
+   }
+
+   /// <inheritdoc/>
+   public override void show_part(string id) => show_panel(id);
 
    /// <summary>Brings a tab to the front.</summary>
    public void show_panel(string id)

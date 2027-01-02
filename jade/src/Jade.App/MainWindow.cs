@@ -1,7 +1,8 @@
-using Jade.App.Controls;
+using Jade.App.Native;
 using Jade.App.Panels;
-using Jade.Core.Panels;
+using Jade.App.Views;
 using Jade.Core.Pages;
+using Jade.Core.Pages.Native;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -10,7 +11,7 @@ using Windows.Graphics;
 
 namespace Jade.App;
 
-/// <summary>The Studio window: the menu bar, the Studio and the status bar.</summary>
+/// <summary>The Studio window: the Studio in the view the user chose, or the choice before the first use.</summary>
 internal sealed partial class MainWindow : Window
 {
    /// <summary>Size the window opens at, where the screen has room for it.</summary>
@@ -22,8 +23,11 @@ internal sealed partial class MainWindow : Window
    private const double SMALLEST_HEIGHT = 640;
 
    private readonly Studio studio = new(UserSettings.of_user);
-   private readonly StudioMenuBar menus;
-   private readonly TextBlock status = new() { TextTrimming = TextTrimming.CharacterEllipsis };
+   private readonly Grid root = new();
+   private IStudioLayout? layout;
+
+   /// <summary>The file to open once the view is chosen.</summary>
+   private string? waiting_file;
 
    /// <summary>Set once the user agreed to close, so the question is not asked again.</summary>
    private bool closing;
@@ -31,31 +35,70 @@ internal sealed partial class MainWindow : Window
    /// <summary>Creates the window.</summary>
    public MainWindow()
    {
-      menus = new StudioMenuBar(() => studio.menus);
-      status.Margin = new Thickness(Build.MARGIN, 0, Build.MARGIN, Build.SPACING);
-      ContentControl place = new()
-      {
-         HorizontalContentAlignment = HorizontalAlignment.Stretch,
-         VerticalContentAlignment = VerticalAlignment.Stretch,
-      };
-      Grid root = Build.rows((menus.bar, GridLength.Auto), (place, Build.share()), (status, GridLength.Auto));
       Content = root;
       SystemBackdrop = new MicaBackdrop();
 
       studio.host = new WindowHost(this, root);
       studio.changed += refresh;
-      studio.status += message => status.Text = message;
+      studio.status += message => layout?.show_status(message);
       studio.quit_asked += () => _ = close();
-      place.Content = new PanelView(studio);
+      studio.settings_asked += () => layout?.show_settings();
       AppWindow.Closing += ask_before_closing;
 
       // The screen's scale is known once the content is loaded.
       root.Loaded += (_, _) => fit_to_screen(root.XamlRoot.RasterizationScale);
+
+      if (StudioViews.chosen(studio.settings, View.APPLICATION) is StudioView chosen)
+      {
+         show_view(chosen);
+      }
+      else
+      {
+         root.Children.Add(new WelcomePage(choose_view));
+      }
+
       refresh();
    }
 
-   /// <summary>Opens a game (reference/project.json) or a world (world.json).</summary>
-   public void open(string path) => _ = studio.open(path);
+   /// <summary>Opens a game (reference/project.json) or a world (world.json), after the first choice of the view.
+   /// </summary>
+   public void open(string path)
+   {
+      if (layout is null)
+      {
+         waiting_file = path;
+      }
+      else
+      {
+         _ = studio.open(path);
+      }
+   }
+
+   /// <summary>Remembers the view the user chose and shows it. What is open stays as it is.</summary>
+   private void choose_view(StudioView view)
+   {
+      StudioViews.choose(studio.settings, View.APPLICATION, view);
+      show_view(view);
+
+      if (waiting_file is string path)
+      {
+         waiting_file = null;
+         open(path);
+      }
+   }
+
+   private void show_view(StudioView view)
+   {
+      layout?.leave();
+      View.current = view;
+      layout = view == StudioView.Native ? new NativeLayout(studio, choose_view)
+                                         : new PythonLayout(studio, choose_view);
+      root.Children.Clear();
+      root.Children.Add(layout.element);
+      ExtendsContentIntoTitleBar = layout.title_bar is not null;
+      SetTitleBar(layout.title_bar);
+      refresh();
+   }
 
    /// <summary>Gives the window its starting and smallest size, both no larger than the screen's free area.</summary>
    /// <param name="scale">Screen pixels per layout unit.</param>
@@ -82,7 +125,7 @@ internal sealed partial class MainWindow : Window
    private void refresh()
    {
       Title = studio.title;
-      menus.refresh();
+      layout?.refresh();
    }
 
    private void ask_before_closing(AppWindow sender, AppWindowClosingEventArgs e)
@@ -94,6 +137,7 @@ internal sealed partial class MainWindow : Window
       }
       else
       {
+         layout?.leave();
          studio.stop();
       }
    }

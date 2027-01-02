@@ -90,6 +90,9 @@ internal abstract class Shown
       }
    }
 
+   /// <summary>What the control adds to the height its node asks for.</summary>
+   protected virtual double extra_height => 0;
+
    private void show_common(Node? before)
    {
       if (before?.tip != node.tip)
@@ -110,7 +113,7 @@ internal abstract class Shown
 
       if (before is null || before.height != node.height)
       {
-         element.Height = node.height ?? double.NaN;
+         element.Height = node.height + extra_height ?? double.NaN;
       }
    }
 }

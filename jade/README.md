@@ -10,6 +10,20 @@ Every page of the Python editor is here: World (maps, tilesets, regions, doors, 
 field rules, bestiary), Assets, Scripts, Battle, Project and Audio, with the Build buttons, new games, samples, upgrades
 and plugins. Sound is rendered by the program itself, without the engine's build tools.
 
+### Two views
+
+The first start asks how the program should look; Settings (Ctrl+,) changes it at any time, without closing the game:
+
+- **Windows** (the default): the pages and their parts at the left, a search for them in the title bar (Ctrl+E), back
+  and forward, the builds as buttons above the page, and panes that can be closed and resized. A list's actions are
+  icons above it, and are in its context menu and on keys (Delete, F2, Alt+Up and Alt+Down).
+- **Python editor**: the layout and the buttons of the Python editor, for those who use both.
+
+Both show the same pages and change the same files. The choice and the panes' sizes are kept in
+`%LOCALAPPDATA%/CapsuleCreatures/studio.json`.
+
+### Differences
+
 What works in another way, or not yet:
 
 | Part | State |
@@ -65,6 +79,7 @@ jade dump FILE                     print every map's compiled data as JSON
 |---|---|
 | `src/Jade.Core/Panels` | what a page consists of: nodes (fields, lists, tables, pictures) and the panels that return them; a host for tests |
 | `src/Jade.Core/Pages` | the Studio, its pages and their panels, by page |
+| `src/Jade.Core/Pages/Native` | how the Windows view arranges those same panels: places, panes, the actions of lists |
 | `src/Jade.Core/Json`, `Documents`, `Text` | JSON values and file layouts; files with undo, shared by all pages; code pages and texts |
 | `src/Jade.Core/Compilers` | the engine's compilers in C#: maps, worlds, assets, scripts, battles, effects, sequences, audio |
 | `src/Jade.Core/Worlds`, `Editing`, `Drawing`, `Fields`, `Bestiaries` | what the World page edits; `MapSession`, the map editor without a window |
@@ -72,7 +87,7 @@ jade dump FILE                     print every map's compiled data as JSON
 | `src/Jade.Core/Packages` | what a game can be built for: the target packages in `../peridot/targets`, built into the program |
 | `src/Jade.Core/Projects`, `Games`, `Builds`, `Saves`, `Plugins`, `Engine` | the project file, new games, builds, test saves, plugins, the engine's folder and programs that are started |
 | `src/Jade.Cli` | the `jade` command, and the functions the comparison calls (`Probes`) |
-| `src/Jade.App` | the application: `MainWindow`, `Panels/` (a control for each kind of node), `Maps/` (the map editor), `Controls/` |
+| `src/Jade.App` | the application: `MainWindow`, `Views/` (the choice, the Python editor's layout), `Native/` (the Windows layout), `Panels/` (a control for each kind of node), `Maps/` (the map editor), `Controls/` |
 | `tests/Jade.Core.Tests` | unit tests; those that need the engine look for it in `CAPSULE_ENGINE` |
 | `tests/parity` | the comparisons with the Python editor and the engine's tools |
 

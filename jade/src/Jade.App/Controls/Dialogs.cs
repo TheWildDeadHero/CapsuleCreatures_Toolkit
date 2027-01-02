@@ -7,6 +7,9 @@ namespace Jade.App.Controls;
 /// <summary>The questions the editor asks.</summary>
 internal sealed class Dialogs(UIElement owner)
 {
+   /// <summary>Most width of a dialog with pictures beside each other.</summary>
+   private const double WIDE_DIALOG = 720.0;
+
    /// <summary>Windows shows one dialog at a time; asking while one is open counts as cancelled.</summary>
    private static bool is_open;
 
@@ -32,6 +35,13 @@ internal sealed class Dialogs(UIElement owner)
          ContentDialogResult.Secondary => false,
          _ => null,
       };
+   }
+
+   /// <summary>Shows something to choose from, and asks whether to take it.</summary>
+   public async Task<bool> accept(string title, UIElement content, string action)
+   {
+      return await show(title, content, action, null, "Cancel", dialog =>
+         dialog.Resources["ContentDialogMaxWidth"] = WIDE_DIALOG) == ContentDialogResult.Primary;
    }
 
    /// <summary>Asks for a name; null when cancelled or empty.</summary>

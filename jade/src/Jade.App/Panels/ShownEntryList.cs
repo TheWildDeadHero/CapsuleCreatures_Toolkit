@@ -1,4 +1,6 @@
 using Jade.App.Controls;
+using Jade.App.Native;
+using Jade.App.Views;
 using Jade.Core.Panels;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -20,11 +22,15 @@ internal sealed class ShownEntryList : Shown
    /// <summary>The branches the user closed (or opened, when the tree starts closed).</summary>
    private readonly HashSet<string> turned = [];
 
+   private readonly ActionBar? actions;
+   private readonly FrameworkElement outer;
    private string? dragged;
 
    /// <summary>Creates it.</summary>
    public ShownEntryList()
    {
+      actions = View.is_native ? new ActionBar(tree) : null;
+      outer = actions is null ? tree : Build.rows((actions, GridLength.Auto), (tree, Build.share()));
       tree.ItemInvoked += (_, e) => user_did(() =>
       {
          if (e.InvokedItem is TreeViewNode { Content: EntryRow row } && row.entry.selectable)
@@ -61,13 +67,18 @@ internal sealed class ShownEntryList : Shown
    }
 
    /// <inheritdoc/>
-   public override FrameworkElement element => tree;
+   public override FrameworkElement element => outer;
 
    private EntryList list => (EntryList)node;
 
    /// <inheritdoc/>
+   protected override double extra_height => actions is not null && list.actions.Count > 0 ? ActionBar.HEIGHT : 0;
+
+   /// <inheritdoc/>
    protected override void show(Node? before)
    {
+      actions?.show(list.actions, list.enabled);
+      tree.IsEnabled = list.enabled;
       tree.CanDragItems = list.move is not null || list.drop_into is not null;
       bool is_same = before is EntryList old && same_shape(old.entries, list.entries);
 
@@ -143,24 +154,23 @@ internal sealed class ShownEntryList : Shown
    private void open_menu(UIElement sender, ContextRequestedEventArgs e)
    {
       EntryRow? row = row_of(e.OriginalSource);
+      bool has_actions = list.actions.Count > 0;
 
-      if (list.menu?.Invoke(row?.entry.id) is not { Count: > 0 } entries)
+      if (!has_actions && list.menu is null)
       {
          return;
       }
 
-      MenuFlyout menu = Looks.menu(entries);
-
-      if (e.TryGetPosition(tree, out Windows.Foundation.Point point))
+      // The list's actions work on the picked entry, so the one under the pointer is picked first.
+      if (has_actions && row is { entry.selectable: true } && row.entry.id != list.selected)
       {
-         menu.ShowAt(tree, point);
-      }
-      else
-      {
-         menu.ShowAt(tree);
+         list.select(row.entry.id);
       }
 
+      bool has_point = e.TryGetPosition(tree, out Windows.Foundation.Point point);
+      string? id = row?.entry.id;
       e.Handled = true;
+      Menus.show(tree, has_point ? point : null, has_actions, () => list.menu?.Invoke(id) ?? [], actions);
    }
 
    private async void drop(object sender, DragEventArgs e)

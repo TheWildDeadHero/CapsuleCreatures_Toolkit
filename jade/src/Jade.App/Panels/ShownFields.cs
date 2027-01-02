@@ -1,7 +1,11 @@
 using System.Globalization;
 using Jade.App.Controls;
+using Jade.App.Native;
+using Jade.App.Views;
+using Jade.Core.Pages.Native;
 using Jade.Core.Panels;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
@@ -148,7 +152,19 @@ internal sealed class ShownButton : Shown
    protected override void show(Node? before)
    {
       Core.Panels.Button shown = (Core.Panels.Button)node;
-      button.Content = shown.label;
+
+      if (View.is_native && Icons.of_sign(shown.label) is string glyph)
+      {
+         if ((before as Core.Panels.Button)?.label != shown.label)
+         {
+            button.Content = Icons.icon(glyph);
+            AutomationProperties.SetName(button, ActionRoles.of(shown.label).ToString());
+         }
+      }
+      else
+      {
+         button.Content = shown.label;
+      }
 
       if (shown.primary && before is null)
       {
