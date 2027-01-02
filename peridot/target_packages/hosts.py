@@ -157,7 +157,10 @@ class Host:
          given = self.environment.get(row.get("env", ""))
          # Earlier locations may be part of later ones ({devkitpro}/devkitARM).
          usual = [p for p in (self._expanded(d, names) for d in self._of_host(row["default"])) if p is not None]
-         places = ([Path(given)] if given else []) + usual
+         # The person's own variable counts even when nothing is there: the compiler uses it too, and a message about
+         # what is missing has to name it. On Windows the usual places follow, because devkitPro's installer sets
+         # paths there that only its own shell knows (/opt/devkitpro).
+         places = ([Path(given)] if given else []) + (usual if not given or self.system == WINDOWS else [])
          if places:
             names[name] = str(next((p for p in places if p.exists()), places[0]))
       return names

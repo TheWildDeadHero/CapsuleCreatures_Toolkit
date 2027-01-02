@@ -62,7 +62,7 @@ package that wrote it.
 | Key | Meaning |
 |---|---|
 | `cmake`, `hooks` | the toolchain file, and the package's CMake hooks |
-| `locations` | named folders or files: an environment variable (`env`), else the first usual place (`default`, by system or `any`) that exists |
+| `locations` | named folders or files: an environment variable (`env`), else the first usual place (`default`, by system or `any`) that exists; on Windows also when the variable's place doesn't exist |
 | `path` | by system, `folders` put in front of `PATH` for the build, `unless` a program is on `PATH` already |
 | `definitions` | by system or `any`, CMake variables to set |
 | `requires` | parts that have to be there: any of `programs` (the one a variable `env` names first; `min_version` when it has to be new enough) or any of `files`; `hint` says what to do and may name places; `hosts` limits it to some systems |

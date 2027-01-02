@@ -129,6 +129,19 @@ class TargetPackageTests(unittest.TestCase):
       found = {p.target_id for p in library.Library().games() if p.data.get("default_for_new_games")}
       self.assertEqual(found, {"gba", "dreamcast", "linux", "macos", "windows"})
 
+   def test_a_set_place_wins(self) -> None:
+      """!A variable that names a missing folder is reported, not replaced by the usual place; Windows has paths of
+      devkitPro's own shell in them, so there the usual place follows."""
+      package = library.Library().game("gba")
+      (self.root / "kit" / "libgba").mkdir(parents=True)
+      gone = self.root / "gone"
+      given = {"DEVKITPRO": str(self.root / "kit"), "LIBGBA": str(gone), "PATH": ""}
+      host = hosts.Host("windows", given)
+      self.assertEqual(Path(host.names(package)["libgba"]), self.root / "kit" / "libgba")
+      host = hosts.Host("linux", given)
+      self.assertEqual(Path(host.names(package)["libgba"]), gone)
+      self.assertIn(f"looked in {gone}", " ".join(host.missing_tools(package)))
+
    def test_dreamcast(self) -> None:
       """!KallistiOS is found by its environment script, and the emulators in the package's order."""
       package = library.Library().game("dreamcast")
