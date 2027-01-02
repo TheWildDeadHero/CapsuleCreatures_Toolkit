@@ -43,6 +43,7 @@ internal sealed partial class JadeApp : Application, IXamlMetadataProvider
       Resources.MergedDictionaries.Add(new XamlControlsResources());
       window = new MainWindow();
       window.Activate();
+      TrialLog.watch(window);
 
       if (file is not null)
       {

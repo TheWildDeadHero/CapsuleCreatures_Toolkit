@@ -65,8 +65,11 @@ jobs:
                  Start-Sleep -Seconds $env:START_WAIT
                  $keyboard.AppActivate($studio.Id) | Out-Null
 
+                 Add-Content "$data/trial.log" "== $game $steps"
+
                  foreach ($step in $steps)
                  {
+                    Add-Content "$data/trial.log" "$(Get-Date -Format HH:mm:ss.fff) STEP $step"
                     $words = $step -split " "
 
                     if ($words[0] -in "click", "right", "wheel")
@@ -99,15 +102,11 @@ jobs:
                  else { Stop-Process -Id $studio.Id }
               }
 
-              $maximize = @("click 700 92", "click 1633 82")
-              function Visit([string[]]$pages)
-              {
-                 foreach ($page in $pages) { "^e"; $page; "{ENTER}"; "picture $($page.Replace(' ', '-'))" }
-              }
-              Run-Studio native MapSandbox (@("click 1535 427", "click 930 660", "picture 1-painted", "^z", "picture 2-undone", "click 1560 780", "^3",
-                 "picture 3-blank-then-scripts", "wheel 1000 500 -600", "picture 4-script-scrolled"))
-              Run-Studio native StarterBattle ($maximize + @("^2", "picture 5-animation") + (Visit "species", "text boxes", "fonts", "menu styles", "screen graphics", "affine anims", "scanline effects"))
-              Run-Studio native MapSandbox ($maximize + (Visit "tileset", "doors and draw order", "objects", "screen plans", "anim scenes"))
+              Run-Studio native MapSandbox @("^3", "picture 1-no-click")
+              Run-Studio native MapSandbox @("click 1535 427", "click 930 660", "^z", "^3", "picture 2-map-click")
+              Run-Studio native MapSandbox @("click 700 92", "^3", "picture 3-title-click")
+              Run-Studio native MapSandbox @("click 276 268", "^3", "wheel 1000 500 -600", "picture 4-button-click", "click 1000 450", "^2", "picture 5-after-script-click")
+              Get-Content "$data/trial.log"
               if (Test-Path "$data/jade-errors.log") { "LOG"; Get-Content "$data/jade-errors.log" }
          - name: Print the pictures
            run: |
