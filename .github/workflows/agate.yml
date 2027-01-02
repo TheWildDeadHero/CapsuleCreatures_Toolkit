@@ -6,17 +6,11 @@ name: agate
 
 on:
    push:
-<<<<<<< HEAD
-      paths: ["agate/**", "jade/src/Jade.Core/**", "peridot/**", ".github/workflows/agate.yml"]
+      paths: ["agate/**", "jade/src/Jade.Core/**", "peridot/**",
+              "packaging/complete_editor.py", "packaging/notices/python/**", ".github/workflows/agate.yml"]
    pull_request:
-      paths: ["agate/**", "jade/src/Jade.Core/**", "peridot/**", ".github/workflows/agate.yml"]
-=======
-      paths: ["agate/**", "jade/src/Jade.Core/**", "packaging/complete_editor.py",
-              "packaging/notices/python/**", ".github/workflows/agate.yml"]
-   pull_request:
-      paths: ["agate/**", "jade/src/Jade.Core/**", "packaging/complete_editor.py",
-              "packaging/notices/python/**", ".github/workflows/agate.yml"]
->>>>>>> origin/main
+      paths: ["agate/**", "jade/src/Jade.Core/**", "peridot/**",
+              "packaging/complete_editor.py", "packaging/notices/python/**", ".github/workflows/agate.yml"]
    workflow_dispatch:
 
 concurrency:
