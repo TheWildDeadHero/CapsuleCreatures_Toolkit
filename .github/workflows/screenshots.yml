@@ -1,0 +1,160 @@
+# Photographs ProjectTurquoise on a Mac and ProjectJade on Windows, full screen at 1920x1080, in each system's own view
+# with the engine's sample games open. For one use on its own branch: nothing here is to be merged.
+# The pictures are printed as text (base64), for whoever can read a job's log but not fetch its artifacts.
+# Actions are pinned to full commit SHAs; the comment names the release tag.
+name: screenshots
+
+on:
+   push:
+      branches: ["claude/project-thread-fpez3p"]
+      paths: [".github/workflows/screenshots.yml"]
+
+permissions:
+   contents: read
+
+env:
+   ENGINE_REPO: TheWildDeadHero/CapsuleCreatures_Engine
+   JADE_BRANCH: claude/project-thread-umh8wk
+   SCREEN_WIDTH: "1920"
+   SCREEN_HEIGHT: "1080"
+   # Seconds until a window shows its game.
+   START_WAIT: "20"
+
+jobs:
+   mac:
+      name: ProjectTurquoise (${{ matrix.system }})
+      runs-on: ${{ matrix.system }}
+      timeout-minutes: 40
+      strategy:
+         fail-fast: false
+         matrix:
+            system: [macos-26, macos-15]
+      steps:
+         - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+           with:
+              path: toolkit
+         - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+           with:
+              repository: ${{ env.ENGINE_REPO }}
+              path: engine
+         - name: Sample games of their own
+           run: |
+              export CAPSULE_ENGINE="$PWD/engine"
+              toolkit/capsule-studio sample copy sandbox_map "$PWD/MapSandbox"
+              toolkit/capsule-studio sample copy starter_battle "$PWD/StarterBattle"
+         # In a bundle, so that the menu bar and the Dock show the application's own name.
+         - name: Application
+           run: |
+              swift build --package-path toolkit/turquoise -c release --product ProjectTurquoise
+              contents="$PWD/CapsuleCreatures Studio.app/Contents"
+              mkdir -p "$contents/MacOS"
+              cp toolkit/turquoise/packaging/Info.plist "$contents/"
+              cp toolkit/turquoise/.build/release/ProjectTurquoise "$contents/MacOS/"
+              codesign --force --sign - "$PWD/CapsuleCreatures Studio.app"
+         # The Dock hides, so that the window can have the whole screen below the menu bar.
+         - name: Screen
+           run: |
+              defaults write com.apple.dock autohide -bool true
+              killall Dock
+              system_profiler SPDisplaysDataType
+         - name: Pictures
+           run: |
+              export CAPSULE_ENGINE="$PWD/engine" CAPSULE_TOOLKIT="$PWD/toolkit"
+              program="$PWD/CapsuleCreatures Studio.app/Contents/MacOS/ProjectTurquoise"
+              frame="0 0 $SCREEN_WIDTH $SCREEN_HEIGHT 0 0 $SCREEN_WIDTH $SCREEN_HEIGHT "
+              mkdir -p report
+
+              photograph()
+              {
+                 "$program" --view native --page "$2" "$PWD/$3/reference/project.json" "-NSWindow Frame Studio" "$frame" &
+                 studio=$!
+                 sleep "$START_WAIT"
+                 screencapture -x "report/$1.png"
+                 kill "$studio"
+                 wait "$studio" || true
+                 sips --getProperty pixelWidth --getProperty pixelHeight "report/$1.png"
+              }
+
+              photograph 1-map world MapSandbox
+              photograph 2-scripts scripts MapSandbox
+              photograph 3-battle battle StarterBattle
+         - name: Print the pictures
+           run: |
+              for picture in report/*.png
+              do
+                 echo "picture $(basename "$picture")"
+                 base64 -i "$picture" | fold -w 1000
+                 echo
+                 echo "end $(basename "$picture")"
+              done
+
+   windows:
+      name: ProjectJade
+      runs-on: windows-2025
+      timeout-minutes: 30
+      defaults:
+         run:
+            shell: pwsh
+      steps:
+         - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+           with:
+              path: toolkit
+              ref: ${{ env.JADE_BRANCH }}
+         - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+           with:
+              repository: ${{ env.ENGINE_REPO }}
+              path: engine
+         - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73   # v6.1.0
+           with:
+              dotnet-version: "10.0.x"
+         - name: Sample games of their own
+           run: |
+              $env:CAPSULE_ENGINE = "$PWD/engine"
+              $env:PYTHONPATH = "$PWD/toolkit/editor"
+              python toolkit/toolkit/env.py run capsule-studio sample copy sandbox_map "$PWD/MapSandbox"
+              python toolkit/toolkit/env.py run capsule-studio sample copy starter_battle "$PWD/StarterBattle"
+         - name: Application
+           run: dotnet publish toolkit/jade/src/Jade.App -c Release -p:Platform=x64 -o app
+         - name: Pictures
+           run: |
+              $env:CAPSULE_ENGINE = "$PWD/engine"
+              Set-DisplayResolution -Width $env:SCREEN_WIDTH -Height $env:SCREEN_HEIGHT -Force
+              Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+              $data = "$env:LOCALAPPDATA/CapsuleCreatures"
+              New-Item -ItemType Directory -Force report, $data | Out-Null
+              [System.IO.File]::WriteAllText("$data/studio.json", '{"jade/view": "native"}')
+              $keyboard = New-Object -ComObject WScript.Shell
+
+              function Save-Picture([string]$name, [string]$game, [string[]]$keys)
+              {
+                 $world = Resolve-Path "$game/reference/project.json"
+                 $studio = Start-Process app/ProjectJade.exe -ArgumentList "`"$world`"" -WindowStyle Maximized -PassThru
+                 Start-Sleep -Seconds $env:START_WAIT
+
+                 # Alt+Space, X: the window's own menu entry for filling the screen, if it did not start that way.
+                 foreach ($key in @("% ", "x") + $keys)
+                 {
+                    $keyboard.AppActivate($studio.Id) | Out-Null
+                    $keyboard.SendKeys($key)
+                    Start-Sleep -Seconds 3
+                 }
+
+                 $picture = New-Object System.Drawing.Bitmap ([int]$env:SCREEN_WIDTH), ([int]$env:SCREEN_HEIGHT)
+                 $drawing = [System.Drawing.Graphics]::FromImage($picture)
+                 $drawing.CopyFromScreen([System.Drawing.Point]::Empty, [System.Drawing.Point]::Empty, $picture.Size)
+                 $picture.Save("$PWD/report/$name.png")
+                 Stop-Process -Id $studio.Id
+              }
+
+              Save-Picture "1-map" "MapSandbox" @()
+              Save-Picture "2-scripts" "MapSandbox" @("^3")
+              Save-Picture "3-battle" "StarterBattle" @("^e", "species", "{ENTER}")
+              [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+         - name: Print the pictures
+           run: |
+              foreach ($picture in Get-ChildItem report/*.png)
+              {
+                 "picture $($picture.Name)"
+                 [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($picture)) -split "(.{1000})" -ne ""
+                 "end $($picture.Name)"
+              }
