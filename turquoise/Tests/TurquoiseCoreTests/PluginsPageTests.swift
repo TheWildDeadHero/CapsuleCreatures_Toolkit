@@ -13,17 +13,22 @@ final class PluginsPageTests: XCTestCase
    private static let SAMPLE = "samples/plugins/party_moods"
 
    private static let MANIFEST = """
-      {"schema": "capsule.plugin/1", "id": "acme.NAME", "title": "TITLE", "version": "2026.10.17.0690", "api": 3,
+      {"schema": "capsule.plugin/1", "id": "acme.NAME", "title": "TITLE", "version": "2026.10.17.0690", "api": 4,
        "requires": {"plugins": [NEEDS]}, "extension": {"module": "part.extension"}, "editor": {"notes": "About TITLE."}}
       """
 
    /// A plugin with a command that renames the game, a check, a window and a map tool.
    private static let CODE = """
       import json
+      from capsule_studio.plugins.native import NativePanel, heading
       from capsule_studio.plugins.registry import Diagnostic, MapTool
 
       class Stamp(MapTool):
          id = "stamp"
+
+      class Notes(NativePanel):
+         def form(self):
+            return heading("title", "Notes")
 
       def arguments(parser):
          parser.add_argument("name", help="The new name")
@@ -41,7 +46,7 @@ final class PluginsPageTests: XCTestCase
 
       def register(ctx):
          ctx.add_command("rename", "Renames the game", arguments, rename)
-         ctx.add_panel("notes", "Notes", lambda host: None, needs="file", suffixes=[".txt"])
+         ctx.add_native_panel("notes", "Notes", Notes, needs="game")
          ctx.add_validator(check)
          ctx.add_map_tool(Stamp())
       """
@@ -176,9 +181,7 @@ final class PluginsPageTests: XCTestCase
       try page.table(PluginListPanel.TABLE).commit(0, 0, DataTable.TICKED)
       try page.show_tab(PluginsPage.Part.WINDOWS)
       XCTAssertEqual(try page.table(PluginWindowsPanel.WINDOWS).rows.map { $0.map(\.text) },
-                     [["Notes", "Notes", "a file (.txt)"]])
-      try page.press("Open window")
-      XCTAssertEqual(host.asked, ["Open a file in Notes"])
+                     [["Notes", "Notes", "the game"]])
       try page.press("Open the map in the Python editor")
       XCTAssertEqual(host.asked.last, "Open window: This game has no world yet.")
    }
