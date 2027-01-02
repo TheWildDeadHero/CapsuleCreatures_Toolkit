@@ -149,9 +149,8 @@ internal sealed class ShownCanvas : Shown
          bitmap?.Dispose();
          PixelImage image = picture.paint();
          const float DPI = 96;
-         bitmap = CanvasBitmap.CreateFromBytes(drawing, image.rgba, image.w, image.h,
-                                               DirectXPixelFormat.R8G8B8A8UIntNormalized, DPI,
-                                               CanvasAlphaMode.Straight);
+         bitmap = CanvasBitmap.CreateFromBytes(drawing, premultiply(image.rgba), image.w, image.h,
+                                               DirectXPixelFormat.R8G8B8A8UIntNormalized, DPI);
          device = drawing.Device;
       }
 
@@ -164,6 +163,27 @@ internal sealed class ShownCanvas : Shown
 
       drawing.DrawImage(bitmap, new Rect(0, 0, canvas.Width, canvas.Height), bitmap.Bounds, 1,
                         CanvasImageInterpolation.NearestNeighbor);
+   }
+
+   /// <summary>Scales each pixel's colors by its opacity: graphics cards take no other kind of see-through picture.
+   /// </summary>
+   private static byte[] premultiply(byte[] rgba)
+   {
+      const int CHANNELS = 4;
+      const int ALPHA = CHANNELS - 1;
+      byte[] scaled = [.. rgba];
+
+      for (int pixel = 0; pixel < scaled.Length; pixel += CHANNELS)
+      {
+         int alpha = scaled[pixel + ALPHA];
+
+         for (int color = pixel; color < pixel + ALPHA; color++)
+         {
+            scaled[color] = (byte)(scaled[color] * alpha / byte.MaxValue);
+         }
+      }
+
+      return scaled;
    }
 
    private static void draw_checkers(CanvasDrawingSession drawing, Rect region)

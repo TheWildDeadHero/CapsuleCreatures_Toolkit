@@ -92,7 +92,7 @@ jobs:
                        $keyboard.SendKeys($step)
                     }
 
-                    Start-Sleep -Seconds 2
+                    Start-Sleep -Milliseconds 1500
                  }
 
                  if ($studio.HasExited) { "ENDED $view $game with code $($studio.ExitCode)" }
@@ -100,9 +100,14 @@ jobs:
               }
 
               $maximize = @("click 700 92", "click 1633 82")
-              Run-Studio native MapSandbox (@("click 1535 427", "click 930 660", "picture 1-painted", "^z", "picture 2-undone") + $maximize +
-                 @("picture 3-maximized", "^3", "wheel 1100 500 -600", "picture 4-script-scrolled"))
-              Run-Studio native StarterBattle ($maximize + @("^2", "click 380 284", "picture 5-animation", "^e", "species", "{ENTER}", "picture 6-species"))
+              function Visit([string[]]$pages)
+              {
+                 foreach ($page in $pages) { "^e"; $page; "{ENTER}"; "picture $($page.Replace(' ', '-'))" }
+              }
+              Run-Studio native MapSandbox (@("click 1535 427", "click 930 660", "picture 1-painted", "^z", "picture 2-undone", "click 1560 780", "^3",
+                 "picture 3-blank-then-scripts", "wheel 1000 500 -600", "picture 4-script-scrolled"))
+              Run-Studio native StarterBattle ($maximize + @("^2", "picture 5-animation") + (Visit "species", "text boxes", "fonts", "menu styles", "screen graphics", "affine anims", "scanline effects"))
+              Run-Studio native MapSandbox ($maximize + (Visit "tileset", "doors and draw order", "objects", "screen plans", "anim scenes"))
               if (Test-Path "$data/jade-errors.log") { "LOG"; Get-Content "$data/jade-errors.log" }
          - name: Print the pictures
            run: |

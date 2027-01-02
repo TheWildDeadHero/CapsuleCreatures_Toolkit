@@ -79,6 +79,7 @@ internal sealed partial class MapCanvas : UserControl
          Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(ViewColors.BACKGROUND),
       };
       Content = scroller;
+      IsTabStop = true;
       canvas.ClearColor = ViewColors.BACKGROUND;
       canvas.RegionsInvalidated += draw_regions;
       canvas.PointerPressed += press;
@@ -196,6 +197,8 @@ internal sealed partial class MapCanvas : UserControl
 
    private void press(object sender, PointerRoutedEventArgs e)
    {
+      // Without this no control has the keyboard after a click, and shortcuts do nothing.
+      Focus(FocusState.Pointer);
       PointerPoint point = e.GetCurrentPoint(canvas);
 
       // A finger scrolls the map; painting needs a mouse or a pen.

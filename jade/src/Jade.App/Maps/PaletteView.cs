@@ -29,6 +29,7 @@ internal sealed partial class PaletteView : UserControl
       canvas = new PictureSurface(draw_part);
       scroller = new ScrollViewer { Content = canvas, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
       Content = scroller;
+      IsTabStop = true;
       canvas.PointerPressed += press;
       canvas.PointerMoved += move;
       canvas.PointerReleased += (_, e) => end_drag(e);
@@ -69,6 +70,8 @@ internal sealed partial class PaletteView : UserControl
 
    private void press(object sender, PointerRoutedEventArgs e)
    {
+      // Without this no control has the keyboard after a click, and shortcuts do nothing.
+      Focus(FocusState.Pointer);
       anchor = position_at(e);
 
       if (anchor is PalettePosition at)
