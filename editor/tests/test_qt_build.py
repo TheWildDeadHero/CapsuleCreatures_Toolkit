@@ -82,13 +82,13 @@ class QtBuildTests(QtTestCase):
          @return plans
          """
          t = game_build.target(ids[0] if ids else "desktop")
-         (out / ("capsule_demo" + t.output_suffix)).write_text("", encoding="utf-8")
+         (out / ("capsule_demo" + t.suffixes[0])).write_text("", encoding="utf-8")
          code = "raise SystemExit(2)" if fail else "print('compiled ok')"
          steps = [game_build.Step("Configuring", [sys.executable, "-c", "print('configured', end='')"], out),
                   game_build.Step("Building", [sys.executable, "-c", code], out)]
          plan = game_build.BuildPlan(t, t.preset(debug), Path(path), "demo", out, steps, [])
          if run:
-            plan.run = game_build.Step("Starting", [sys.executable, "-c", "print('game running')", "x"], out)
+            game_build.set_starter(plan, game_build.starter(t, [sys.executable, "-c", "print('game running')"]))
          return [plan]
       return plans
 
@@ -183,11 +183,11 @@ class QtBuildTests(QtTestCase):
          self.assertFalse(self.wait(bar))
       self.assertTrue(bar.log.lines()[-1].startswith("==== Failed"))
       # Emulators chosen in the drop-down are remembered; a Windows program runs in Wine off Windows.
-      bar.set_emulator(game_build.RUN_GBA, "/x/NO$GBA.EXE")
+      bar.set_emulator("gba", "/x/NO$GBA.EXE")
       expected = ["/x/NO$GBA.EXE"] if sys.platform == "win32" else ["wine", "/x/NO$GBA.EXE"]
-      self.assertEqual(bar.emulator(game_build.RUN_GBA), expected)
-      bar.set_emulator(game_build.RUN_GBA, None)
-      self.assertIsNone(bar.emulator(game_build.RUN_GBA))
+      self.assertEqual(bar.emulator("gba"), expected)
+      bar.set_emulator("gba", None)
+      self.assertIsNone(bar.emulator("gba"))
       w.close()
 
    def test_missing_toolchain_builds_nothing(self) -> None:

@@ -6,9 +6,9 @@ name: jade
 
 on:
    push:
-      paths: ["jade/**", "editor/capsule_studio/core/**", ".github/workflows/jade.yml"]
+      paths: ["jade/**", "editor/capsule_studio/core/**", "peridot/**", ".github/workflows/jade.yml"]
    pull_request:
-      paths: ["jade/**", "editor/capsule_studio/core/**", ".github/workflows/jade.yml"]
+      paths: ["jade/**", "editor/capsule_studio/core/**", "peridot/**", ".github/workflows/jade.yml"]
    workflow_dispatch:
 
 concurrency:

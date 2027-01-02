@@ -79,9 +79,7 @@ def cases(rng: random.Random, count: int, engine: Path) -> list[Case]:
       values = placed(values, folder)
       with mock.patch.dict(os.environ, values["environment"], clear=True), \
             mock.patch.object(os, "cpu_count", lambda: CORES), \
-            mock.patch.object(engine_core, "root", lambda: engine), \
-            mock.patch.object(game_build, "FLATPAK_APP_FOLDERS",
-                              (Path("/var/lib/flatpak/app"), folder / "home/.local/share/flatpak/app")):
+            mock.patch.object(engine_core, "root", lambda: engine):
          return shown(game_build.plan(values["path"], values["target"], values["debug"], values["run"]))
 
    made = []

@@ -58,6 +58,8 @@ GUI_EXE = "studio"
 CLI_EXE = "capsule-studio"
 ## The toolkit's sources the studio runs (below the toolkit checkout).
 EDITOR_SOURCES = "editor/capsule_studio"
+## The target packages it reads, and their library (ProjectPeridot).
+TARGET_PACKAGES = "peridot"
 ## Engine folders (top level) a bundle leaves out: tests, CI and editor settings, the libgba submodule (GBA builds
 ## use devkitPro's own copy). Everything else the studio may read (tools, include, assets, samples, CMake files)
 ## is copied.
@@ -203,7 +205,8 @@ def stage(stage_dir: Path, engine: Path, require_licence: bool) -> list[Path]:
    @param require_licence  stop when the toolkit has no licence file
    @return the toolkit's licence and notice files (for the download's top level)
    """
-   n = copy_files(TOOLKIT, tracked_files(TOOLKIT, EDITOR_SOURCES), stage_dir / "toolkit")
+   files = tracked_files(TOOLKIT, EDITOR_SOURCES) + tracked_files(TOOLKIT, TARGET_PACKAGES)
+   n = copy_files(TOOLKIT, files, stage_dir / "toolkit")
    say(f"staged {n} studio files")
    files = [f for f in tracked_files(engine) if f.split("/")[0] not in ENGINE_SKIPPED]
    n = copy_files(engine, files, stage_dir / "engine")

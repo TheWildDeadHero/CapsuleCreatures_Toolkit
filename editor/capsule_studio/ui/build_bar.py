@@ -28,7 +28,7 @@ from .widgets import headless, report_failure
 SETTINGS = ("CapsuleCreatures", "capsule-studio")
 ## Settings key prefix of a game's choices (followed by the game folder's hash and the choice's name).
 CHOICE_KEY = "build/game/"
-## Settings key prefix of the emulator chosen for a kind of run (followed by the kind: gba, dreamcast).
+## Settings key prefix of the emulator chosen for a target (followed by its id).
 EMULATOR_KEY = "build/emulator/"
 ## The Build drop-down's choice that builds every target.
 ALL_TARGETS = "all"
@@ -227,15 +227,15 @@ class BuildBar(QtCore.QObject):
       for t in self.targets:
          self.debug_choices[t.target_id] = self._choice(self.debug_menu, group, t.title, t.target_id, False)
       self.debug_menu.addSeparator()
-      ## Run kind -> Choose emulator... action.
+      ## Target id -> Choose emulator... action.
       self.emulator_actions = {}
       for t in self.targets:
-         if t.run_kind == game_build.RUN_NATIVE:
+         if t.native:
             continue
          a = QtGui.QAction(f"Choose {t.title} emulator...", self.debug_menu)
-         a.triggered.connect(lambda _c=False, kind=t.run_kind: self.choose_emulator(kind))
+         a.triggered.connect(lambda _c=False, target_id=t.target_id: self.choose_emulator(target_id))
          self.debug_menu.addAction(a)
-         self.emulator_actions[t.run_kind] = a
+         self.emulator_actions[t.target_id] = a
       self.debug_menu.addSeparator()
       self.debug_menu.addAction(self.log_action)
 
@@ -402,31 +402,31 @@ class BuildBar(QtCore.QObject):
 
    # -- emulators ---------------------------------------------------------------------------------------------------
 
-   def emulator(self, kind: str) -> list[str] | None:
-      """!The emulator chosen for a kind of run.
-      @param kind  game_build.RUN_GBA or RUN_DREAMCAST
+   def emulator(self, target_id: str) -> list[str] | None:
+      """!The emulator chosen for a target.
+      @param target_id  the target
       @return its command, or None to look for one
       """
-      value = _settings().value(EMULATOR_KEY + kind, "")
+      value = _settings().value(EMULATOR_KEY + target_id, "")
       return emulator_command(value) if isinstance(value, str) and value else None
 
-   def set_emulator(self, kind: str, path: str | None) -> None:
-      """!Names the emulator for a kind of run.
-      @param kind  game_build.RUN_GBA or RUN_DREAMCAST
+   def set_emulator(self, target_id: str, path: str | None) -> None:
+      """!Names the emulator for a target.
+      @param target_id  the target
       @param path  the program, or None to look for one again
       @return None
       """
       if path:
-         _settings().setValue(EMULATOR_KEY + kind, path)
+         _settings().setValue(EMULATOR_KEY + target_id, path)
       else:
-         _settings().remove(EMULATOR_KEY + kind)
+         _settings().remove(EMULATOR_KEY + target_id)
 
-   def choose_emulator(self, kind: str) -> None:
-      """!Asks for the emulator of a kind of run (Cancel keeps it; Look for one clears it).
-      @param kind  game_build.RUN_GBA or RUN_DREAMCAST
+   def choose_emulator(self, target_id: str) -> None:
+      """!Asks for the emulator of a target (Cancel keeps it; Look for one clears it).
+      @param target_id  the target
       @return None
       """
-      chosen = self.emulator(kind)
+      chosen = self.emulator(target_id)
       box = QtWidgets.QMessageBox(self._window)
       box.setWindowTitle("Choose emulator")
       box.setText("Emulator in use: " + (chosen[-1] if chosen else "the first one found on this computer"))
@@ -435,13 +435,13 @@ class BuildBar(QtCore.QObject):
       box.addButton(QtWidgets.QMessageBox.StandardButton.Cancel)
       box.exec()
       if box.clickedButton() is find:
-         self.set_emulator(kind, None)
+         self.set_emulator(target_id, None)
       elif box.clickedButton() is pick:
          path, _ = QtWidgets.QFileDialog.getOpenFileName(self._window, "Choose emulator",
                                                          str(Path(chosen[-1]).parent) if chosen else "",
                                                          EMULATOR_FILTER)
          if path:
-            self.set_emulator(kind, path)
+            self.set_emulator(target_id, path)
 
    # -- building ----------------------------------------------------------------------------------------------------
 
@@ -484,10 +484,9 @@ class BuildBar(QtCore.QObject):
          return False
       if run:   # an emulator chosen in Build and Debug's drop-down comes before the ones found
          for b in builds:
-            command = self.emulator(b.target.run_kind) if b.target.run_kind != game_build.RUN_NATIVE else None
+            command = None if b.target.native else self.emulator(b.target.target_id)
             if command is not None:
-               b.run = game_build.run_step(b.target, b.out, b.name, command)
-               b.run_problem = ""
+               game_build.set_starter(b, game_build.starter(b.target, command))
       self.show_log()
       self.log.add(f"==== {title}: {builds[0].name} for " + ", ".join(b.target.title for b in builds))
       if all(b.problems for b in builds):
@@ -545,19 +544,17 @@ class BuildBar(QtCore.QObject):
       """
       problem = plan.run_problem
       if not problem and output is None:
-         problem = f"the build made no {game_build.TARGET_PREFIX}{plan.name}{plan.target.output_suffix} to start"
+         problem = f"the build made no {game_build.TARGET_PREFIX}{plan.name}{plan.target.suffixes[0]} to start"
       if problem:
          self.log.add(f"error: {problem}")
          self._failed.append(plan.target.title)
-         hint = "" if plan.target.run_kind == game_build.RUN_NATIVE else \
+         hint = "" if plan.target.native else \
             f"\n\nBuild and Debug's drop-down has Choose {plan.target.title} emulator..."
          report_failure(self._window, BUILD_AND_DEBUG, f"Built, but not started: {problem}.{hint}")
          self._next_plan()
          return
-      assert plan.run is not None
-      step = game_build.run_step(plan.target, plan.out, plan.name, plan.run.argv[:-1])
-      assert step is not None
-      self._launch(step, True)
+      assert plan.starter is not None
+      self._launch(game_build.run_step(plan.target, plan.out, plan.name, plan.starter), True)
 
    def _launch(self, step: game_build.Step, game: bool) -> None:
       """!Runs one step's program.

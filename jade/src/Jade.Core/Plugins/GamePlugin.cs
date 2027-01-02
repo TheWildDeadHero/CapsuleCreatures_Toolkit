@@ -11,7 +11,7 @@ namespace Jade.Core.Plugins;
 internal sealed record GamePlugin(string folder, PluginManifest? manifest, string? problem)
 {
    private const long OLDEST_API = 1;
-   private const long API = 3;
+   private const long API = 4;
    private const long CONNECTOR_API = 3;
 
    /// <summary>The plugins a game lists, in their order.</summary>

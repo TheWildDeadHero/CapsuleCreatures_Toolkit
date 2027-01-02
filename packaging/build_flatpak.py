@@ -110,8 +110,8 @@ def stage(editor: Editor, out: Path) -> Path:
    for folder in editor.sources:
       build_bundle.copy_files(toolkit, build_bundle.tracked_files(toolkit, folder), source)
    build_bundle.copy_files(toolkit, ["LICENSE", "THIRD_PARTY_NOTICES.md"], source)
-   build_bundle.copy_files(toolkit, build_bundle.tracked_files(toolkit, build_bundle.EDITOR_SOURCES),
-                           staged / "toolkit")
+   for part in (build_bundle.EDITOR_SOURCES, build_bundle.TARGET_PACKAGES):
+      build_bundle.copy_files(toolkit, build_bundle.tracked_files(toolkit, part), staged / "toolkit")
    engine_files = [file for file in build_bundle.tracked_files(engine)
                    if file.split("/")[0] not in build_bundle.ENGINE_SKIPPED]
    build_bundle.copy_files(engine, engine_files, staged / "engine")

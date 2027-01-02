@@ -31,8 +31,8 @@ UNSTORED_KINDS), and field scripts read an unstored role as 0.
 
 The record's size, bit offsets and hash always come from the engine's own
 battlec.layout.compile_layout(); nothing here packs or hashes. The budget is
-the record's bytes against each target platform's limit (the engine's
-build_settings.PLATFORM_LIMITS; the game's targets: its reference/
+the record's bytes against each target platform's limit
+(core.targets.platform_limits(); the game's targets: its reference/
 project.json "targets"). A layout hash other than the last saved file's
 means saves made with the old layout no longer load.
 
@@ -49,6 +49,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import battle, engine, logic, manifest_io
+from .. import targets as build_targets
 from ..document import Document, DocumentError
 from . import progression
 from . import resources as resource_model
@@ -153,15 +154,11 @@ def _layout() -> Any:
 
 def _limits(platform: str) -> dict[str, int]:
    """!One platform's engine limits.
-   @param platform  build_settings platform name
+   @param platform  one of core.targets.platforms()
    @return {"max_stats", "max_record_bytes", "max_party_size"}
    @throws DocumentError for an unknown platform
    """
-   bs = engine.tool("build_settings")
-   try:
-      return bs.platform_limits(platform)
-   except bs.SettingsError as e:
-      raise DocumentError(str(e)) from None
+   return build_targets.platform_limits(platform)
 
 
 def _is_int(value: Any) -> bool:
@@ -360,16 +357,16 @@ def max_custom_count() -> int:
 
 
 def max_party_size(targets: list[str] | None = None) -> int:
-   """!Most creatures a party holds on every target (build_settings.PLATFORM_LIMITS).
+   """!Most creatures a party holds on every target (core.targets.platform_limits()).
    @param targets  platforms, or None for the default targets
    @return the smallest limit
    """
-   return min(_limits(t)["max_party_size"] for t in (targets or stat_model.DEFAULT_TARGETS))
+   return build_targets.strictest("max_party_size", targets or stat_model.DEFAULT_TARGETS)
 
 
 def max_record_bytes(platform: str) -> int:
    """!Most record bytes the engine stores on a platform.
-   @param platform  build_settings platform name
+   @param platform  one of core.targets.platforms()
    @return bytes
    """
    return _limits(platform)["max_record_bytes"]
@@ -632,7 +629,7 @@ def _compile_value(value: Any, stats_n: int) -> tuple[JsonDict | None, str | Non
    @return (compile_layout() result or None, the compiler's message or None)
    """
    lay = _lay()
-   biggest_party = max(limits["max_party_size"] for limits in engine.tool("build_settings").PLATFORM_LIMITS.values())
+   biggest_party = build_targets.loosest("max_party_size")
    try:
       return lay.compile_layout(copy.deepcopy(value), WHERE, UNBOUNDED_RECORD_BYTES, stats_n, biggest_party), None
    except Exception as e:   # the compiler's ManifestErrors, plus type errors in odd data

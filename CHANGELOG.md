@@ -10,8 +10,9 @@ versions, `YYYY.MM.DD.MMMM` (the UTC date and the minutes since midnight).
   everything but a PC, its emulators, which a package may carry.
   `peridot/targets` holds today's targets in this form (GBA, Dreamcast, Linux,
   macOS, Windows, and Haiku for ProjectJasper). `python3 peridot/peridot.py`
-  lists, checks and shows packages. The editors don't use them yet: they still
-  build from their own built-in targets.
+  lists, checks and shows packages. The Python editor builds and runs games from
+  them, and checks a game's data against their limits; it has no build list of
+  its own any more. The native editors still do.
 - **Extensions use the Extension API only** (plugin API 4): a plugin
   describes its panels, its Bestiary tabs and the settings of its map tools
   as data (`ctx.add_native_panel()`, `ctx.add_bestiary_tab()`,

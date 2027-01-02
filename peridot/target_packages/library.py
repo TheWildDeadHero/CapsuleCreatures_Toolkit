@@ -73,10 +73,11 @@ class Library:
    def games(self, host: str | None = None) -> list[TargetPackage]:
       """!The targets a game can choose.
       @param host  a system that has to be able to build them, or None for all
-      @return packages, by name
+      @return packages: this computer's own kind (run kind native) first, then by `order` and name
       """
       found = [p for p in self.packages.values() if p.kind == manifest.KIND_GAME]
-      return sorted((p for p in found if host is None or p.builds_on(host)), key=lambda p: p.name)
+      return sorted((p for p in found if host is None or p.builds_on(host)),
+                    key=lambda p: (p.run_kind != manifest.RUN_NATIVE, p.data.get("order", manifest.LAST_ORDER), p.name))
 
    def game(self, target_id: str) -> TargetPackage:
       """!One target a game can choose.

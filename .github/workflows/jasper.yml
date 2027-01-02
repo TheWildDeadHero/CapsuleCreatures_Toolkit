@@ -6,9 +6,9 @@ name: jasper
 
 on:
    push:
-      paths: ["jasper/**", "jade/tests/parity/**", "editor/capsule_studio/**", ".github/workflows/jasper.yml"]
+      paths: ["jasper/**", "jade/tests/parity/**", "editor/capsule_studio/**", "peridot/**", ".github/workflows/jasper.yml"]
    pull_request:
-      paths: ["jasper/**", "jade/tests/parity/**", "editor/capsule_studio/**", ".github/workflows/jasper.yml"]
+      paths: ["jasper/**", "jade/tests/parity/**", "editor/capsule_studio/**", "peridot/**", ".github/workflows/jasper.yml"]
    workflow_dispatch:
 
 concurrency:

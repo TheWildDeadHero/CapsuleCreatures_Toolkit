@@ -53,6 +53,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, TypedDict
 
 from .. import battle, engine, logic
+from .. import targets as build_targets
 from ..document import Document, DocumentError
 
 if TYPE_CHECKING:
@@ -355,13 +356,13 @@ def moments() -> list[str]:
 
 
 def limits(platform: str | None = None) -> dict[str, int]:
-   """!The engine's limits (COMBINE_MAX_*; the inputs per platform: build_settings max_combine_inputs).
+   """!The engine's limits (COMBINE_MAX_*; the inputs per platform: core.targets max_combine_inputs).
    @param platform  a platform name, or None (the strictest, the GBA's)
    @return {"methods", "rules", "tables", "cells", "sources", "candidates", "label", "inputs", "min_inputs",
            "combine_moves", "options", "weight", "lists"}
    """
    bc = _bc()
-   inputs = engine.tool("build_settings").platform_limits(platform)["max_combine_inputs"]
+   inputs = build_targets.platform_limits(platform)["max_combine_inputs"]
    return {"methods": int(bc.COMBINE_MAX_METHODS), "rules": int(bc.COMBINE_MAX_RULES),
            "tables": int(bc.COMBINE_MAX_TABLES), "cells": int(bc.COMBINE_MAX_CELLS),
            "sources": int(bc.COMBINE_MAX_SOURCES), "candidates": int(bc.COMBINE_MAX_CANDIDATES),
