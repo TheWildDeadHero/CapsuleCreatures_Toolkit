@@ -1971,7 +1971,8 @@ A native panel (plugin API 4) describes what it shows as data, and the editor
 showing it draws that with its own system's controls. It imports no Qt, so an
 editor that is no Qt program can show it on its own pages. This editor draws
 it with its usual controls, wherever it shows `add_panel()`'s panels, the
-`plugin-panel` window included.
+`plugin-panel` window included. ProjectLapis and ProjectCarnelian draw it with
+KDE's and GNOME's.
 
 ```python
 from capsule_studio.plugins import native as n
@@ -1997,6 +1998,10 @@ def register(ctx):
 - `handle(event)` gets what the user did: `event.id` names the control,
   `event.do` is `press`, `value`, `activate` (a double-clicked row) or `edit`
   (a table cell: `event.row`, `event.column`), `event.value` the new value.
+  A text field's value may come while the user is still typing.
+- In a native editor the plugin runs in a Python program beside the window,
+  and the documents it gets are copies: change them in `host.edit()` only, as
+  no other change reaches the game's files there.
 - `self.host` (`native.NativeHost`) opens the game's files as the other pages
   have them (`game_file(key)`, `document(path, schema)`), changes them as
   undo steps (`edit(label, document, change)`), reads and changes connector

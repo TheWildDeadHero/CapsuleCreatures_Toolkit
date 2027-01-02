@@ -37,7 +37,7 @@ pub struct Plugin {
    pub has_connector: bool,
 }
 
-/// A panel of a plugin: a page of the Python editor's.
+/// A panel of a plugin.
 #[derive(Clone, Debug)]
 pub struct Panel {
    /// The plugin.
@@ -48,6 +48,8 @@ pub struct Panel {
    pub title: String,
    /// The pages that show it.
    pub hosts: Vec<String>,
+   /// Whether it is described as data that every editor draws; otherwise it is a page of the Python editor.
+   pub is_native: bool,
 }
 
 /// A tool for the map.
@@ -145,7 +147,7 @@ pub struct Registry {
    pub plugins: Vec<Plugin>,
    /// What did not load: the folder, and why.
    pub errors: Vec<(String, String)>,
-   /// Panels of the Python editor.
+   /// Panels for the pages.
    pub panels: Vec<Panel>,
    /// Tools for the map.
    pub tools: Vec<MapTool>,
@@ -353,6 +355,7 @@ impl Registry {
                id: text(&own, "id"),
                title: text(&own, "title"),
                hosts: texts(&own, "hosts"),
+               is_native: own.get("native").is_some_and(Json::is_true),
             })
             .collect()
       };

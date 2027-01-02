@@ -737,6 +737,8 @@ fn arrange_split(body: &gtk::Box, children: &[NodeRef], element: &Element) {
 
       if element.children[i].width > 0 {
          paned.set_position(element.children[i].width + MARGIN + MARGIN);
+      } else if element.children[i + 1..].iter().all(|after| after.width == 0) {
+         share_evenly(&paned, children.len() - i);
       }
 
       rest = paned.upcast();
@@ -749,6 +751,19 @@ fn arrange_split(body: &gtk::Box, children: &[NodeRef], element: &Element) {
    }
 
    body.append(&rest);
+}
+
+/// Gives the first of some panes without widths of their own its even share, once there is room: GTK would divide it by
+/// what each asks for, and cut off a wide table beside an empty list.
+fn share_evenly(paned: &gtk::Paned, panes: usize) {
+   let has_share = Cell::new(false);
+   paned.connect_max_position_notify(move |paned| {
+      let share = paned.width() / i32::try_from(panes).unwrap_or(1);
+
+      if share > 0 && !has_share.replace(true) {
+         paned.set_position(share);
+      }
+   });
 }
 
 /// Puts new panes where others were, if nothing else changes: the other panes keep the focus, and the lines between

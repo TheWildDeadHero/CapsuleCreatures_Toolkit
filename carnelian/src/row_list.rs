@@ -364,6 +364,12 @@ impl RowList {
          CellAct::Edit(text) => {
             if row.cells.get(column) != Some(&text) {
                self.studio.input(&self.id, Input::EditCell(key, column, text));
+               let cell = item.child().and_downcast::<CellBox>();
+
+               // After a refusal the row is as it was, and not shown anew by itself.
+               if let Some((cell, row)) = cell.zip(row_of(item.item())) {
+                  cell.fill(&row);
+               }
             }
          }
          // The cell takes the click: its row is chosen as with a click beside it.
