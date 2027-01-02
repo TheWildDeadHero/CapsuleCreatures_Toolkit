@@ -31,7 +31,15 @@ dotnet publish src/Jade.App -c Release -p:Platform=x64 -o app
 app/ProjectJade.exe path/to/reference/project.json
 ```
 
-The result needs no installer and no runtime. On Linux and macOS the core, the command line and the tests build and
+The result needs no installer and no runtime. Plugins and game builds run Python code; this puts a Python of its own,
+that code and the engine beside the program, so its users install no Python (`../packaging/complete_editor.py`; for
+ARM64, `windows-arm64`):
+
+```
+python ../packaging/complete_editor.py windows-x64 app
+```
+
+Without that it uses the Python installed on the computer. On Linux and macOS the core, the command line and the tests build and
 run, and the application's code can be checked, but not linked or started:
 
 ```

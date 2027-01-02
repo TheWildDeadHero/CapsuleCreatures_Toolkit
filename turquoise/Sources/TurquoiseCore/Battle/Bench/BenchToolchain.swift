@@ -6,30 +6,16 @@ public enum BenchToolchain
    private static let CMAKE_MIN = (major: 3, minor: 24)
    private static let COMPILERS = ["c++", "g++", "clang++", "cl"]
    private static let COMPILER_VARIABLE = "CXX"
-   private static let PATH_VARIABLE = "PATH"
    private static let VERSION_SECONDS = 20.0
    static let CMAKE = "cmake"
 
-   /// Folders of programs an application started from the Finder does not have in its PATH.
-   private static let MORE_FOLDERS = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]
-
-   /// The folders programs are looked for in.
-   private static var folders: [String]
-   {
-      let given = (ProcessInfo.processInfo.environment[PATH_VARIABLE] ?? "").split(separator: ":").map(String.init)
-      return given + MORE_FOLDERS.filter { !given.contains($0) }
-   }
-
    /// The environment the programs run with.
-   static var environment: [String: String]
-   {
-      return ProcessInfo.processInfo.environment.merging([PATH_VARIABLE: folders.joined(separator: ":")]) { $1 }
-   }
+   static var environment: [String: String] { Programs.environment() }
 
    /// The full path of a program, or nil when it is not on this computer.
    static func find(_ name: String) -> String?
    {
-      let places = name.contains("/") ? [name] : folders.map { "\($0)/\(name)" }
+      let places = name.contains("/") ? [name] : Programs.folders.map { "\($0)/\(name)" }
       return places.first(where: FileManager.default.isExecutableFile)
    }
 

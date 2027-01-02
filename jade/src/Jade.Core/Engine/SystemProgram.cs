@@ -41,6 +41,8 @@ internal sealed class SystemProgram : IRunningProgram
          start.Environment[name] = value;
       }
 
+      ShippedPython.put_first(start.Environment, ShippedPython.program);
+
       try
       {
          process = Process.Start(start)!;

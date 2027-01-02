@@ -64,11 +64,11 @@ internal static class PythonEditor
          : [.. python(), Path.Combine(found, LAUNCHER), "run", tool, .. arguments];
    }
 
-   /// <summary>The command that runs a Python script.</summary>
+   /// <summary>The command that runs a Python script: with the application's own Python, when it has one.</summary>
    /// <exception cref="DocumentError">There is no Python.</exception>
    public static List<string> script(string path, params IReadOnlyList<string> arguments)
    {
-      if (folder is not string found)
+      if (ShippedPython.program is not null || folder is not string found)
       {
          return [.. python(), path, .. arguments];
       }
@@ -87,6 +87,11 @@ internal static class PythonEditor
 
    private static List<string> python()
    {
+      if (ShippedPython.program is string shipped)
+      {
+         return [shipped];
+      }
+
       string found = pythons.Select(name => Programs.find(name)).FirstOrDefault(path => path is not null) ??
                      throw new DocumentError("Python 3.10 or later is needed to run plugins");
       return Path.GetFileNameWithoutExtension(found) == "py" ? [found, "-3"] : [found];

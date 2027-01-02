@@ -65,6 +65,25 @@ public sealed class ProgramTests : IDisposable
    }
 
    [Fact]
+   public void a_shipped_python_comes_before_the_computers()
+   {
+      string folder = Directory.CreateTempSubdirectory("jade-python-").FullName;
+      Assert.Null(ShippedPython.program_in(folder));
+      string program = Path.Combine(folder, OperatingSystem.IsWindows() ? "python.exe" : "bin/python3");
+      Directory.CreateDirectory(Path.GetDirectoryName(program)!);
+      File.WriteAllText(program, "");
+      Assert.Equal(program, ShippedPython.program_in(folder));
+
+      Dictionary<string, string?> environment = new() { ["PATH"] = "/usr/bin" };
+      ShippedPython.put_first(environment, null);
+      Assert.Equal("/usr/bin", environment["PATH"]);
+      ShippedPython.put_first(environment, program);
+      Assert.Equal(Path.GetDirectoryName(program) + Path.PathSeparator + "/usr/bin", environment["PATH"]);
+      Assert.Equal(program, Programs.find(Path.GetFileNameWithoutExtension(program), environment["PATH"]));
+      Directory.Delete(folder, true);
+   }
+
+   [Fact]
    public void another_starter_takes_the_place_of_the_systems()
    {
       Programs.starter = start => new Echo(start);

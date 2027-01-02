@@ -13,7 +13,7 @@ work on a Mac yet.
 | Processors | Intel and Apple, in one universal application |
 | Oldest system | macOS 13 (macOS 26 is the last version that runs on Intel) |
 | Language | Swift |
-| Needs besides itself | Python 3 for plugins; the same programs as the Python editor for building games |
+| Needs besides itself | nothing for plugins: a Python of its own is inside; the same programs as the Python editor for building games |
 
 ## What works
 
@@ -59,8 +59,9 @@ packaging/make_app.sh dist
 open "dist/CapsuleCreatures Studio.app"
 ```
 
-The application holds the toolkit's Python package, which runs plugins, and the engine that `CAPSULE_ENGINE` names or
-that lies beside the toolkit. On Linux everything but the windows builds and runs, with Swift 6.2:
+The application holds a Python of its own (`../packaging/complete_editor.py` downloads it and joins its builds for both
+processors), the toolkit's Python package, which runs plugins, and the engine that `CAPSULE_ENGINE` names or that lies
+beside the toolkit. Started without them, it uses the Python installed on the computer. On Linux everything but the windows builds and runs, with Swift 6.2:
 
 ```
 swift test                                        the unit tests
