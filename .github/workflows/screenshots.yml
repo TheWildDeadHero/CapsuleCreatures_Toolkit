@@ -14,7 +14,7 @@ permissions:
 
 env:
    ENGINE_REPO: TheWildDeadHero/CapsuleCreatures_Engine
-   JADE_BRANCH: claude/project-thread-umh8wk
+   JADE_BRANCH: main
    SCREEN_WIDTH: "1920"
    SCREEN_HEIGHT: "1080"
    # Seconds until a window shows its game.
@@ -23,6 +23,8 @@ env:
 jobs:
    mac:
       name: ProjectTurquoise (${{ matrix.system }})
+      # The first run does the Mac; this one repeats only ProjectJade.
+      if: false
       runs-on: ${{ matrix.system }}
       timeout-minutes: 40
       strategy:
