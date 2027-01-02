@@ -34,6 +34,8 @@ MAC_VERSION_FIELDS = 3
 EDITOR = STAGE / "toolkit" / "editor"
 ## The studio's own extensions: each folder is an import root of its own (plugins/loader.py).
 EXTENSIONS = EDITOR / "capsule_studio" / "extensions"
+## The target packages' library (core/targets.py puts this folder on sys.path).
+PERIDOT = STAGE / "toolkit" / "peridot"
 ## The engine's Python tools (core/engine.py and core/audio.py put these folders on sys.path).
 ENGINE_TOOL_ROOTS = [STAGE / "engine" / "tools", STAGE / "engine" / "tools" / "audio"]
 ## Folders inside the engine's tools/ that hold no importable code.
@@ -93,7 +95,7 @@ def modules_under(root: Path, skip: set[str] = frozenset()) -> tuple[list[str], 
    return names, tops
 
 
-roots = [EDITOR] + sorted(p for p in EXTENSIONS.iterdir() if (p / "plugin.json").is_file())
+roots = [EDITOR, PERIDOT] + sorted(p for p in EXTENSIONS.iterdir() if (p / "plugin.json").is_file())
 hidden, own = [], set()
 for r in roots:
    n, t = modules_under(r)

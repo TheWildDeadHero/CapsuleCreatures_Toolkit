@@ -122,6 +122,21 @@ class Flag(Shape):
       return value
 
 
+class Count(Shape):
+   """!A whole number of at least 0."""
+
+   def check(self, value: Any, where: str, report: Report) -> Any:
+      """!Checks the number (Shape.check()).
+      @param value   the JSON value
+      @param where   its place in the file
+      @param report  takes the problems
+      @return the value
+      """
+      if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+         report.add(where, "has to be a whole number of at least 0")
+      return value
+
+
 @dataclass(frozen=True)
 class PackagePath(Shape):
    """!A path inside the package, written with / and relative to target.json; converted to an absolute Path."""

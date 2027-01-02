@@ -11,7 +11,7 @@ namespace Jade.Core.Tests;
 public sealed class ProgramTests : IDisposable
 {
    /// <summary>Seconds a program gets that never ends; a shell takes a while to start on a busy Windows.</summary>
-   private const int SHORT_LIMIT = 3;
+   private const int SHORT_LIMIT = 15;
 
    private readonly Func<ProgramStart, IRunningProgram> usual = Programs.starter;
 

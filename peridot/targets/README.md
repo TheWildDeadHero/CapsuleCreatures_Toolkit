@@ -2,8 +2,8 @@
 
 Today's targets, one folder each ([format](../README.md)): `gba`, `dreamcast`,
 `linux`, `macos`, `windows` and `haiku`; the last four extend `desktop-sdl2`. The
-editors still use their own built-in targets, and
-`editor/tests/test_target_packages.py` compares the two.
+Python editor builds from them (`editor/capsule_studio/core/targets.py`); the
+native editors still use their own lists.
 
 The engine still holds each target's toolchain file, presets, input map and
 hardware code.

@@ -6,6 +6,7 @@
    "api": 1,
    "kind": "game",
    "default_for_new_games": true,
+   "order": 2,
    "docs": "README.md",
    "platform": "dreamcast",
    "hosts": ["linux", "macos", "haiku"],
@@ -18,17 +19,18 @@
          }
       },
       "requires": [
-         {"name": "CMake", "programs": ["cmake"], "min_version": "3.24"},
+         {"name": "CMake", "programs": ["cmake"], "min_version": "3.24", "hint": "cmake on PATH"},
          {
             "name": "KallistiOS",
             "files": ["{kos_environ}"],
-            "hint": "set KOS_ENVIRON to its environ.sh"
+            "hint": "no {kos_environ}; set KOS_ENVIRON"
          }
       ]
    },
    "outputs": [{"kind": "disc", "suffix": ".cdi", "run": true}, {"kind": "program", "suffix": ".elf", "run": true}],
    "run": {
       "kind": "emulator",
+      "note": "no Dreamcast emulator found: install Flycast",
       "env": "CAPSULE_DC_EMULATOR",
       "emulators": [
          {
@@ -36,7 +38,6 @@
             "name": "Flycast",
             "homepage": "https://github.com/flyinghead/flycast",
             "programs": ["flycast"],
-            "flatpak": "org.flycast.Flycast",
             "license": "GPL-2.0",
             "source": "https://github.com/flyinghead/flycast"
          },
@@ -46,7 +47,14 @@
             "homepage": "https://redream.io",
             "programs": ["redream"]
          },
-         {"id": "lxdream", "name": "lxdream", "programs": ["lxdream"]}
+         {"id": "lxdream", "name": "lxdream", "programs": ["lxdream"]},
+         {
+            "id": "flycast-flatpak",
+            "name": "Flycast (Flatpak)",
+            "homepage": "https://github.com/flyinghead/flycast",
+            "flatpak": "org.flycast.Flycast",
+            "x-note": "Last, as the editors have it: any installed Dreamcast emulator goes before the Flatpak."
+         }
       ]
    },
    "limits": {

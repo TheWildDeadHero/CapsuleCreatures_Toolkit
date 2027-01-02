@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .shapes import Anything, Exactly, Flag, Group, ListOf, MapOf, PackagePath, Report, Text
+from .shapes import Anything, Count, Exactly, Flag, Group, ListOf, MapOf, PackagePath, Report, Text
 
 ## A package's manifest, in its folder.
 MANIFEST_NAME = "target.json"
@@ -41,7 +41,9 @@ FILE_WORD = "{file}"
 ## Key of `places` for every system.
 ANY_HOST = "any"
 ## Keys a package never takes from the one it extends.
-OWN_KEYS = ("schema", "id", "name", "version", "api", "kind", "extends", "default_for_new_games", "docs")
+OWN_KEYS = ("schema", "id", "name", "version", "api", "kind", "extends", "default_for_new_games", "docs", "order")
+## `order` of a package that gives none: after all that do.
+LAST_ORDER = 1000
 
 ## An id: lower-case words joined by - .
 ID = Text(r"[a-z0-9]+(-[a-z0-9]+)*", "lower-case letters, digits and single dashes")
@@ -100,6 +102,7 @@ TARGET = Group({
    "kind": Text(choices=(KIND_GAME, KIND_BASE, KIND_SUPPORT, KIND_CHECK), wanted="a kind"),
    "extends": ID,
    "default_for_new_games": Flag(),
+   "order": Count(),
    "docs": PackagePath(),
    "platform": ID,
    "hosts": ListOf(HOST),
@@ -109,7 +112,8 @@ TARGET = Group({
       "hooks": PackagePath(),
       "locations": MapOf(Text(r"[a-z][a-z0-9_]*", "a lower-case name"), LOCATION),
       "path": MapOf(HOST, PATH_FOLDERS),
-      "definitions": MapOf(Text(r"[A-Z][A-Z0-9_]*", "a CMake variable's name"), Text()),
+      "definitions": MapOf(Text(choices=(ANY_HOST,) + HOSTS, wanted="a system"),
+                           MapOf(Text(r"[A-Z][A-Z0-9_]*", "a CMake variable's name"), Text())),
       "requires": ListOf(REQUIREMENT),
       "setup": MapOf(HOST, PackagePath()),
    }),

@@ -6,6 +6,7 @@
    "api": 1,
    "kind": "game",
    "default_for_new_games": true,
+   "order": 1,
    "docs": "README.md",
    "platform": "gba",
    "hosts": ["linux", "macos", "windows", "haiku"],
@@ -22,25 +23,30 @@
          "devkitarm": {"env": "DEVKITARM", "default": {"any": ["{devkitpro}/devkitARM"]}},
          "libgba": {"env": "LIBGBA", "default": {"any": ["{devkitpro}/libgba"]}}
       },
-      "definitions": {"DEVKITPRO": "{devkitpro}"},
+      "definitions": {"windows": {"DEVKITPRO": "{devkitpro}"}},
       "requires": [
-         {"name": "CMake", "programs": ["cmake"], "min_version": "3.24"},
+         {"name": "CMake", "programs": ["cmake"], "min_version": "3.24", "hint": "cmake on PATH"},
          {
             "name": "devkitARM",
             "files": ["{devkitarm}/bin/arm-none-eabi-g++"],
-            "hint": "set DEVKITPRO"
+            "hint": "looked in {devkitarm}; set DEVKITPRO"
          },
-         {"name": "libgba", "files": ["{libgba}/lib/libgba.a"], "hint": "set LIBGBA"},
+         {
+            "name": "libgba",
+            "files": ["{libgba}/lib/libgba.a"],
+            "hint": "looked in {libgba}; set LIBGBA"
+         },
          {
             "name": "gbafix",
             "files": ["{devkitpro}/tools/bin/gbafix"],
-            "hint": "set DEVKITPRO"
+            "hint": "looked in {devkitpro}/tools/bin"
          }
       ]
    },
    "outputs": [{"kind": "rom", "suffix": ".gba", "run": true}],
    "run": {
       "kind": "emulator",
+      "note": "no GBA emulator found: install mGBA (or No$GBA)",
       "env": "CAPSULE_GBA_EMULATOR",
       "emulators": [
          {

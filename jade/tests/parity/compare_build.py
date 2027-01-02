@@ -31,7 +31,8 @@ def compare(both: parity.Both) -> None:
    def plans(path: Path, debug: bool, starter: list[str] | None) -> list[Any]:
       found = []
       for plan in game_build.plans(path, None, debug, True, None):
-         run = plan.run if starter is None else game_build.run_step(plan.target, plan.out, plan.name, starter)
+         run = plan.run if starter is None else game_build.run_step(
+            plan.target, plan.out, plan.name, game_build.starter(plan.target, starter))
          output = plan.output()
          found.append([plan.target.title, str(plan.out), plan.problems, [step(s) for s in plan.steps],
                        str(output) if output else None, step(run)])
